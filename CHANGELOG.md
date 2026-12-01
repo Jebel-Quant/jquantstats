@@ -5,6 +5,36 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com),
 and entries are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [0.13.2] - 2026-12-01
+
+### Maintenance
+- Chore(deps)(deps): bump pillow from 12.3.0 to 13.0.0 (#1031)
+- Chore(deps)(deps): bump certifi from 2026.4.22 to 2026.10.19 (#1032)
+- Chore(deps)(deps): bump opentelemetry-api from 1.45.0 to 1.45.1 (#1033)
+- Chore(deps)(deps): bump the github-actions group with 8 updates (#1034)
+- Chore(deps)(deps): bump the python-dependencies group with 5 updates (#1035)
+- Update rhiza to v1.11.1 (#1037)
+- Chore(deps)(deps): bump the python-dependencies group with 3 updates (#1036)
+- Chore(deps)(deps): bump the python-dependencies group with 4 updates (#1039)
+- Chore(deps)(deps): bump the github-actions group with 5 updates (#1038)
+- Chore(deps)(deps): bump opentelemetry-api from 1.45.1 to 1.45.2 (#1040)
+- Make test-data download script self-contained (PEP 723) (#1041)
+- *(tests)* Download test data with polars-yahoo instead of yfinance (#1042)
+- Chore(deps)(deps): bump soupsieve from 2.9 to 4.0 (#1045)
+- Chore(deps)(deps): bump the github-actions group with 6 updates (#1046)
+- Chore(deps)(deps): bump the python-dependencies group with 2 updates (#1047)
+- Chore(deps)(deps): bump the python-dependencies group with 6 updates (#1049)
+- Update rhiza to v1.13.0 (#1050)
+- Chore(deps)(deps): bump step-security/harden-runner from 2.22.3 to 2.23.0 in the github-actions group across 1 directory (#1048)
+- Update rhiza to v1.14.0 (#1051)
+- Update rhiza to v1.14.1 (#1052)
+- Update rhiza to v1.14.2 (#1053)
+- Update rhiza to v1.14.3 (#1054)
+
+### Other Changes
+- Require Python >=3.11.5 to unblock soupsieve updates (#1043)
+- Bump soupsieve 2.9 → 4.1.1 (security) (#1044)
+
 ## [0.13.1] - 2026-10-23
 
 ### Maintenance
