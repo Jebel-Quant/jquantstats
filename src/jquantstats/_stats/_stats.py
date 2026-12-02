@@ -11,6 +11,7 @@ class that combines five mixin classes:
   losses (`hhi_positive`, `hhi_negative`).
 - `_BenchmarkStatsMixin` — benchmark-relative and factor analytics (R², alpha,
   beta, information ratio, Treynor).
+- `_FactorStatsMixin` — multi-factor OLS regression (alpha, betas, t-stats).
 - `_DrawdownMixin` — cumulative returns, drawdown series, max drawdown, and
   per-episode drawdown details.
 - `_ReportingStatsMixin` — temporal reporting: CAGR, expected return, RAR,
@@ -47,6 +48,7 @@ from ._core import (
     to_frame,
 )
 from ._drawdown import _DrawdownMixin
+from ._factor import _FactorStatsMixin
 from ._internals import (
     _annualization_factor,
     _comp_return,
@@ -82,6 +84,7 @@ class Stats(
     _RiskStatsMixin,
     _ConcentrationStatsMixin,
     _BenchmarkStatsMixin,
+    _FactorStatsMixin,
     _DrawdownMixin,
     _ReportingStatsMixin,
     _CaptureStatsMixin,
@@ -112,6 +115,7 @@ class Stats(
     - `_RiskStatsMixin`
     - `_ConcentrationStatsMixin`
     - `_BenchmarkStatsMixin`
+    - `_FactorStatsMixin`
     - `_DrawdownMixin`
     - `_ReportingStatsMixin`
     - `_CaptureStatsMixin`
