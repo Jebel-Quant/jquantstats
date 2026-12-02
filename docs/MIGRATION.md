@@ -300,10 +300,12 @@ These methods have **no QuantStats equivalent** and are unique to jquantstats.
 | `data.stats.annual_breakdown()` | Year-by-year performance table |
 | `data.stats.autocorr(lag=1)` | Autocorrelation at a given lag (qs only has `autocorr_penalty`) |
 | `data.stats.avg_drawdown()` | Average drawdown across all drawdown episodes |
+| `data.stats.deflated_sharpe_ratio(n_trials)` | PSR corrected for selection bias across `n_trials` strategies (Bailey & López de Prado, 2014) |
 | `data.stats.down_capture()` | Downside capture ratio vs benchmark |
 | `data.stats.hhi_positive()` | Herfindahl-Hirschman concentration index for positive returns |
 | `data.stats.hhi_negative()` | Herfindahl-Hirschman concentration index for negative returns |
 | `data.stats.max_drawdown_duration()` | Duration of the maximum drawdown in periods |
+| `data.stats.min_track_record_length()` | Observations needed for the Sharpe ratio to be significant (Bailey & López de Prado, 2012) |
 | `data.stats.monthly_win_rate()` | Win rate computed on monthly aggregated returns |
 | `data.stats.periods_per_year` | Inferred annualisation factor (property) |
 | `data.stats.sharpe_variance()` | Variance-penalised Sharpe variant |

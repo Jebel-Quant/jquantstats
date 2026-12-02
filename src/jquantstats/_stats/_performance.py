@@ -29,6 +29,114 @@ from ._internals import _annualization_factor, _downside_deviation
 if TYPE_CHECKING:
     from ..data import Data
 
+# ── Sharpe-ratio inference helpers ───────────────────────────────────────────
+#
+# Pure functions of the per-period (unannualized) Sharpe ratio and the return
+# moments, so the published worked examples can be checked without building a
+# return series that has exactly those moments.
+
+
+def _sharpe_moments(series: pl.Series) -> tuple[float, int, float, float] | None:
+    """Return ``(sharpe, n, skew, raw_kurtosis)`` per period, or None if undefined.
+
+    Args:
+        series: Returns, one observation per period.
+
+    Returns:
+        The unannualized Sharpe ratio, the number of non-null observations, the
+        skewness and the raw (non-excess) kurtosis; ``None`` when the standard
+        deviation is zero or missing, or the moments cannot be computed.
+    """
+    std_val = cast(float | None, series.std(ddof=1))
+    skew_val = series.skew(bias=False)
+    kurt_val = series.kurtosis(bias=False)
+    if std_val is None or std_val == 0 or skew_val is None or kurt_val is None:
+        return None
+    return _mean(series) / std_val, series.count(), float(skew_val), float(kurt_val) + 3
+
+
+def _sharpe_se_numerator(sr: float, skew: float, raw_kurt: float) -> float:
+    """Return ``1 - skew·SR + (kurt - 1)/4·SR²``, the Sharpe estimator's variance times ``n - 1``.
+
+    Args:
+        sr: Unannualized Sharpe ratio.
+        skew: Skewness of returns.
+        raw_kurt: Raw (non-excess) kurtosis of returns.
+
+    Returns:
+        The variance numerator of Bailey & López de Prado (2012).
+    """
+    return 1 - skew * sr + ((raw_kurt - 1) / 4) * sr**2
+
+
+def _expected_max_sharpe(n_trials: int, trials_sharpe_variance: float) -> float:
+    """Return the expected maximum Sharpe ratio across *n_trials* trials whose true Sharpe ratio is zero.
+
+    This is ``SR₀`` of Bailey & López de Prado (2014), eq. (3).
+
+    Args:
+        n_trials: Number of independent trials (``>= 1``).
+        trials_sharpe_variance: Cross-sectional variance of the trials' Sharpe
+            ratios, in the same (per-period) units as the result.
+
+    Returns:
+        The expected maximum Sharpe ratio; zero for a single trial.
+    """
+    if n_trials == 1:
+        return 0.0
+    gamma = float(np.euler_gamma)
+    z = (1 - gamma) * norm.ppf(1 - 1 / n_trials) + gamma * norm.ppf(1 - 1 / (n_trials * np.e))
+    return float(np.sqrt(trials_sharpe_variance) * z)
+
+
+def _deflated_sharpe_from_moments(
+    sr: float, n: int, skew: float, raw_kurt: float, n_trials: int, trials_sharpe_variance: float
+) -> float:
+    """Return the deflated Sharpe ratio from per-period moments.
+
+    Args:
+        sr: Observed unannualized Sharpe ratio.
+        n: Number of observations.
+        skew: Skewness of returns.
+        raw_kurt: Raw (non-excess) kurtosis of returns.
+        n_trials: Number of independent trials.
+        trials_sharpe_variance: Per-period variance of the trials' Sharpe ratios.
+
+    Returns:
+        The probability that the true Sharpe ratio exceeds ``SR₀``, or NaN when
+        the estimator variance is non-positive.
+    """
+    numerator = _sharpe_se_numerator(sr, skew, raw_kurt)
+    if numerator <= 0:
+        return float("nan")  # indeterminate: non-positive estimator variance
+    sr0 = _expected_max_sharpe(n_trials, trials_sharpe_variance)
+    return float(norm.cdf((sr - sr0) * np.sqrt(n - 1) / np.sqrt(numerator)))
+
+
+def _min_track_record_length_from_moments(
+    sr: float, skew: float, raw_kurt: float, target_sr: float, confidence: float
+) -> float:
+    """Return the minimum track record length (in observations) from per-period moments.
+
+    Args:
+        sr: Observed unannualized Sharpe ratio.
+        skew: Skewness of returns.
+        raw_kurt: Raw (non-excess) kurtosis of returns.
+        target_sr: Unannualized threshold Sharpe ratio.
+        confidence: Required confidence level, in ``(0, 1)``.
+
+    Returns:
+        The number of observations needed; ``inf`` when ``sr <= target_sr``
+        and NaN when the estimator variance is non-positive.
+    """
+    if sr <= target_sr:
+        return float("inf")  # no track record is long enough
+    numerator = _sharpe_se_numerator(sr, skew, raw_kurt)
+    if numerator <= 0:
+        return float("nan")  # indeterminate: non-positive estimator variance
+    return float(1 + numerator * (norm.ppf(confidence) / (sr - target_sr)) ** 2)
+
+
 # ── Risk statistics mixin ────────────────────────────────────────────────────
 
 
@@ -180,6 +288,141 @@ class _RiskStatsMixin:
         if var_bench_sr <= 0:
             return float("nan")  # pragma: no cover  # indeterminate: non-positive variance
         return float(norm.cdf((observed_sr - benchmark_sr) / np.sqrt(var_bench_sr)))
+
+    @columnwise_stat
+    def deflated_sharpe_ratio(
+        self,
+        series: pl.Series,
+        n_trials: int,
+        trials_sharpe_variance: float | None = None,
+        periods: int | float | None = None,
+    ) -> float:
+        r"""Calculate the deflated Sharpe ratio (DSR).
+
+        The DSR (Bailey & López de Prado, 2014) is the probabilistic Sharpe
+        ratio measured against the Sharpe ratio one would expect from the best
+        of ``n_trials`` strategies with no skill, rather than against zero. It
+        corrects the observed Sharpe ratio for selection bias across the
+        strategies that were tried before this one was picked.
+
+        .. math::
+            SR_0 = \sqrt{V[\widehat{SR}_n]}\left((1-\gamma)\,\Phi^{-1}\!\left(1-\tfrac{1}{N}\right)
+                   + \gamma\,\Phi^{-1}\!\left(1-\tfrac{1}{N e}\right)\right)
+
+            DSR = \Phi\left(\frac{(\widehat{SR} - SR_0)\sqrt{T-1}}
+                  {\sqrt{1 - \hat\gamma_3 \widehat{SR} + \frac{\hat\gamma_4 - 1}{4}\widehat{SR}^2}}\right)
+
+        where \(\gamma\) is the Euler-Mascheroni constant, \(N\) the number of
+        trials, \(T\) the number of observations, \(\hat\gamma_3\) the skewness
+        and \(\hat\gamma_4\) the raw kurtosis of returns. All Sharpe ratios in
+        the formula are per period (unannualized).
+
+        Args:
+            series (pl.Series): The series to calculate the deflated Sharpe ratio for.
+            n_trials (int): Number of independent strategies tried, including
+                this one. ``1`` means no selection, and the DSR reduces to the
+                PSR against zero.
+            trials_sharpe_variance (float, optional): Variance of the
+                **annualized** Sharpe ratios across the trials. When omitted,
+                every trial is assumed to be noise of the same length as this
+                series, i.e. the variance of the Sharpe estimator under a zero
+                true Sharpe ratio, ``periods / (T - 1)``. Pass the measured
+                value when the trials are available: it is usually larger.
+            periods (int | float, optional): Periods per year used to convert
+                *trials_sharpe_variance* to per-period units. Defaults to the
+                value inferred from the data.
+
+        Returns:
+            float: Probability, in [0, 1], that the true Sharpe ratio exceeds
+            the expected maximum Sharpe ratio of ``n_trials`` unskilled trials.
+
+        Raises:
+            ValueError: If *n_trials* is less than 1 or *trials_sharpe_variance*
+                is negative.
+
+        Returns NaN when:
+            ``float("nan")`` when the standard deviation is zero/missing, the
+            moments cannot be computed, or the estimated Sharpe variance is
+            non-positive.
+
+        References:
+            Bailey, D. H. and López de Prado, M. (2014). "The Deflated Sharpe
+            Ratio: Correcting for Selection Bias, Backtest Overfitting and
+            Non-Normality". *Journal of Portfolio Management* 40(5), 94-107.
+        """
+        if n_trials < 1:
+            raise ValueError(f"n_trials must be at least 1, got {n_trials}")  # noqa: TRY003
+        if trials_sharpe_variance is not None and trials_sharpe_variance < 0:
+            raise ValueError(f"trials_sharpe_variance must be non-negative, got {trials_sharpe_variance}")  # noqa: TRY003
+        moments = _sharpe_moments(series)
+        if moments is None:
+            return float("nan")  # indeterminate: zero/missing std or missing moments
+        sr, n, skew, raw_kurt = moments
+        if trials_sharpe_variance is None:
+            per_period_variance = 1 / (n - 1)
+        else:
+            periods = periods or self._data._periods_per_year
+            per_period_variance = trials_sharpe_variance / _annualization_factor(periods, sqrt=False)
+        return _deflated_sharpe_from_moments(sr, n, skew, raw_kurt, n_trials, per_period_variance)
+
+    @columnwise_stat
+    def min_track_record_length(
+        self,
+        series: pl.Series,
+        target_sharpe: float = 0.0,
+        confidence: float = 0.95,
+        periods: int | float | None = None,
+    ) -> float:
+        r"""Calculate the minimum track record length (MinTRL).
+
+        The MinTRL (Bailey & López de Prado, 2012) is the number of
+        observations needed before the observed Sharpe ratio is significantly
+        above *target_sharpe* at the given confidence level, allowing for the
+        skewness and kurtosis of returns:
+
+        .. math::
+            MinTRL = 1 + \left(1 - \hat\gamma_3 \widehat{SR} + \frac{\hat\gamma_4 - 1}{4}\widehat{SR}^2\right)
+                     \left(\frac{\Phi^{-1}(\alpha)}{\widehat{SR} - SR^*}\right)^2
+
+        with per-period Sharpe ratios. A track record of exactly this length
+        has a probabilistic Sharpe ratio against \(SR^*\) of \(\alpha\).
+
+        Args:
+            series (pl.Series): The series to calculate the MinTRL for.
+            target_sharpe (float): **Annualized** threshold Sharpe ratio
+                \(SR^*\). Defaults to 0.
+            confidence (float): Confidence level \(\alpha\), in (0, 1).
+                Defaults to 0.95.
+            periods (int | float, optional): Periods per year used to convert
+                *target_sharpe* to per-period units. Defaults to the value
+                inferred from the data.
+
+        Returns:
+            float: Minimum number of observations (periods, not years); divide
+            by ``periods_per_year`` for years. ``inf`` when the observed Sharpe
+            ratio does not exceed *target_sharpe*.
+
+        Raises:
+            ValueError: If *confidence* is not strictly between 0 and 1.
+
+        Returns NaN when:
+            ``float("nan")`` when the standard deviation is zero/missing, the
+            moments cannot be computed, or the estimated Sharpe variance is
+            non-positive.
+
+        References:
+            Bailey, D. H. and López de Prado, M. (2012). "The Sharpe Ratio
+            Efficient Frontier". *Journal of Risk* 15(2), 3-44.
+        """
+        if not 0 < confidence < 1:
+            raise ValueError(f"confidence must be strictly between 0 and 1, got {confidence}")  # noqa: TRY003
+        moments = _sharpe_moments(series)
+        if moments is None:
+            return float("nan")  # indeterminate: zero/missing std or missing moments
+        sr, _, skew, raw_kurt = moments
+        periods = periods or self._data._periods_per_year
+        target_sr = target_sharpe / _annualization_factor(periods)
+        return _min_track_record_length_from_moments(sr, skew, raw_kurt, target_sr, confidence)
 
     @columnwise_stat
     def sortino(self, series: pl.Series, periods: int | float | None = None) -> float:
