@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from collections.abc import Mapping
+from typing import Literal, Protocol, runtime_checkable
 
 import polars as pl
 
@@ -123,4 +124,13 @@ class PortfolioLike(Protocol):  # pragma: no cover
 
     def correlation(self, frame: pl.DataFrame, name: str = "portfolio") -> pl.DataFrame:
         """Return the correlation matrix including the portfolio profit series."""
+        ...
+
+    def group_attribution_summary(
+        self,
+        groups: Mapping[str, str],
+        benchmark_weights: pl.DataFrame | None = None,
+        linking: Literal["auto", "arithmetic", "carino"] = "auto",
+    ) -> pl.DataFrame:
+        """Return the per-group attribution summarised over the whole history."""
         ...

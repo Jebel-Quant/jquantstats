@@ -199,6 +199,7 @@ Two independent cost models, never accidentally combined:
 | **Entry point — returns** | `Data.from_returns(returns, benchmark)` | `qs.reports.full(returns)` |
 | **Execution-delay analysis** | `pf.lag(n)` + `pf.plots.lead_lag_ir_plot()` | — |
 | **Tilt / timing decomposition** | `pf.tilt`, `pf.timing`, `pf.tilt_timing_decomp` | — |
+| **Sector / group attribution** | `pf.group_attribution(groups, benchmark_weights)` (Brinson-Fachler) | — |
 | **Turnover analytics** | `pf.turnover`, `pf.turnover_summary()` | — |
 | **Cost models** | Two models: per-unit and turnover-bps | — |
 | **Cost-impact sweep** | `pf.trading_cost_impact(max_bps=20)` | — |
@@ -399,6 +400,8 @@ with configurable windows.
 **Portfolio-native (not available in QuantStats):**
 - Execution-delay analysis via `lag(n)` and `lead_lag_ir_plot()`
 - Tilt / timing attribution via `tilt`, `timing`, `tilt_timing_decomp`
+- Sector / group (Brinson-Fachler) attribution via `group_attribution()`,
+  `group_attribution_summary()` and `plots.group_attribution_plot()`
 - Turnover analytics via `turnover`, `turnover_weekly`, `turnover_summary()`
 - Cost modeling via `CostModel.per_unit()` / `CostModel.turnover_bps()`
 - Cost-impact sweep via `trading_cost_impact(max_bps)`
