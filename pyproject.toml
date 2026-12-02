@@ -196,6 +196,22 @@ pytest_rhiza = "pytest-rhiza==0.6.0"
 # it would also stop flagging fastapi if api/ ever really stopped importing it.
 deptry_ignore = ["api"]
 
+# The `license` task runs `pip-licenses --fail-on=GPL;LGPL;AGPL --partial-match`
+# with pip-licenses unpinned. 6.0.0 (2026-12-02) stopped reporting the trove
+# classifier and now reports the full license text, which for these two packages
+# includes notices for libraries bundled in their binary wheels:
+#   matplotlib  own licence: PSF-based. Bundles FreeType, `FTL OR GPL-2.0-or-later`
+#               (dual licence; the permissive FTL option applies).
+#   scipy       own licence: BSD-3-Clause. Bundles libgfortran/libgcc,
+#               `GPL-3.0-or-later WITH GCC-exception-3.1` (the runtime exception
+#               exists precisely so non-GPL programs can link it).
+# The substring "GPL" then fails the scan: false positives, both. pip-licenses
+# stops at the first failing package, so CI only names matplotlib; scipy is next.
+# `docutils` is not listed: rhiza-task appends it itself whenever the marimo tasks
+# are registered, and still does when this list is set. Drop these entries once
+# rhiza-task pins pip-licenses or reads classifiers again.
+license_ignore_packages = ["matplotlib", "scipy"]
+
 # Deliberately NOT set, each because it already matches the CLI default — listing
 # them anyway is how a redundant line becomes the one someone edits:
 #   source_folder ("src"), tests_folder ("tests"), uv_sync_args
@@ -207,8 +223,6 @@ deptry_ignore = ["api"]
 #                          which is now the default. Naming the setting REPLACES
 #                          the default list, so restating it invites someone to
 #                          append a package and silently drop mkdocstrings.
-#   license_ignore_packages  marimo.mk appended `docutils`; rhiza-task adds it
-#                            itself whenever the marimo tasks are registered.
 #   ci_os_matrix  .rhiza/.env documented leaving this unset on purpose so
 #                 rhiza_ci.yml can pick the matrix per caller. Pinning it here
 #                 would defeat that for every consumer.
