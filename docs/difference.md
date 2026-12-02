@@ -103,6 +103,16 @@ performance into **allocation skill** (constant average weights) vs. **timing
 skill** (deviations from the average). This tells you *why* a strategy worked,
 not just *that* it did.
 
+### Sector / group attribution
+`group_attribution(groups, benchmark_weights)` splits each period's return by
+an asset → group mapping (sector, region, asset class). Against a benchmark it
+gives the Brinson-Fachler **allocation**, **selection** and **interaction**
+effects, with the uninvested remainder as an explicit `cash` group so the
+effects add up exactly to the active return even for a levered book.
+`group_attribution_summary()` links the periods (arithmetic for a fixed-notional
+book, Carino for a compounding one) and `plots.group_attribution_plot()` draws
+the result.
+
 ### Position smoothing & correlations
 `smoothed_holding(n)` (rolling-average holdings) and `correlation()` across
 assets round out the position-aware toolkit.

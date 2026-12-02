@@ -37,6 +37,7 @@ your existing workflows over.
 | Portfolio analytics | not supported | prices + positions route via `Portfolio` |
 | Execution-delay analysis | not supported | `pf.lag(n)` + lead-lag IR plot |
 | Tilt / timing decomposition | not supported | `pf.tilt`, `pf.timing`, `pf.tilt_timing_decomp` |
+| Sector / group attribution | not supported | `pf.group_attribution(groups, benchmark_weights)` |
 | Turnover analytics | not supported | `pf.turnover`, `pf.turnover_weekly()` |
 | Cost modelling | not supported | `CostModel.per_unit()` / `CostModel.turnover_bps()` |
 | Python version | 3.7+ | 3.11+ |
@@ -167,6 +168,7 @@ snapshot                  correlation_heatmap        monthly_returns_heatmap
 rolling_sharpe_plot       rolling_volatility_plot    annual_sharpe_plot
 lead_lag_ir_plot          lagged_performance_plot
 smoothed_holdings_performance_plot                   trading_cost_impact_plot
+group_attribution_plot
 ```
 
 For any other chart — `drawdown()`, `histogram()`, `monthly_heatmap()`, … — go

@@ -11,12 +11,15 @@ from typing import TYPE_CHECKING, Literal, overload
 from .._render import render
 from .._specs import (
     correlation_heatmap_spec,
+    group_attribution_spec,
     lead_lag_ir_spec,
     monthly_returns_heatmap_spec,
     trading_cost_impact_spec,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     import polars as pl
     from matplotlib.figure import Figure as MplFigure
     from plotly.graph_objects import Figure as PlotlyFigure
@@ -164,3 +167,52 @@ class _DiagnosticPlotsMixin:
 
         """
         return render(trading_cost_impact_spec(self._portfolio, max_bps), backend)
+
+    @overload
+    def group_attribution_plot(
+        self,
+        groups: Mapping[str, str],
+        benchmark_weights: pl.DataFrame | None = ...,
+        linking: Literal["auto", "arithmetic", "carino"] = ...,
+        *,
+        backend: Literal["plotly"] | None = ...,
+    ) -> PlotlyFigure: ...
+
+    @overload
+    def group_attribution_plot(
+        self,
+        groups: Mapping[str, str],
+        benchmark_weights: pl.DataFrame | None = ...,
+        linking: Literal["auto", "arithmetic", "carino"] = ...,
+        *,
+        backend: Literal["matplotlib"],
+    ) -> MplFigure: ...
+
+    def group_attribution_plot(
+        self,
+        groups: Mapping[str, str],
+        benchmark_weights: pl.DataFrame | None = None,
+        linking: Literal["auto", "arithmetic", "carino"] = "auto",
+        *,
+        backend: Backend | None = None,
+    ) -> Figure:
+        """Plot each group's contribution and, with a benchmark, its Brinson effects.
+
+        Draws the whole-history figures of
+        ``Portfolio.group_attribution_summary`` as bars per group: the
+        contribution to return, plus the allocation, selection and interaction
+        effects when *benchmark_weights* is given.
+
+        Args:
+            groups: Group label for every asset (sector, region, ...).
+            benchmark_weights: Benchmark weights per asset, aligned with the
+                prices, or None for contributions only.
+            linking: How periods are combined: ``"auto"``, ``"arithmetic"``
+                or ``"carino"``.
+            backend: Renderer to use. Defaults to the ambient selection.
+
+        Returns:
+            Figure: One panel per measure, one bar per group (cash last).
+
+        """
+        return render(group_attribution_spec(self._portfolio, groups, benchmark_weights, linking), backend)

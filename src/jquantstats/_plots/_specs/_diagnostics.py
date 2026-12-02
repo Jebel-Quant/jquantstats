@@ -8,17 +8,21 @@ months carried it, and how much trading cost it can absorb.
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import polars as pl
 
 from .._spec import Axis, BarSeries, FigureSpec, HeatmapGrid, LineSeries, Panel, RefLine
+from .._style import bar_colors
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from .._protocol import PortfolioLike
 
 __all__ = [
     "correlation_heatmap_spec",
+    "group_attribution_spec",
     "lead_lag_ir_spec",
     "monthly_returns_heatmap_spec",
     "trading_cost_impact_spec",
@@ -222,4 +226,75 @@ def trading_cost_impact_spec(portfolio: PortfolioLike, max_bps: int) -> FigureSp
         height=None,
         chrome="plain",
         hover_mode="x unified",
+    )
+
+
+_ATTRIBUTION_NOISE = 1e-12
+
+# The panels the attribution chart draws, in order, and their headings.
+_ATTRIBUTION_PANELS = (
+    ("contribution", "Contribution to return"),
+    ("allocation", "Allocation effect"),
+    ("selection", "Selection effect"),
+    ("interaction", "Interaction effect"),
+)
+
+
+def group_attribution_spec(
+    portfolio: PortfolioLike,
+    groups: Mapping[str, str],
+    benchmark_weights: pl.DataFrame | None,
+    linking: Literal["auto", "arithmetic", "carino"],
+) -> FigureSpec:
+    """Describe the per-group attribution chart.
+
+    One panel of bars per measure, one bar per group, coloured by sign.
+    Without a benchmark that is just each group's contribution to return; with
+    one, the allocation, selection and interaction effects are drawn below it.
+
+    Args:
+        portfolio: The portfolio to plot.
+        groups: Group label for every asset.
+        benchmark_weights: Benchmark weights per asset, or None.
+        linking: How periods are combined; see
+            ``Portfolio.group_attribution_summary``.
+
+    Returns:
+        FigureSpec: Stacked panels sharing the group axis.
+
+    """
+    summary = portfolio.group_attribution_summary(groups, benchmark_weights, linking)
+    # Effects that are zero by construction come out as float noise (~1e-18);
+    # snap them so the bar is empty rather than coloured by a rounding sign.
+    summary = summary.with_columns(
+        pl.when(pl.col(c).abs() < _ATTRIBUTION_NOISE).then(0.0).otherwise(pl.col(c)).alias(c)
+        for c in summary.columns
+        if c != "group"
+    )
+    labels = summary["group"].to_list()
+    panels = tuple(
+        Panel(
+            bars=(
+                BarSeries(
+                    name=title,
+                    x=labels,
+                    y=summary[column].to_list(),
+                    colors=tuple(bar_colors(summary[column].to_list(), "", single_asset=True)),
+                    show_legend=False,
+                ),
+            ),
+            ref_lines=(RefLine(value=0),),
+            yaxis=Axis(tick_format="percent1"),
+            title=title,
+        )
+        for column, title in _ATTRIBUTION_PANELS
+        if column in summary.columns
+    )
+    return FigureSpec(
+        title="Group attribution",
+        panels=panels,
+        height=None if len(panels) == 1 else 250 * len(panels),
+        chrome="plain" if len(panels) == 1 else "panels",
+        arrangement="single" if len(panels) == 1 else "stacked",
+        shared_x=len(panels) > 1,
     )

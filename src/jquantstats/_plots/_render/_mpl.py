@@ -121,15 +121,18 @@ def _as_array(values: Values) -> Any:
 
     Returns:
         The values as a numpy array — floats where they convert, so ``None``
-        becomes NaN, and otherwise left as-is for x-axes holding dates.
+        becomes NaN, and otherwise left as-is for x-axes holding dates or
+        category labels.
 
     """
     if isinstance(values, pl.Series):
         return values.to_numpy()
     try:
         return np.asarray(values, dtype=float)
-    except TypeError:
-        # A date axis: leave the objects alone, matplotlib understands them.
+    except (TypeError, ValueError):
+        # A date or category axis (TypeError for dates, ValueError for labels
+        # such as group names): leave the objects alone, matplotlib places
+        # both itself.
         return np.asarray(values)
 
 

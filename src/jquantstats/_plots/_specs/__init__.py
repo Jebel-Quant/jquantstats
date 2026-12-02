@@ -13,6 +13,7 @@ from ._dashboard import lagged_performance_spec as lagged_performance_spec
 from ._dashboard import portfolio_snapshot_spec as portfolio_snapshot_spec
 from ._dashboard import smoothed_holdings_performance_spec as smoothed_holdings_performance_spec
 from ._diagnostics import correlation_heatmap_spec as correlation_heatmap_spec
+from ._diagnostics import group_attribution_spec as group_attribution_spec
 from ._diagnostics import lead_lag_ir_spec as lead_lag_ir_spec
 from ._diagnostics import monthly_returns_heatmap_spec as monthly_returns_heatmap_spec
 from ._diagnostics import trading_cost_impact_spec as trading_cost_impact_spec
