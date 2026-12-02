@@ -304,6 +304,7 @@ These methods have **no QuantStats equivalent** and are unique to jquantstats.
 | `data.stats.avg_drawdown()` | Average drawdown across all drawdown episodes |
 | `data.stats.deflated_sharpe_ratio(n_trials)` | PSR corrected for selection bias across `n_trials` strategies (Bailey & López de Prado, 2014) |
 | `data.stats.down_capture()` | Downside capture ratio vs benchmark |
+| `data.stats.factor_regression(factors)` | Multi-factor OLS: annualised alpha, a beta per factor, t-stats and R² |
 | `data.stats.hhi_positive()` | Herfindahl-Hirschman concentration index for positive returns |
 | `data.stats.hhi_negative()` | Herfindahl-Hirschman concentration index for negative returns |
 | `data.stats.max_drawdown_duration()` | Duration of the maximum drawdown in periods |
