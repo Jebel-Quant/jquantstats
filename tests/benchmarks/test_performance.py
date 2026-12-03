@@ -13,6 +13,8 @@ rolling_sharpe()        |     0.46 |        0.49 | 126-day window, native Polars
 rolling_volatility()    |     0.29 |        0.35 | 126-day window, native Polars
 montecarlo() n=1000     |    12.21 |       12.58 | vectorised numpy, no Py loop
 reports.full() html     |   342.04 |      343.95 | metrics + drawdowns + charts
+rebalance, monthly      |     4.83 |        5.09 | 500 assets x 20y, from_weights
+rebalance, daily        |    58.49 |       60.58 | 500 assets x 20y, from_weights
 
 Implementation notes
 ====================
@@ -24,6 +26,9 @@ Implementation notes
   Python loop that previously iterated once per simulation (see _montecarlo.py).
 * ``rolling_sharpe`` and ``rolling_volatility`` already used native Polars
   ``rolling_mean`` / ``rolling_std`` expressions — no changes required.
+* ``simulate_rebalancing`` (behind ``from_weights``) runs Python code on
+  rebalancing rows only and fills the rows in between in bulk; monthly
+  rebalancing went from 17 ms to 5 ms (see _rebalance.py).
 * No ``map_elements`` or Python-level UDFs remain in any performance-critical
   path covered by these benchmarks.
 """
@@ -128,3 +133,23 @@ def test_benchmark_reports_full(benchmark: pytest.BenchmarkFixture, multi_asset_
     html = benchmark(multi_asset_data.reports.full)
     assert html.startswith("<!DOCTYPE html>")
     assert "Performance Metrics" in html
+
+
+@pytest.mark.benchmark(group="rebalance")
+@pytest.mark.parametrize("every", [1, 21], ids=["daily", "monthly"])
+def test_benchmark_simulate_rebalancing(benchmark: pytest.BenchmarkFixture, every: int) -> None:
+    """Benchmark the ``from_weights`` simulation on 500 assets x 20 years of daily prices.
+
+    Only rebalancing rows run Python-level code, so monthly rebalancing is
+    several times faster than daily.
+    """
+    from jquantstats._rebalance import simulate_rebalancing
+
+    rng = np.random.default_rng(DETERMINISTIC_SEED)
+    n_rows, n_assets = 20 * TRADING_DAYS_PER_YEAR, 500
+    prices = 100 * np.exp(np.cumsum(rng.normal(0, DAILY_VOLATILITY, (n_rows, n_assets)), axis=0))
+    weights = rng.dirichlet(np.ones(n_assets), n_rows)
+    is_rebalancing = np.arange(n_rows) % every == 0
+    names = [f"A{i}" for i in range(n_assets)]
+    path = benchmark(simulate_rebalancing, prices, weights, is_rebalancing, 1e6, names, cost_bps=5.0)
+    assert path.nav.shape == (n_rows,)
