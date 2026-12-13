@@ -137,8 +137,8 @@ conda-forge. That happens through a conda-forge feedstock, which its maintainers
 and merge. The job never blocks the release.
 
 To regenerate the recipe for an existing release without republishing it (the job
-failed, was skipped, or its artifact expired), run the recipe-only workflow. It has
-`contents: read` and nothing else:
+failed, was skipped, or its artifact expired), run the recipe-only workflow. A Python
+project gets it from the `github-python` bundle. It has `contents: read` and nothing else:
 
 ```bash
 gh workflow run rhiza_conda_recipe.yml -f tag=v1.2.3
