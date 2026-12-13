@@ -10,16 +10,16 @@ take effect before any test module is imported:
 import os
 
 # Selected before matplotlib (or quantstats, which imports pyplot at module scope) is
-# first imported. jquantstats itself never imports pyplot — test__plots/test_no_pyplot.py
+# first imported; the environment variable alone does that, so matplotlib itself is
+# not imported here. jquantstats never imports pyplot — test__plots/test_no_pyplot.py
 # enforces that — but the comparison tests do, and on a headless runner an unset backend
 # is a source of flakes. On macOS runners the default selection is the MacOSX backend,
 # which is slow and occasionally flaky under xdist.
 #
-# Importing matplotlib here rather than inside a test also pays its cold font-cache
-# build at collection time, outside pytest.ini's global `timeout = 60`.
+# matplotlib is optional (the `mpl` extra): rhiza's `test-minimal` CI job loads this
+# conftest with the core dependencies only, so nothing here may require it.
 os.environ.setdefault("MPLBACKEND", "Agg")
 
-import matplotlib as mpl  # noqa: F401 - imported for its side effects; import order is the point
 import pytest
 
 import jquantstats
@@ -46,9 +46,13 @@ def _no_pyplot_leak():
     that nothing accumulates in pyplot's ``Gcf`` registry — the leak behind
     issue #628. A plain ``plt.close("all")`` teardown would quietly clean up a
     regression instead of reporting it, so the delta is asserted first and only
-    then cleared.
+    then cleared. Without matplotlib there is no pyplot to leak into.
     """
-    import matplotlib.pyplot as plt
+    try:
+        import matplotlib.pyplot as plt
+    except ImportError:  # pragma: no cover - only in the core-dependencies-only run
+        yield
+        return
 
     before = set(plt.get_fignums())
     yield
