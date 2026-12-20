@@ -172,7 +172,7 @@ def _carino_factor(r: np.ndarray | float, r_b: np.ndarray | float) -> np.ndarray
     close = np.abs(diff) < _CARINO_EPS
     with np.errstate(divide="ignore", invalid="ignore"):
         quotient = (np.log1p(r) - np.log1p(r_b)) / np.where(close, 1.0, diff)
-        return np.where(close, 1.0 / (1.0 + r), quotient)
+        return np.asarray(np.where(close, 1.0 / (1.0 + r), quotient))
 
 
 def _link(effects: np.ndarray, r: np.ndarray, r_b: np.ndarray, linking: str) -> np.ndarray:
