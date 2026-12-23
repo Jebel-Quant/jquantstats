@@ -235,7 +235,8 @@ def _portfolio_recipe(args: argparse.Namespace, root: Path) -> dict[str, Any]:
     ]
     chosen = [(c, role, path) for c, role, path in pairs if path]
     if len(chosen) != 1:
-        raise SystemExit("give exactly one of --cash-position / --position / --risk-position")
+        msg = "give exactly one of --cash-position / --position / --risk-position"
+        raise SystemExit(msg)
     ctor, role, path = chosen[0]
 
     recipe_args: dict[str, Any] = {"aum": args.aum}
@@ -275,7 +276,8 @@ def _data_recipe(args: argparse.Namespace, root: Path) -> dict[str, Any]:
         SystemExit: If neither or both of --returns/--prices were given.
     """
     if bool(args.returns) == bool(args.prices):
-        raise SystemExit("give exactly one of --returns / --prices")
+        msg = "give exactly one of --returns / --prices"
+        raise SystemExit(msg)
     ctor = "from_returns" if args.returns else "from_prices"
     role = "returns" if args.returns else "prices"
     source = args.returns or args.prices
