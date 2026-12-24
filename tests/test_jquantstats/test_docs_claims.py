@@ -38,7 +38,8 @@ def test_runtime_dependency_count_matches_the_manifest() -> None:
     package out of an extra and into `[project] dependencies` has to be a
     deliberate act that updates the prose too.
     """
-    declared = len(_pyproject()["project"]["dependencies"])
+    # Distinct packages, not entries: one package may be listed once per Python version.
+    declared = len({re.split(r"[^\w.-]", d, maxsplit=1)[0] for d in _pyproject()["project"]["dependencies"]})
     text = _ENGINEERING.read_text(encoding="utf-8")
     assert f"jquantstats runtime ({declared}):" in text, (
         f"docs/engineering.md does not say 'jquantstats runtime ({declared})' — "

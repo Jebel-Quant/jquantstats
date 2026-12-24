@@ -14,7 +14,8 @@ dependencies = [
     "narwhals>=2.0.0",
     "numpy>=2.0.0",
     "plotly>=6.1.1",
-    "polars>=1.43.0",
+    "polars>=1.43.0; python_version < '3.15'",
+    "polars>=2.0.0; python_version >= '3.15'",  # polars 1.x Series methods return None on 3.15
     "scipy>=1.14.1"
 ]
 license = "MIT"
@@ -29,6 +30,7 @@ classifiers = [
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
 ]
 
 # Project URLs for documentation and reference
