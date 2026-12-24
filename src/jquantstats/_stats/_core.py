@@ -150,7 +150,7 @@ def _mean(series: pl.Series) -> float:
 
 
 @overload
-def columnwise_stat(
+def columnwise_stat[**P, R](
     func: Callable[Concatenate[Any, pl.Series, P], R], *, data_attr: str = ...
 ) -> Callable[Concatenate[Any, P], dict[str, R]]: ...
 
@@ -161,7 +161,7 @@ def columnwise_stat(
 ) -> Callable[[Callable[Concatenate[Any, pl.Series, P], R]], Callable[Concatenate[Any, P], dict[str, R]]]: ...
 
 
-def columnwise_stat(
+def columnwise_stat[**P, R](
     func: Callable[Concatenate[Any, pl.Series, P], R] | None = None, *, data_attr: str = "_data"
 ) -> (
     Callable[Concatenate[Any, P], dict[str, R]]
@@ -208,7 +208,7 @@ def columnwise_stat(
 
 
 @overload
-def to_frame(
+def to_frame[**P](
     func: Callable[Concatenate[Any, pl.Series, P], pl.Series], *, data_attr: str = ...
 ) -> Callable[Concatenate[Any, P], pl.DataFrame]: ...
 
@@ -219,7 +219,7 @@ def to_frame(
 ) -> Callable[[Callable[Concatenate[Any, pl.Series, P], pl.Series]], Callable[Concatenate[Any, P], pl.DataFrame]]: ...
 
 
-def to_frame(
+def to_frame[**P](
     func: Callable[Concatenate[Any, pl.Series, P], pl.Series] | None = None, *, data_attr: str = "_data"
 ) -> (
     Callable[Concatenate[Any, P], pl.DataFrame]

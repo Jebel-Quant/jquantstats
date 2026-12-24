@@ -7,7 +7,7 @@ plot method — there is no per-method dispatch to write or to keep in step.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, TypeAlias
+from typing import TYPE_CHECKING
 
 from .._backend import Backend, require_backend, resolve
 from ._plotly import render_plotly as render_plotly
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     #: the literal ``backend`` argument instead, so ``data.plots.returns()``
     #: still infers exactly ``go.Figure`` and no existing caller has to narrow
     #: a union that was not there before.
-    Figure: TypeAlias = PlotlyFigure | MplFigure
+    type Figure = PlotlyFigure | MplFigure
 
 __all__ = ["render", "render_plotly"]
 

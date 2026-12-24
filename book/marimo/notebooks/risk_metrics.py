@@ -1,10 +1,10 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.12"
 # dependencies = [
 #     "marimo==0.20.4",
 #     "jquantstats",
 #     "numpy>=2.0.0",
-#     "polars>=1.0.0",
+#     "polars>=2.0.0",
 #     "plotly>=6.0.0",
 #     "jinja2>=3.1.0",
 # ]

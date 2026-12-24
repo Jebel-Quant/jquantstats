@@ -25,7 +25,7 @@ diverged considerably. This document explains where they differ, what
 | Primary input | **Prices + positions** *or* returns | Returns series only |
 | Position-level analytics | Yes (turnover, costs, attribution, lag) | No |
 | Market-data fetching | Not built in (bring your own data) | Built in via `yfinance` |
-| Python support | 3.11+ | 3.10+ |
+| Python support | 3.12+ | 3.10+ |
 | Type hints / `py.typed` | Full, ships marker | Partial |
 | Test rigor | 100% line+branch coverage, property tests | Lighter |
 | Maturity / community | Newer, smaller | Established, large user base |
@@ -203,7 +203,7 @@ advantages:
   about as frictionless as it gets, and `extend_pandas()` feels natural to
   pandas users.
 - **Slightly broader Python support.** Current QuantStats (0.0.81) requires
-  Python 3.10+, versus 3.11+ for `jquantstats` — a one-version gap rather than
+  Python 3.10+, versus 3.12+ for `jquantstats` — a two-version gap rather than
   the wide range older QuantStats releases once spanned.
 - **Familiarity.** Many desks already have QuantStats in their stack and
   notebooks built around it.
@@ -224,7 +224,7 @@ advantages:
 - You want **interactive Plotly** reports, or **static matplotlib** figures
   from the same call, on a **Polars-native**, strictly typed, heavily tested
   codebase.
-- You're building on modern Python (3.11+) and want explicit objects over
+- You're building on modern Python (3.12+) and want explicit objects over
   pandas monkey-patching.
 
 In short: QuantStats analyses the *outcome* (returns). `jquantstats` can analyse
