@@ -3,7 +3,7 @@
 [![PyPI version](https://badge.fury.io/py/jquantstats.svg)](https://pypi.org/project/jquantstats/)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/jebel-quant/jquantstats/blob/main/LICENSE)
-[![Python versions](https://img.shields.io/badge/Python-3.11%20•%203.12%20•%203.13%20•%203.14%20•%203.15-blue?logo=python)](https://www.python.org/)
+[![Python versions](https://img.shields.io/badge/Python-3.12%20•%203.13%20•%203.14%20•%203.15-blue?logo=python)](https://www.python.org/)
 [![CI](https://github.com/jebel-quant/jquantstats/actions/workflows/rhiza_ci.yml/badge.svg?event=push)](https://github.com/jebel-quant/jquantstats/actions/workflows/rhiza_ci.yml)
 [![Coverage](https://jebel-quant.github.io/jquantstats/coverage-badge.svg)](https://jebel-quant.github.io/jquantstats/reports/html-coverage/)
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg?logo=ruff)](https://github.com/astral-sh/ruff)
@@ -207,7 +207,7 @@ Two independent cost models, never accidentally combined:
 | **Snapshot chart** | `pf.plots.snapshot()` | `qs.plots.snapshot(returns)` |
 | **Sharpe ratio** | `pf.stats.sharpe()` | `qs.stats.sharpe(returns)` |
 | **Max drawdown** | `pf.stats.max_drawdown()` | `qs.stats.max_drawdown(returns)` |
-| **Python version** | 3.11+ | 3.7+ |
+| **Python version** | 3.12+ | 3.7+ |
 | **Type annotations** | Full (`py.typed`) | Partial |
 | **Test coverage** | pytest + coverage | — |
 
@@ -421,7 +421,7 @@ categorized metric tables, rendered via Jinja2 templates.
 
 ## Requirements
 
-- Python 3.11+
+- Python 3.12+
 - numpy
 - polars
 - plotly

@@ -60,7 +60,7 @@ pip install jquantstats
 ```
 
 !!! info "Python version"
-    Python **3.11+** is required.
+    Python **3.12+** is required.
 
 Optional extras:
 

@@ -40,7 +40,7 @@ your existing workflows over.
 | Sector / group attribution | not supported | `pf.group_attribution(groups, benchmark_weights)` |
 | Turnover analytics | not supported | `pf.turnover`, `pf.turnover_weekly()` |
 | Cost modelling | not supported | `CostModel.per_unit()` / `CostModel.turnover_bps()` |
-| Python version | 3.7+ | 3.11+ |
+| Python version | 3.7+ | 3.12+ |
 
 ---
 
