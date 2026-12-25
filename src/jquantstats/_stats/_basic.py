@@ -40,12 +40,23 @@ class _BasicStatsMixin(_BasicCoreMixin):
             series (pl.Series): The series to calculate autocorrelation penalty for.
 
         Returns:
-            float: Autocorrelation penalty factor (>= 1).
+            float: Autocorrelation penalty factor (>= 1). It is 1 for fewer than
+            two returns, as there is nothing to correlate.
+
+        Returns NaN when:
+            ``float("nan")`` when the returns do not vary, or when there are only
+            two of them.
 
         """
         arr = series.drop_nulls().to_numpy()
         num = len(arr)
-        coef = float(np.abs(np.corrcoef(arr[:-1], arr[1:])[0, 1]))
+        if num < 2:
+            return 1.0
+        pairs = np.stack([arr[:-1], arr[1:]])
+        deviations = pairs - pairs.mean(axis=1, keepdims=True)
+        if not deviations.any(axis=1).all():
+            return float("nan")  # indeterminate: a correlation divides by the standard deviation
+        coef = float(np.abs(np.corrcoef(pairs)[0, 1]))
         x = np.arange(1, num)
         corr = ((num - x) / num) * (coef**x)
         return float(np.sqrt(1 + 2 * np.sum(corr)))

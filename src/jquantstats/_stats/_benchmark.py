@@ -200,6 +200,8 @@ class _BenchmarkStatsMixin:
         benchmark_np = matrix[:, 1]
 
         beta = _beta(strategy_np, benchmark_np)
+        if np.isnan(beta):
+            return {"alpha": float("nan"), "beta": float("nan")}
         alpha = float(np.mean(strategy_np) - beta * np.mean(benchmark_np))
 
         return {"alpha": float(alpha * ppy), "beta": beta}
