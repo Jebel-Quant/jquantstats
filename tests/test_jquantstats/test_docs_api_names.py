@@ -6,8 +6,8 @@ existed. This module resolves every accessor reference they make against the
 installed package, so a rename breaks the suite instead of silently shipping a
 guide that tells the reader to call something imaginary.
 
-It checks *names*, not behaviour: that ``data.stats.sharpe`` exists, not that
-the surrounding snippet runs. That is deliberately cheap, and it is the failure
+It checks *names*, not behaviour: that ``data.stats.sharpe`` exists and is not a
+property if it is called, not that the surrounding snippet runs. That is deliberately cheap, and it is the failure
 mode the docs actually had.
 """
 
@@ -105,6 +105,28 @@ def _unresolved_names(text: str) -> list[str]:
     return sorted(found - KNOWN_ABSENT)
 
 
+def _called_properties(text: str) -> list[str]:
+    """Find properties that ``text`` calls like methods.
+
+    Args:
+        text: Markdown source to scan.
+
+    Returns:
+        list[str]: Sorted dotted names that are followed by a parenthesis but
+        cannot be called.
+
+    """
+    return sorted(
+        {
+            f"{prefix}.{match.group(1)}"
+            for prefix, owner in ACCESSORS.items()
+            for match in re.finditer(rf"(?<![\w.]){re.escape(prefix)}\.([a-z_][a-z0-9_]*)\(", text)
+            # On the class, a property is the property object itself.
+            if hasattr(owner, match.group(1)) and not callable(getattr(owner, match.group(1)))
+        }
+    )
+
+
 @pytest.mark.parametrize("path", _documentation_files(), ids=lambda p: str(p.relative_to(_ROOT)))
 def test_documented_api_names_resolve(path: Path) -> None:
     """Every accessor the documentation names exists on the installed package.
@@ -125,6 +147,24 @@ def test_documented_api_names_resolve(path: Path) -> None:
         f"Rename them, or add them to KNOWN_ABSENT if the text names them precisely "
         f"because they are absent."
     )
+
+
+@pytest.mark.parametrize("path", _documentation_files(), ids=lambda p: str(p.relative_to(_ROOT)))
+def test_documented_properties_are_not_called(path: Path) -> None:
+    """No property is written with parentheses, which would fail when run.
+
+    Args:
+        path: A Markdown file to scan.
+
+    """
+    called = _called_properties(path.read_text(encoding="utf-8"))
+    assert not called, f"{path.relative_to(_ROOT)} calls properties: {called}. Remove the parentheses."
+
+
+def test_checker_detects_a_called_property() -> None:
+    """Only the property with parentheses is reported, not the method or the bare property."""
+    text = "`pf.turnover_weekly()`, `pf.turnover_summary()`, `pf.turnover`"
+    assert _called_properties(text) == ["pf.turnover_weekly"]
 
 
 def test_checker_detects_a_broken_name() -> None:
