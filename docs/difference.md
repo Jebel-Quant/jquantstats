@@ -126,7 +126,9 @@ For the returns-series use case, the two libraries overlap heavily.
 the familiar metric set:
 
 - **Ratios**: Sharpe (incl. probabilistic & "smart" variants), Sortino, Omega,
-  Calmar, Treynor, Information ratio, recovery factor, CAGR.
+  Calmar, Treynor, Information ratio, recovery factor, CAGR. Treynor differs on
+  purpose: `jquantstats` annualises the return, QuantStats uses the total return
+  (see the [migration guide](MIGRATION.md#behavioural-differences)).
 - **Risk**: VaR, Conditional VaR (CVaR), Ulcer index, max drawdown and drawdown
   details, risk of ruin, tail ratio, gain-to-pain.
 - **Distribution**: skew, kurtosis, payoff ratio, profit factor, win rate,

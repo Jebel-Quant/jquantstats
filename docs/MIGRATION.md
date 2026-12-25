@@ -210,7 +210,7 @@ data = jqs.Data.from_returns(returns=returns_pl, benchmark=benchmark_pl)
 | `qs.stats.adjusted_sortino(r)` | `data.stats.adjusted_sortino()` | |
 | `qs.stats.calmar(r)` | `data.stats.calmar()` | |
 | `qs.stats.omega(r)` | `data.stats.omega()` | |
-| `qs.stats.treynor_ratio(r, benchmark=b)` | `data.stats.treynor_ratio()` | |
+| `qs.stats.treynor_ratio(r, benchmark=b)` | `data.stats.treynor_ratio()` | Annualised in jquantstats, so the values differ; see note below |
 | `qs.stats.volatility(r, periods=252)` | `data.stats.volatility(periods=252)` | |
 | `qs.stats.implied_volatility(r)` | `data.stats.implied_volatility()` | |
 | `qs.stats.skew(r)` | `data.stats.skew()` | |
@@ -456,6 +456,18 @@ expected shortfall consistent with `value_at_risk`; `method="historical"`
 averages the returns at or below the empirical quantile instead. This follows
 QuantStats 0.0.83+. Earlier versions of both libraries averaged the empirical
 returns below the *parametric* VaR, mixing two estimators.
+
+### `treynor_ratio` — annualisation
+
+jquantstats divides the **annualised** return (CAGR) by beta. QuantStats divides
+the **total** compounded return by beta, so its value grows with the length of
+the sample. The two agree only over exactly one year of data. To reproduce the
+QuantStats number (at `rf=0`):
+
+```python
+beta = data.stats.greeks()["AAPL"]["beta"]
+data.stats.comp()["AAPL"] / beta
+```
 
 ### `information_ratio` — annualisation
 
