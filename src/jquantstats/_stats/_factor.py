@@ -61,6 +61,30 @@ def _ols(y: np.ndarray, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, float, f
     return coef, t_stats, r2, 1 - (1 - r2) * (n - 1) / dof
 
 
+def _factor_columns(factors: pl.DataFrame) -> tuple[str | None, list[str]]:
+    """Find the date column and the factor columns of *factors*.
+
+    Args:
+        factors: Factor returns, one numeric column per factor, with at most
+            one temporal column.
+
+    Returns:
+        The date column name (``None`` without one) and the factor names in
+        order.
+
+    Raises:
+        ValueError: If *factors* has no numeric columns or several temporal
+            ones.
+    """
+    temporal = [c for c, dtype in factors.schema.items() if dtype.is_temporal()]
+    names = [c for c, dtype in factors.schema.items() if dtype.is_numeric()]
+    if not names:
+        raise ValueError("factors has no numeric factor columns")  # noqa: TRY003
+    if len(temporal) > 1:
+        raise ValueError(f"factors has several date columns, expected at most one: {temporal}")  # noqa: TRY003
+    return (temporal[0] if temporal else None), names
+
+
 class _FactorStatsMixin:
     """Mixin providing multi-factor regression."""
 
@@ -83,22 +107,17 @@ class _FactorStatsMixin:
                 ones, if one side has dates and the other does not, or if
                 positional alignment is needed and the heights differ.
         """
-        temporal = [c for c, dtype in factors.schema.items() if dtype.is_temporal()]
-        names = [c for c, dtype in factors.schema.items() if dtype.is_numeric()]
-        if not names:
-            raise ValueError("factors has no numeric factor columns")  # noqa: TRY003
-        if len(temporal) > 1:
-            raise ValueError(f"factors has several date columns, expected at most one: {temporal}")  # noqa: TRY003
+        factor_date, names = _factor_columns(factors)
         renamed = factors.select(pl.col(n).cast(pl.Float64).alias(_FACTOR_PREFIX + n) for n in names)
 
         index = self._data.index
         date_col = index.columns[0]
         data_has_dates = index[date_col].dtype.is_temporal()
-        if temporal and data_has_dates:
-            keyed = renamed.with_columns(factors[temporal[0]].cast(index[date_col].dtype).alias(date_col))
+        if factor_date is not None and data_has_dates:
+            keyed = renamed.with_columns(factors[factor_date].cast(index[date_col].dtype).alias(date_col))
             return self.all.join(keyed, on=date_col, how="inner", maintain_order="left"), names
-        if temporal or data_has_dates:
-            side = "factors" if temporal else "returns"
+        if factor_date is not None or data_has_dates:
+            side = "returns" if factor_date is None else "factors"
             raise ValueError(f"only the {side} have a date column, so they cannot be aligned by date")  # noqa: TRY003
         if factors.height != self.all.height:
             raise ValueError(  # noqa: TRY003

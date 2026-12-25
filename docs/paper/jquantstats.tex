@@ -147,7 +147,7 @@ limitations of that generation of tools.
     interactive analysis.  Every chart in jQuantStats is rendered with Plotly,
     producing fully interactive HTML widgets that can be embedded in notebooks,
     dashboards, or self-contained HTML reports.
-  \item \textbf{Type safety.}  The library targets Python~3.11+, is fully
+  \item \textbf{Type safety.}  The library targets Python~3.12+, is fully
     annotated, ships a \texttt{py.typed} marker, and achieves 100\% docstring
     coverage.  This makes IDE integration and downstream static analysis
     straightforward.
@@ -353,11 +353,12 @@ The continuous-time Kelly fraction under a Gaussian return assumption is
 Let $p_t = \prod_{s=1}^{t}(1 + r_s)$ denote the NAV indexed to~1 at inception.
 The \emph{high-water mark} is
 \begin{equation}
-  h_t = \max_{s \leq t}\, p_s,
+  h_t = \max_{0 \leq s \leq t}\, p_s, \qquad p_0 = 1,
 \end{equation}
-and the drawdown at time $t$ is
+so that a loss in the first period counts as a drawdown from the initial
+capital, and the drawdown at time $t$ is
 \begin{equation}
-  d_t = \frac{h_t - p_t}{h_t} \;\in\; [0, 1).
+  d_t = \frac{h_t - p_t}{h_t} \;\in\; [0, 1].
 \end{equation}
 
 \paragraph{Maximum drawdown.}

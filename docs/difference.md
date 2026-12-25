@@ -25,7 +25,7 @@ diverged considerably. This document explains where they differ, what
 | Primary input | **Prices + positions** *or* returns | Returns series only |
 | Position-level analytics | Yes (turnover, costs, attribution, lag) | No |
 | Market-data fetching | Not built in (bring your own data) | Built in via `yfinance` |
-| Python support | 3.11+ | 3.10+ |
+| Python support | 3.12+ | 3.10+ |
 | Type hints / `py.typed` | Full, ships marker | Partial |
 | Test rigor | 100% line+branch coverage, property tests | Lighter |
 | Maturity / community | Newer, smaller | Established, large user base |
@@ -126,12 +126,14 @@ For the returns-series use case, the two libraries overlap heavily.
 the familiar metric set:
 
 - **Ratios**: Sharpe (incl. probabilistic & "smart" variants), Sortino, Omega,
-  Calmar, Treynor, Information ratio, recovery factor, CAGR.
+  Calmar, Treynor, Information ratio, recovery factor, CAGR. Treynor differs on
+  purpose: `jquantstats` annualises the return, QuantStats uses the total return
+  (see the [migration guide](MIGRATION.md#behavioural-differences)).
 - **Risk**: VaR, Conditional VaR (CVaR), Ulcer index, max drawdown and drawdown
   details, risk of ruin, tail ratio, gain-to-pain.
 - **Distribution**: skew, kurtosis, payoff ratio, profit factor, win rate,
   consecutive wins/losses, avg win/loss.
-- **Benchmark/factor**: alpha, beta, R², tracking error, up/down capture.
+- **Benchmark/factor**: alpha, beta, R², tracking error.
 - **Rolling**: Sharpe, Sortino, volatility, beta over configurable windows.
 - **Monte Carlo**: block-bootstrap distributions of total return, Sharpe, max
   drawdown, CAGR.
@@ -203,7 +205,7 @@ advantages:
   about as frictionless as it gets, and `extend_pandas()` feels natural to
   pandas users.
 - **Slightly broader Python support.** Current QuantStats (0.0.81) requires
-  Python 3.10+, versus 3.11+ for `jquantstats` — a one-version gap rather than
+  Python 3.10+, versus 3.12+ for `jquantstats` — a two-version gap rather than
   the wide range older QuantStats releases once spanned.
 - **Familiarity.** Many desks already have QuantStats in their stack and
   notebooks built around it.
@@ -224,7 +226,7 @@ advantages:
 - You want **interactive Plotly** reports, or **static matplotlib** figures
   from the same call, on a **Polars-native**, strictly typed, heavily tested
   codebase.
-- You're building on modern Python (3.11+) and want explicit objects over
+- You're building on modern Python (3.12+) and want explicit objects over
   pandas monkey-patching.
 
 In short: QuantStats analyses the *outcome* (returns). `jquantstats` can analyse

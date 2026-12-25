@@ -1,10 +1,10 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.12"
 # dependencies = [
 #     "marimo==0.20.4",
 #     "jquantstats",
 #     "numpy>=2.0.0",
-#     "polars>=1.0.0",
+#     "polars>=2.0.0",
 #     "plotly>=6.0.0",
 #     "jinja2>=3.1.0",
 # ]
@@ -187,7 +187,7 @@ def cell_dd_header() -> None:
         ## 2 · Drawdown analysis
 
         - **Max drawdown** — peak-to-trough decline
-        - **Avg drawdown** — average of all underwater excursions
+        - **Avg underwater drawdown** — mean drawdown over all underwater days
         - **Max DD duration** — longest time-to-recovery in periods
         - **Ulcer index** — RMS of drawdown series (penalises long, deep drawdowns)
         - **Ulcer Performance Index** — return / ulcer index
@@ -216,7 +216,7 @@ def cell_dd_table(max_dd, avg_dd, max_dur, ulcer, upi, recovery, calmar, data) -
     """Display drawdown metrics table."""
     _rows = [
         {"Metric": "Max Drawdown", **{a: f"{max_dd[a]:.4f}" for a in data.assets}},
-        {"Metric": "Avg Drawdown", **{a: f"{avg_dd[a]:.4f}" for a in data.assets}},
+        {"Metric": "Avg Underwater Drawdown", **{a: f"{avg_dd[a]:.4f}" for a in data.assets}},
         {"Metric": "Max DD Duration (days)", **{a: f"{max_dur[a]:.0f}" for a in data.assets}},
         {"Metric": "Ulcer Index", **{a: f"{ulcer[a]:.4f}" for a in data.assets}},
         {"Metric": "Ulcer Performance Index", **{a: f"{upi[a]:.3f}" for a in data.assets}},

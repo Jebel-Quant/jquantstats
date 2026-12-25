@@ -1,5 +1,6 @@
 """Tests for the reports module functionality."""
 
+import logging
 import math
 from datetime import date, timedelta
 
@@ -8,6 +9,7 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
+from jquantstats import Data
 from jquantstats._reports._formatting import _env, _fmt, _is_finite
 from jquantstats._reports._html import (
     _drawdowns_section_html,
@@ -26,7 +28,9 @@ from jquantstats._reports._metrics import (
     _comp_since,
     _cutoff_months,
     _pct,
+    _safe,
 )
+from jquantstats.exceptions import NoBenchmarkError
 
 # ── Module-level helper unit tests ────────────────────────────────────────────
 
@@ -103,12 +107,12 @@ def test_add_drawdown_rows_appends_six_rows():
         serenity_index={},
     )
     rows: list = []
-    _add_drawdown_rows(rows, s)
+    _add_drawdown_rows(rows, s, 0.0)
     labels = [r[0] for r in rows]
     assert labels == [
         "Max Drawdown",
         "Max DD Duration",
-        "Avg Drawdown",
+        "Avg Underwater Drawdown",
         "Recovery Factor",
         "Ulcer Index",
         "Serenity Index",
@@ -319,8 +323,8 @@ def test_drawdowns_section_html_no_stats_attr():
     assert "No drawdown data available" in html
 
 
-def test_drawdowns_section_html_stats_raises():
-    """Returns fallback when drawdown_details() raises."""
+def test_drawdowns_section_html_stats_raises(caplog):
+    """Returns the fallback and logs the traceback when drawdown_details() raises."""
 
     class _BadStats:
         """Stats stub whose drawdown_details always raises."""
@@ -336,6 +340,7 @@ def test_drawdowns_section_html_stats_raises():
 
     html = _drawdowns_section_html(_FakeData(), ["X"])
     assert "unavailable" in html
+    assert "RuntimeError: boom" in caplog.text
 
 
 def test_drawdowns_section_html_empty_dataframe():
@@ -379,10 +384,47 @@ def test_try_plotly_div_with_cdn():
     assert "plotly" in result.lower()
 
 
-def test_try_plotly_div_with_invalid_object():
-    """Returns empty string when conversion fails."""
+def test_try_plotly_div_with_invalid_object(caplog):
+    """Returns an empty string and logs the traceback when conversion fails."""
     result = _try_plotly_div("not a figure")
     assert result == ""
+    assert "Could not convert str to a chart" in caplog.text
+    assert caplog.records[0].exc_info is not None
+
+
+@pytest.mark.parametrize("error", [NoBenchmarkError(), ZeroDivisionError("division by zero")])
+def test_safe_is_silent_when_a_metric_is_unavailable(caplog, error):
+    """A missing benchmark or a zero denominator blanks the row without logging."""
+
+    def metric() -> dict[str, float]:
+        """Raise the expected error."""
+        raise error
+
+    assert _safe(metric) == {}
+    assert not caplog.records
+
+
+def test_safe_logs_unexpected_errors(caplog):
+    """A bug in a metric blanks its row but is logged by name, with its traceback."""
+
+    def broken_metric() -> dict[str, float]:
+        """Simulate a genuine bug."""
+        raise TypeError("boom")
+
+    assert _safe(broken_metric) == {}
+    (record,) = caplog.records
+    assert record.levelno == logging.ERROR
+    assert "broken_metric" in record.getMessage()
+    assert "TypeError: boom" in caplog.text
+
+
+@pytest.mark.parametrize("fixture", ["data", "data_no_benchmark"])
+def test_full_metrics_table_logs_no_errors(request, caplog, fixture):
+    """No row of the full table is blank because of a hidden bug."""
+    df = request.getfixturevalue(fixture).reports.metrics(mode="full")
+    assert not caplog.records
+    monthly = df.filter(pl.col("Metric") == "Gain/Pain (1M)")
+    assert _is_finite(monthly["AAPL"].item())
 
 
 def test_data_report_template_structure():
@@ -449,6 +491,60 @@ def test_metric(reports, metrics):
     """
     # reports.metrics().write_csv("metrics.csv")
     assert_frame_equal(metrics, reports.metrics())
+
+
+# ── metrics() risk-free rate ──────────────────────────────────────────────────
+
+_RF_ROWS = {
+    "Sharpe",
+    "Prob. Sharpe Ratio",
+    "Sortino",
+    "Sortino / √2",
+    "Omega",
+    "Serenity Index",
+    "Smart Sharpe",
+    "Smart Sortino",
+    "Smart Sortino / √2",
+    "Ulcer Performance Index",
+    "Treynor Ratio",
+}
+
+
+def test_metrics_rf_expected_ratios():
+    """A nonzero rf lowers the ratios to the values of the excess returns (issue #1080)."""
+    returns = pl.DataFrame(
+        {
+            "Date": [date(2024, 1, 1) + timedelta(days=i) for i in range(252)],
+            "strategy": [0.010, -0.009] * 126,
+        }
+    )
+    df = Data.from_returns(returns=returns).reports.metrics(rf=0.05)
+    values = dict(zip(df["Metric"], df["strategy"], strict=True))
+    assert values["Sharpe"] == pytest.approx(0.511, abs=5e-4)
+    assert values["Sortino"] == pytest.approx(0.748, abs=5e-4)
+    assert values["Omega"] == pytest.approx(1.067, abs=5e-4)
+
+
+def test_metrics_rf_changes_exactly_the_ratio_rows(reports):
+    """Rf moves every ratio row and leaves every other row alone."""
+    base = reports.metrics(mode="full")
+    adjusted = reports.metrics(mode="full", rf=0.05)
+    changed = {
+        old[0]
+        for old, new in zip(base.iter_rows(), adjusted.iter_rows(), strict=True)
+        if not all(
+            a == b or (a is not None and a == pytest.approx(b, rel=1e-9, nan_ok=True))
+            for a, b in zip(old[1:], new[1:], strict=True)
+        )
+    }
+    assert changed == _RF_ROWS
+
+
+def test_full_report_uses_rf(reports):
+    """full() passes rf on to its metrics table."""
+    expected = _metrics_table_html(reports.metrics(mode="full", rf=0.05))
+    assert expected in reports.full(rf=0.05)
+    assert expected not in reports.full()
 
 
 # ── metrics() full mode ───────────────────────────────────────────────────────
@@ -678,6 +774,8 @@ def test_full_mode_unexpected_greeks_error_propagates(data):
         _add_full_mode_rows(
             rows,
             _BoomStats(data.stats),
+            data.stats,
+            0.0,
             float(data._periods_per_year),
             data,
             data.all,
@@ -720,6 +818,8 @@ def test_full_mode_unexpected_correlation_error_propagates(data):
         _add_full_mode_rows(
             rows,
             data.stats,
+            data.stats,
+            0.0,
             float(data._periods_per_year),
             _DataProxy(data),
             data.all,
@@ -810,3 +910,12 @@ def test_full_escapes_user_supplied_strings():
     assert "&lt;script&gt;x&lt;/script&gt;" in html
     assert "<b>Report</b>" not in html
     assert "&lt;b&gt;Report&lt;/b&gt;" in html
+
+
+def test_avg_underwater_drawdown_row(data, reports):
+    """The row is named after what it averages and is rendered as a percentage."""
+    df = reports.metrics()
+    value = df.filter(pl.col("Metric") == "Avg Underwater Drawdown")["AAPL"].item()
+    assert value == pytest.approx(100 * data.stats.avg_drawdown()["AAPL"])
+    html = _metrics_table_html(df)
+    assert f'<td class="metric-name">Avg Underwater Drawdown</td><td class="metric-value">{value:.2f}%</td>' in html

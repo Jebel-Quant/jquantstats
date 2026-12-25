@@ -35,7 +35,7 @@ neither ships a compiled extension).
 | Tests shipped | 15k LOC test suite in repo | Not shipped in wheel |
 | Quality gates | 100% line+branch cov, property, snapshot | Lighter (pytest + coverage, no enforced gate) |
 | Plotting engine | Plotly and matplotlib, both native | Matplotlib core + optional `to_plotly()` converter |
-| Python | 3.11+ | 3.10+ |
+| Python | 3.12+ | 3.10+ |
 
 ---
 

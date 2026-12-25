@@ -142,16 +142,20 @@ def read_container(root: Path) -> dict[str, Any]:
     """
     path = context_path(root)
     if not path.exists():
-        raise ContextError(f"no context at {path} — run jqs_load.py to create one")
+        msg = f"no context at {path} — run jqs_load.py to create one"
+        raise ContextError(msg)
     try:
         container = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
-        raise ContextError(f"{path} is not valid JSON: {exc}") from exc
+        msg = f"{path} is not valid JSON: {exc}"
+        raise ContextError(msg) from exc
     if not isinstance(container, dict) or "contexts" not in container:
-        raise ContextError(f"{path} has no 'contexts' block")
+        msg = f"{path} has no 'contexts' block"
+        raise ContextError(msg)
     schema = container.get("schema", 0)
     if schema > SCHEMA:
-        raise ContextError(f"{path} uses schema {schema}; this plugin understands {SCHEMA}")
+        msg = f"{path} uses schema {schema}; this plugin understands {SCHEMA}"
+        raise ContextError(msg)
     return container
 
 
@@ -175,7 +179,8 @@ def resolve(root: Path, name: str | None = None) -> tuple[str, dict[str, Any]]:
         chosen = next(iter(contexts))
     if not isinstance(chosen, str) or chosen not in contexts:
         known = ", ".join(sorted(contexts)) or "none"
-        raise ContextError(f"unknown context {chosen!r} (known: {known})")
+        msg = f"unknown context {chosen!r} (known: {known})"
+        raise ContextError(msg)
     return chosen, contexts[chosen]
 
 
@@ -271,7 +276,8 @@ def _read_table(path: Path) -> pl.DataFrame:
         return pl.read_ndjson(path)
     if suffix == ".json":
         return pl.read_json(path)
-    raise ContextError(f"unsupported table format {suffix!r} for {path}")
+    msg = f"unsupported table format {suffix!r} for {path}"
+    raise ContextError(msg)
 
 
 def _from_script(spec: dict[str, Any], root: Path) -> pl.DataFrame:
@@ -294,18 +300,22 @@ def _from_script(spec: dict[str, Any], root: Path) -> pl.DataFrame:
     script = (root / spec["script"]).resolve()
     func_name = spec.get("callable", "build")
     if not script.exists():
-        raise ContextError(f"builder script not found: {script}")
+        msg = f"builder script not found: {script}"
+        raise ContextError(msg)
     module_spec = importlib.util.spec_from_file_location(f"_jqs_builder_{script.stem}", script)
     if module_spec is None or module_spec.loader is None:
-        raise ContextError(f"cannot import builder script: {script}")
+        msg = f"cannot import builder script: {script}"
+        raise ContextError(msg)
     module = importlib.util.module_from_spec(module_spec)
     module_spec.loader.exec_module(module)
     func = getattr(module, func_name, None)
     if func is None:
-        raise ContextError(f"{script} has no callable named {func_name!r}")
+        msg = f"{script} has no callable named {func_name!r}"
+        raise ContextError(msg)
     frame = func()
     if not isinstance(frame, pl.DataFrame):
-        raise ContextError(f"{script}:{func_name} returned {type(frame).__name__}, expected pl.DataFrame")
+        msg = f"{script}:{func_name} returned {type(frame).__name__}, expected pl.DataFrame"
+        raise ContextError(msg)
     return frame
 
 
@@ -326,12 +336,14 @@ def read_input(spec: dict[str, Any], root: Path) -> pl.DataFrame:
     if "path" in spec:
         path = (root / spec["path"]).resolve()
         if not path.exists():
-            raise ContextError(f"input file not found: {path}")
+            msg = f"input file not found: {path}"
+            raise ContextError(msg)
         frame = _read_table(path)
     elif "script" in spec:
         frame = _from_script(spec, root)
     else:
-        raise ContextError(f"input spec needs a 'path' or a 'script': {spec}")
+        msg = f"input spec needs a 'path' or a 'script': {spec}"
+        raise ContextError(msg)
 
     columns = spec.get("columns")
     if columns:
@@ -339,7 +351,8 @@ def read_input(spec: dict[str, Any], root: Path) -> pl.DataFrame:
         keep = [date_col, *[c for c in columns if c != date_col]]
         missing = [c for c in keep if c not in frame.columns]
         if missing:
-            raise ContextError(f"columns {missing} not in {spec} (have {frame.columns})")
+            msg = f"columns {missing} not in {spec} (have {frame.columns})"
+            raise ContextError(msg)
         frame = frame.select(keep)
     return frame
 
@@ -358,7 +371,8 @@ def _put_date_first(frame: pl.DataFrame, date_col: str | None, target: str) -> t
     """
     source = date_col or frame.columns[0]
     if source not in frame.columns:
-        raise ContextError(f"date column {source!r} not in {frame.columns}")
+        msg = f"date column {source!r} not in {frame.columns}"
+        raise ContextError(msg)
     ordered = frame.select([source, *[c for c in frame.columns if c != source]])
     if source == target:
         return ordered, None
@@ -394,7 +408,8 @@ def _cost_kwargs(args: dict[str, Any]) -> dict[str, Any]:
         elif kind == "turnover_bps":
             out["cost_model"] = CostModel.turnover_bps(value)
         else:
-            raise ContextError(f"unknown cost_model kind {kind!r} (per_unit | turnover_bps)")
+            msg = f"unknown cost_model kind {kind!r} (per_unit | turnover_bps)"
+            raise ContextError(msg)
     return out
 
 
@@ -423,7 +438,8 @@ def _coerce_bound(value: Any) -> Any:
                 return parse(value)
             except ValueError:
                 continue
-        raise ContextError(f"truncate bound {value!r} is not an ISO-8601 date, datetime, or row index")
+        msg = f"truncate bound {value!r} is not an ISO-8601 date, datetime, or row index"
+        raise ContextError(msg)
     return value
 
 
@@ -453,7 +469,8 @@ def _apply_post(obj: Any, post: list[dict[str, Any]]) -> Any:
         elif op == "resample":
             obj = _require(obj, "resample", op)(step.get("every", "1mo"))
         else:
-            raise ContextError(f"unknown post op {op!r} (lag | truncate | resample)")
+            msg = f"unknown post op {op!r} (lag | truncate | resample)"
+            raise ContextError(msg)
     return obj
 
 
@@ -473,7 +490,8 @@ def _require(obj: Any, attr: str, op: str) -> Any:
     """
     method = getattr(obj, attr, None)
     if method is None:
-        raise ContextError(f"post op {op!r} is not supported by {type(obj).__name__}")
+        msg = f"post op {op!r} is not supported by {type(obj).__name__}"
+        raise ContextError(msg)
     return method
 
 
@@ -504,12 +522,14 @@ def _build_portfolio(
     from jquantstats import Portfolio
 
     if ctor not in PORTFOLIO_CONSTRUCTORS:
-        raise ContextError(f"unknown Portfolio constructor {ctor!r} ({', '.join(PORTFOLIO_CONSTRUCTORS)})")
+        msg = f"unknown Portfolio constructor {ctor!r} ({', '.join(PORTFOLIO_CONSTRUCTORS)})"
+        raise ContextError(msg)
     pos_role = PORTFOLIO_CONSTRUCTORS[ctor]
 
     for role in ("prices", pos_role):
         if role not in inputs:
-            raise ContextError(f"{ctor} needs an input named {role!r}")
+            msg = f"{ctor} needs an input named {role!r}"
+            raise ContextError(msg)
         frame, renamed = _put_date_first(
             read_input(inputs[role], root), inputs[role].get("date_col"), PORTFOLIO_DATE_COL
         )
@@ -555,10 +575,12 @@ def _build_data(
     from jquantstats import Data
 
     if ctor not in DATA_CONSTRUCTORS:
-        raise ContextError(f"unknown Data constructor {ctor!r} ({', '.join(DATA_CONSTRUCTORS)})")
+        msg = f"unknown Data constructor {ctor!r} ({', '.join(DATA_CONSTRUCTORS)})"
+        raise ContextError(msg)
     role = DATA_CONSTRUCTORS[ctor]
     if role not in inputs:
-        raise ContextError(f"{ctor} needs an input named {role!r}")
+        msg = f"{ctor} needs an input named {role!r}"
+        raise ContextError(msg)
 
     frames[role] = read_input(inputs[role], root)
     kwargs: dict[str, Any] = {"date_col": inputs[role].get("date_col") or frames[role].columns[0]}
@@ -600,13 +622,15 @@ def build_detailed(recipe: dict[str, Any], root: Path) -> tuple[Any, dict[str, p
     frames: dict[str, pl.DataFrame] = {}
 
     if not isinstance(ctor, str):
-        raise ContextError(f"recipe {recipe.get('name')!r} names no 'constructor'")
+        msg = f"recipe {recipe.get('name')!r} names no 'constructor'"
+        raise ContextError(msg)
     if entry == "Portfolio":
         obj = _build_portfolio(ctor, inputs, args, root, frames, notes)
     elif entry == "Data":
         obj = _build_data(ctor, inputs, args, root, frames)
     else:
-        raise ContextError(f"entry_point must be 'Portfolio' or 'Data', got {entry!r}")
+        msg = f"entry_point must be 'Portfolio' or 'Data', got {entry!r}"
+        raise ContextError(msg)
 
     return _apply_post(obj, recipe.get("post", [])), frames, notes
 

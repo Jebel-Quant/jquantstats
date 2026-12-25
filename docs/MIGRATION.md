@@ -40,7 +40,7 @@ your existing workflows over.
 | Sector / group attribution | not supported | `pf.group_attribution(groups, benchmark_weights)` |
 | Turnover analytics | not supported | `pf.turnover`, `pf.turnover_weekly()` |
 | Cost modelling | not supported | `CostModel.per_unit()` / `CostModel.turnover_bps()` |
-| Python version | 3.7+ | 3.11+ |
+| Python version | 3.7+ | 3.12+ |
 
 ---
 
@@ -210,7 +210,7 @@ data = jqs.Data.from_returns(returns=returns_pl, benchmark=benchmark_pl)
 | `qs.stats.adjusted_sortino(r)` | `data.stats.adjusted_sortino()` | |
 | `qs.stats.calmar(r)` | `data.stats.calmar()` | |
 | `qs.stats.omega(r)` | `data.stats.omega()` | |
-| `qs.stats.treynor_ratio(r, benchmark=b)` | `data.stats.treynor_ratio()` | |
+| `qs.stats.treynor_ratio(r, benchmark=b)` | `data.stats.treynor_ratio()` | Annualised in jquantstats, so the values differ; see note below |
 | `qs.stats.volatility(r, periods=252)` | `data.stats.volatility(periods=252)` | |
 | `qs.stats.implied_volatility(r)` | `data.stats.implied_volatility()` | |
 | `qs.stats.skew(r)` | `data.stats.skew()` | |
@@ -230,7 +230,7 @@ data = jqs.Data.from_returns(returns=returns_pl, benchmark=benchmark_pl)
 | `qs.stats.profit_ratio(r)` | `data.stats.profit_ratio()` | |
 | `qs.stats.payoff_ratio(r)` | `data.stats.payoff_ratio()` | |
 | `qs.stats.win_loss_ratio(r)` | `data.stats.payoff_ratio()` | `win_loss_ratio()` is deprecated in jquantstats; use `payoff_ratio()` |
-| `qs.stats.gain_to_pain_ratio(r)` | `data.stats.gain_to_pain_ratio()` | |
+| `qs.stats.gain_to_pain_ratio(r)` | `data.stats.gain_to_pain_ratio()` | `resolution="ME"` in QuantStats is `aggregate="ME"` here |
 | `qs.stats.risk_return_ratio(r)` | `data.stats.risk_return_ratio()` | |
 | `qs.stats.cpc_index(r)` | `data.stats.cpc_index()` | |
 | `qs.stats.common_sense_ratio(r)` | `data.stats.common_sense_ratio()` | |
@@ -272,7 +272,7 @@ data = jqs.Data.from_returns(returns=returns_pl, benchmark=benchmark_pl)
 | `qs.stats.rolling_sharpe(r)` | `data.stats.rolling_sharpe()` | |
 | `qs.stats.rolling_sortino(r)` | `data.stats.rolling_sortino()` | |
 | `qs.stats.rolling_volatility(r)` | `data.stats.rolling_volatility()` | |
-| `qs.stats.rolling_greeks(r, benchmark=b)` | `data.stats.rolling_greeks()` | |
+| `qs.stats.rolling_greeks(r, benchmark=b)` | `data.stats.rolling_greeks()` | Alpha is annualised in jquantstats; see note below |
 | `qs.stats.autocorr_penalty(r)` | `data.stats.autocorr_penalty()` | |
 | `qs.stats.pct_rank(r)` | `data.stats.pct_rank()` | |
 
@@ -301,7 +301,7 @@ These methods have **no QuantStats equivalent** and are unique to jquantstats.
 | `data.stats.acf(nlags=20)` | Full autocorrelation function series |
 | `data.stats.annual_breakdown()` | Year-by-year performance table |
 | `data.stats.autocorr(lag=1)` | Autocorrelation at a given lag (qs only has `autocorr_penalty`) |
-| `data.stats.avg_drawdown()` | Average drawdown across all drawdown episodes |
+| `data.stats.avg_drawdown()` | Mean drawdown over all underwater days; differs from "Avg. Drawdown" in the QuantStats report, see note below |
 | `data.stats.deflated_sharpe_ratio(n_trials)` | PSR corrected for selection bias across `n_trials` strategies (Bailey & López de Prado, 2014) |
 | `data.stats.down_capture()` | Downside capture ratio vs benchmark |
 | `data.stats.factor_regression(factors)` | Multi-factor OLS: annualised alpha, a beta per factor, t-stats and R² |
@@ -353,6 +353,7 @@ qs.reports.metrics(returns_pd)
 
 # jquantstats
 data.reports.metrics()  # pl.DataFrame; mode="full" for the extended set
+data.reports.metrics(rf=0.02)  # annualised risk-free rate, applied to the ratio rows
 data.reports.full(title="My Strategy")  # str — self-contained HTML document
 
 # The Portfolio route spells it differently: .report (singular), and the
@@ -455,6 +456,44 @@ expected shortfall consistent with `value_at_risk`; `method="historical"`
 averages the returns at or below the empirical quantile instead. This follows
 QuantStats 0.0.83+. Earlier versions of both libraries averaged the empirical
 returns below the *parametric* VaR, mixing two estimators.
+
+### `treynor_ratio` — annualisation
+
+jquantstats divides the **annualised** return (CAGR) by beta. QuantStats divides
+the **total** compounded return by beta, so its value grows with the length of
+the sample. The two agree only over exactly one year of data. To reproduce the
+QuantStats number (at `rf=0`):
+
+```python
+beta = data.stats.greeks()["AAPL"]["beta"]
+data.stats.comp()["AAPL"] / beta
+```
+
+### `rolling_greeks` — annualised alpha
+
+Beta is the same in both libraries. Alpha comes from the same rolling regression,
+but jquantstats multiplies it by `periods_per_year`, while QuantStats leaves it
+per period. The window argument is also named differently:
+
+```python
+# QuantStats — alpha per period
+qs.stats.rolling_greeks(r, benchmark=b, periods=126)
+
+# jquantstats — annualised alpha; divide by 252 to get the QuantStats values
+data.stats.rolling_greeks(rolling_period=126, periods_per_year=252)
+```
+
+### `avg_drawdown` — underwater days, not episodes
+
+`avg_drawdown()`, and the jquantstats report row based on it, is the
+mean drawdown over all **days** spent below the previous peak. QuantStats has no
+such function, but its report has an "Avg. Drawdown" row: the mean of the deepest
+point of each drawdown **episode**. Long, deep drawdowns weigh more in the
+jquantstats number, so it is often much larger. To reproduce the QuantStats value:
+
+```python
+data.stats.drawdown_details()["AAPL"]["max_drawdown"].mean()
+```
 
 ### `information_ratio` — annualisation
 

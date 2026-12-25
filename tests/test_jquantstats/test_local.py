@@ -3,6 +3,7 @@
 Uses FastAPI's TestClient (in-process, no server subprocess required).
 """
 
+import asyncio
 import csv
 import io
 import math
@@ -13,6 +14,7 @@ import pytest
 
 pytest.importorskip("fastapi", reason="fastapi not installed (pip install jquantstats[api])")
 
+from fastapi import HTTPException, UploadFile
 from starlette.testclient import TestClient
 
 from api.app import app
@@ -200,6 +202,41 @@ def test_report_oversized_upload_returns_413(
         },
     )
     assert response.status_code == 413
+
+
+@pytest.mark.parametrize(("excess_bytes", "expected_status"), [(0, 200), (1, 413)])
+def test_report_upload_size_boundary(
+    client: TestClient,
+    csv_files: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    excess_bytes: int,
+    expected_status: int,
+) -> None:
+    """A file exactly at the size limit is accepted; one byte over returns 413."""
+    import api.app as app_module
+
+    largest = max(len(content) for content in csv_files.values())
+    monkeypatch.setattr(app_module, "MAX_UPLOAD_BYTES", largest - excess_bytes)
+    response = client.post(
+        "/report",
+        files={
+            "prices": ("prices.csv", csv_files["prices"], "text/csv"),
+            "positions": ("positions.csv", csv_files["positions"], "text/csv"),
+        },
+    )
+    assert response.status_code == expected_status
+
+
+def test_read_csv_never_reads_past_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An oversized upload is rejected after reading at most one byte past the limit."""
+    import api.app as app_module
+
+    monkeypatch.setattr(app_module, "MAX_UPLOAD_BYTES", 16)
+    stream = io.BytesIO(b"x" * 1000)
+    with pytest.raises(HTTPException) as excinfo:
+        asyncio.run(app_module._read_csv(UploadFile(stream), "prices"))
+    assert excinfo.value.status_code == 413
+    assert stream.tell() == 17
 
 
 def test_report_too_many_rows_returns_413(

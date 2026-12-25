@@ -1,3 +1,6 @@
+<!-- Copyright (c) 2025 Jebel Quant Research -->
+<!-- SPDX-License-Identifier: MIT -->
+
 # Security Policy
 
 Overwrite this file using Claude and adjust for the Rhiza dependant.

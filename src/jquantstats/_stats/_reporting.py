@@ -56,7 +56,9 @@ class _ReportingStatsMixin:
         Returns 0.0 when there are no underwater periods.
 
         Matches the QuantStats sign convention: drawdown is expressed as a
-        negative fraction (e.g. ``-0.2`` for 20% below peak).
+        negative fraction (e.g. ``-0.2`` for 20% below peak). The value itself
+        differs from "Avg. Drawdown" in the QuantStats report, which averages
+        the deepest point of each drawdown episode.
 
         Args:
             series (pl.Series): Series of additive daily returns.
@@ -245,7 +247,8 @@ class _ReportingStatsMixin:
 
         When the index is a temporal column (``Date`` / ``Datetime``) the
         duration is expressed as calendar days spanned by the longest
-        underwater run.  For integer-indexed data each row counts as one
+        underwater run, measured from a peak that starts at the initial
+        capital of 1.0.  For integer-indexed data each row counts as one
         period.
 
         Returns:
@@ -258,7 +261,7 @@ class _ReportingStatsMixin:
         result: dict[str, float | int | None] = {}
         for col, series in self._data.items():
             nav = 1.0 + series.cast(pl.Float64).cum_sum()
-            hwm = nav.cum_max()
+            hwm = nav.cum_max().clip(lower_bound=1.0)
             in_dd = nav < hwm
 
             if not in_dd.any():

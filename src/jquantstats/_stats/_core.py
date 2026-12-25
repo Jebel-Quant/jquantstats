@@ -55,29 +55,27 @@ def _drawdown_series(series: pl.Series) -> pl.Series:
         means the NAV is at its all-time high; a value of 0.2 means the NAV
         is 20 % below its previous peak.
 
-    Numerical edge cases:
-        The high-water mark can only fall below the ``1e-10`` floor when
-        *every* NAV value so far is below it, i.e. when the very first
-        return is (effectively) -100 %.  Because ``0 <= nav <= hwm`` always
-        holds, the result stays within [0, 1] even when the floor is active.
-        Note that an exact -100 % first return yields ``nav == hwm == 0``
-        and therefore a drawdown of 0: with no baseline, the first
-        observation *is* its own high-water mark.  Metrics that need the
-        quantstats convention (initial capital of 1.0 as the baseline)
-        should use ``_drawdown_with_baseline`` instead.
+    Note:
+        The high-water mark starts at the initial capital of 1.0, not at the
+        NAV after the first return, so a loss on the first day counts as a
+        drawdown.  An exact -100 % first return is a full drawdown of 1.0.
 
     Examples:
         >>> import polars as pl
         >>> s = pl.Series([0.0, -0.1, 0.2])
         >>> [round(x, 10) for x in _drawdown_series(s).to_list()]
         [0.0, 0.1, 0.0]
+
+        A loss on the first day is measured from the initial capital:
+
+        >>> [round(x, 10) for x in _drawdown_series(pl.Series([-0.5, 0.1])).to_list()]
+        [0.5, 0.45]
     """
     nav = (1.0 + series.cast(pl.Float64)).cum_prod()
-    hwm = nav.cum_max()
-    # The floor keeps the division defined after a -100 % return wipes out
-    # the NAV; since 0 <= nav <= hwm the ratio stays in [0, 1] regardless.
-    hwm_safe = hwm.clip(lower_bound=1e-10)
-    return ((hwm - nav) / hwm_safe).clip(lower_bound=0.0)
+    # Starting from the initial capital also keeps the division defined after a
+    # -100 % return: hwm >= 1.0 throughout.
+    hwm = nav.cum_max().clip(lower_bound=1.0)
+    return ((hwm - nav) / hwm).clip(lower_bound=0.0)
 
 
 def _to_float(value: Any) -> float:
@@ -150,7 +148,7 @@ def _mean(series: pl.Series) -> float:
 
 
 @overload
-def columnwise_stat(
+def columnwise_stat[**P, R](
     func: Callable[Concatenate[Any, pl.Series, P], R], *, data_attr: str = ...
 ) -> Callable[Concatenate[Any, P], dict[str, R]]: ...
 
@@ -161,7 +159,7 @@ def columnwise_stat(
 ) -> Callable[[Callable[Concatenate[Any, pl.Series, P], R]], Callable[Concatenate[Any, P], dict[str, R]]]: ...
 
 
-def columnwise_stat(
+def columnwise_stat[**P, R](
     func: Callable[Concatenate[Any, pl.Series, P], R] | None = None, *, data_attr: str = "_data"
 ) -> (
     Callable[Concatenate[Any, P], dict[str, R]]
@@ -208,7 +206,7 @@ def columnwise_stat(
 
 
 @overload
-def to_frame(
+def to_frame[**P](
     func: Callable[Concatenate[Any, pl.Series, P], pl.Series], *, data_attr: str = ...
 ) -> Callable[Concatenate[Any, P], pl.DataFrame]: ...
 
@@ -219,7 +217,7 @@ def to_frame(
 ) -> Callable[[Callable[Concatenate[Any, pl.Series, P], pl.Series]], Callable[Concatenate[Any, P], pl.DataFrame]]: ...
 
 
-def to_frame(
+def to_frame[**P](
     func: Callable[Concatenate[Any, pl.Series, P], pl.Series] | None = None, *, data_attr: str = "_data"
 ) -> (
     Callable[Concatenate[Any, P], pl.DataFrame]

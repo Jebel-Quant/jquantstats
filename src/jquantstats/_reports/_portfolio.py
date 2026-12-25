@@ -8,6 +8,7 @@ visualisations for a Portfolio.
 from __future__ import annotations
 
 from collections.abc import Callable
+from html import escape
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -56,7 +57,7 @@ _METRIC_LABELS: dict[str, str] = {
     "calmar": "Calmar Ratio",
     "recovery_factor": "Recovery Factor",
     "max_drawdown": "Max Drawdown",
-    "avg_drawdown": "Avg Drawdown",
+    "avg_drawdown": "Avg Underwater Drawdown",
     "max_drawdown_duration": "Max DD Duration",
     "win_rate": "Win Rate",
     "monthly_win_rate": "Monthly Win Rate",
@@ -254,7 +255,7 @@ class Report:
                 fig = build_fig()
                 return _div(fig)
             except Exception as exc:
-                return f'<p class="chart-unavailable">Chart unavailable: {exc}</p>'
+                return f'<p class="chart-unavailable">Chart unavailable: {escape(str(exc))}</p>'
 
         # The report embeds Plotly JSON and links plotly.js, so its charts must be
         # Plotly figures no matter what `set_plot_backend` has been told. Without
@@ -291,7 +292,7 @@ class Report:
                 "</table>"
             )
         except Exception as exc:
-            turnover_html = f'<p class="chart-unavailable">Turnover data unavailable: {exc}</p>'
+            turnover_html = f'<p class="chart-unavailable">Turnover data unavailable: {escape(str(exc))}</p>'
 
         # ── Assemble HTML ─────────────────────────────────────────────────────
         footer_date = end_date if has_date else ""

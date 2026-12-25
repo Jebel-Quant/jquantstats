@@ -11,7 +11,7 @@ import quantstats as qs
 
 from jquantstats import Data
 
-from ..tolerances import TOL_ESTIMATE, TOL_FLOAT64, TOL_PARITY, TOL_PINNED
+from ..tolerances import TOL_COMPOUNDING, TOL_ESTIMATE, TOL_FLOAT64, TOL_PARITY, TOL_PINNED
 
 
 @pytest.fixture
@@ -73,18 +73,13 @@ def test_expected_return_no_aggregate(stats, aapl):
 
 # ── drawdown_details ──────────────────────────────────────────────────────────
 #
-# qs.stats.drawdown_details takes a pre-computed drawdown series and includes a
-# 1-period "drawdown" on the very first day of data when the initial return is
-# negative (because the drawdown series is non-zero there).  jquantstats uses
-# `nav < hwm` (strict) which is always False on day 1, so that 1-day stub is
-# absent.  Tests below strip that row from the qs result before comparing.
+# Both libraries measure from the initial capital, so a loss on the first day
+# opens a drawdown period on that day.  The AAPL fixture starts with one.
 
 
 def _qs_details(aapl):
-    """Return qs drawdown details, dropping any 1-day stub on the first data date."""
-    df = qs.stats.drawdown_details(qs.stats.to_drawdown_series(aapl))
-    first_date = str(aapl.index[0].date())
-    return df[df["start"] != first_date].reset_index(drop=True)
+    """Return quantstats' drawdown details."""
+    return qs.stats.drawdown_details(qs.stats.to_drawdown_series(aapl))
 
 
 def test_drawdown_details_period_count(stats, aapl):
@@ -133,12 +128,17 @@ def test_rolling_greeks_beta(stats, aapl, benchmark_pd):
     np.testing.assert_allclose(jqs_pd[common].values, qs_beta[common].values, atol=TOL_ESTIMATE)
 
 
-# NOTE: rolling_greeks alpha is intentionally NOT compared against quantstats.
-# qs.stats.rolling_greeks computes alpha as:
-#   global_mean(returns) - rolling_beta * global_mean(benchmark)
-# using the full-series mean instead of the rolling-window mean.  This is
-# a known defect in quantstats.  jquantstats uses the correct OLS intercept:
-#   rolling_mean(returns) - rolling_beta * rolling_mean(benchmark)
+def test_rolling_greeks_alpha(stats, aapl, benchmark_pd):
+    """rolling_greeks() alpha is the quantstats per-period alpha, annualised."""
+    jqs_df = stats.rolling_greeks(rolling_period=126, periods_per_year=252)
+    qs_df = qs.stats.rolling_greeks(aapl, benchmark_pd, periods=126)
+
+    jqs_alpha = jqs_df.to_pandas().set_index("date")["AAPL_alpha"].dropna()
+    qs_alpha = qs_df["alpha"].dropna()
+    common = jqs_alpha.index.intersection(qs_alpha.index)
+
+    assert len(common) > 100
+    np.testing.assert_allclose(jqs_alpha[common].values / 252, qs_alpha[common].values, atol=TOL_COMPOUNDING)
 
 
 # ── treynor_ratio ─────────────────────────────────────────────────────────────
@@ -469,10 +469,16 @@ def test_drawdown_details_max_drawdown_negative(stats):
 
 
 # ── avg_drawdown ──────────────────────────────────────────────────────────────
-# NOTE: jquantstats avg_drawdown averages only underwater periods, while
-# quantstats would average all periods including zero-drawdown days.
-# The jquantstats definition is a more meaningful severity measure; no direct
-# quantstats comparison.
+# NOTE: jquantstats avg_drawdown averages underwater periods. quantstats has no such
+# function; its report averages the deepest point of each drawdown episode.
+
+
+def test_avg_drawdown_is_mean_over_underwater_periods(stats, aapl):
+    """avg_drawdown() averages underwater days, not drawdown episodes."""
+    drawdown = qs.stats.to_drawdown_series(aapl)
+    expected = drawdown[drawdown < 0].mean()
+    assert stats.avg_drawdown()["AAPL"] == pytest.approx(expected, rel=TOL_COMPOUNDING)
+    assert stats.drawdown_details()["AAPL"]["max_drawdown"].mean() != pytest.approx(expected, rel=0.5)
 
 
 def test_avg_drawdown_non_positive(stats):
@@ -545,8 +551,7 @@ def test_monthly_win_rate_returns_dict(stats):
 
 # ── up_capture / down_capture ─────────────────────────────────────────────────
 # NOTE: jquantstats uses per-period geometric mean capture (strat_geom / bench_geom).
-# quantstats uses annualised CAGR-based capture.  The two formulas are not
-# equivalent, so no direct quantstats comparison is made here.
+# quantstats has no capture functions, so there is nothing to compare against.
 
 
 def test_up_capture_finite(stats):

@@ -8,6 +8,11 @@ issue #628. A directly constructed Figure is owned by its caller, garbage
 collected normally, and still supports ``fig.savefig(...)``. Importing this
 module also never selects a GUI backend or mutates ``rcParams``.
 
+matplotlib is an optional extra (``mpl``), so this module imports it only inside
+the functions that draw: loading the module needs nothing beyond the core
+dependencies, which ``tests/test_rhiza_imports.py`` checks in an environment
+without matplotlib. Annotations name matplotlib types under ``TYPE_CHECKING``.
+
 This backend reproduces the same data and the same static design as the Plotly
 one. It does not emulate interactivity: hover tooltips and the date
 range-selector buttons have no matplotlib equivalent and are silently absent.
@@ -21,11 +26,6 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import polars as pl
-from matplotlib import colormaps
-from matplotlib.axes import Axes
-from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm, to_rgba
-from matplotlib.figure import Figure
-from matplotlib.ticker import EngFormatter, MultipleLocator, StrMethodFormatter
 
 from .._spec import (
     Axis,
@@ -45,6 +45,9 @@ from .._spec import (
 )
 
 if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+    from matplotlib.colors import TwoSlopeNorm
+    from matplotlib.figure import Figure
     from matplotlib.ticker import Formatter
 
 __all__ = ["render_mpl"]
@@ -99,6 +102,8 @@ def _tick_formatter(tick_format: TickFormat, prefix: str) -> Formatter:
         Formatter: A formatter applying the requested format and prefix.
 
     """
+    from matplotlib.ticker import EngFormatter, StrMethodFormatter
+
     if tick_format == "si2":
         # Plotly's ".2s" abbreviates with an SI suffix — 1500000 reads as
         # "1.5M". `EngFormatter` is matplotlib's equivalent; `sep=""` keeps the
@@ -221,6 +226,8 @@ def _faded(color: str, opacity: float) -> tuple[float, float, float, float]:
         (0.0, 0.0, 0.0, 0.2)
 
     """
+    from matplotlib.colors import to_rgba
+
     r, g, b, a = to_rgba(mpl_color(color))
     return (r, g, b, a * opacity)
 
@@ -351,6 +358,9 @@ def _colormap(scale: ColorScale) -> Any:
         The colormap, built from explicit stops or looked up by name.
 
     """
+    from matplotlib import colormaps
+    from matplotlib.colors import LinearSegmentedColormap
+
     builtin = _BUILTIN_COLORMAPS.get(scale)
     if builtin is not None:
         return colormaps[builtin]
@@ -371,6 +381,8 @@ def _heatmap_norm(masked: Any, grid: HeatmapGrid) -> TwoSlopeNorm | None:
     """
     if grid.zmid is None or not masked.count():
         return None
+    from matplotlib.colors import TwoSlopeNorm
+
     # Pinned bounds win over the data's own range: a correlation runs -1 to
     # 1 whatever this particular matrix happens to span.
     low = float(masked.min()) if grid.zmin is None else grid.zmin
@@ -441,6 +453,8 @@ def _apply_axis(ax: Axes, axis: Axis, *, vertical: bool) -> None:
         set_scale = ax.set_yscale if vertical else ax.set_xscale
         set_scale("log")
     if axis.dtick is not None:
+        from matplotlib.ticker import MultipleLocator
+
         target.set_major_locator(MultipleLocator(axis.dtick))
     if axis.opposite_side:
         # Each axis has its own vocabulary for "the far edge", which is why
@@ -464,6 +478,8 @@ def render_mpl(spec: FigureSpec) -> Figure:
         caller owns it and nothing accumulates between calls.
 
     """
+    from matplotlib.figure import Figure
+
     width, height = spec.figsize if spec.figsize is not None else (_DEFAULT_WIDTH_PX, spec.height)
     fig = Figure(figsize=(width / _DPI, (height or _DEFAULT_HEIGHT_PX) / _DPI), dpi=_DPI)
     axes = _make_axes(fig, spec)

@@ -1,8 +1,11 @@
 """Migration tests for benchmark-dependent stats against quantstats."""
 
 import numpy as np
+import polars as pl
 import pytest
 import quantstats as qs
+
+from jquantstats import Data
 
 from ..tolerances import TOL_ESTIMATE, TOL_PARITY
 
@@ -11,6 +14,16 @@ from ..tolerances import TOL_ESTIMATE, TOL_PARITY
 def aligned(pandas_frame):
     """AAPL and SPY aligned on common dates, dropping the leading SPY NaN."""
     return pandas_frame[["AAPL", "SPY -- Benchmark"]].dropna()
+
+
+def _treynor(frame) -> float:
+    """Treynor ratio of AAPL against SPY for an aligned pandas frame."""
+    data = Data.from_returns(
+        returns=pl.DataFrame({"date": frame.index.to_numpy(), "AAPL": frame["AAPL"].to_numpy()}),
+        benchmark=pl.DataFrame({"date": frame.index.to_numpy(), "SPY": frame["SPY -- Benchmark"].to_numpy()}),
+        date_col="date",
+    )
+    return data.stats.treynor_ratio(periods=252)["AAPL"]
 
 
 def test_information_ratio(stats, aapl, benchmark_pd):
@@ -52,7 +65,22 @@ def test_greeks_alpha(stats, aligned):
 # NOTE: treynor_ratio is NOT compared against quantstats value — quantstats uses
 # comp(returns) / beta (total compounded return) while jquantstats uses
 # cagr(returns) / beta (annualised return, the standard financial definition).
-# These tests verify structure and sign consistency.
+# The two agree over exactly one year of data.
+
+
+def test_treynor_ratio_is_cagr_over_beta(aligned):
+    """treynor_ratio() divides the annualised return, not the total return, by beta."""
+    returns, benchmark = aligned["AAPL"], aligned["SPY -- Benchmark"]
+    cagr = (1.0 + returns).prod() ** (252 / len(returns)) - 1.0
+    beta = returns.cov(benchmark) / benchmark.var()
+    assert _treynor(aligned) == pytest.approx(cagr / beta, rel=1e-9)
+
+
+def test_treynor_ratio_matches_quantstats_over_one_year(aligned):
+    """Over 252 observations the annualised and the total return are the same."""
+    year = aligned.iloc[-252:]
+    expected = qs.stats.treynor_ratio(year["AAPL"], year["SPY -- Benchmark"])
+    assert _treynor(year) == pytest.approx(expected, rel=1e-9)
 
 
 def test_treynor_ratio_finite(stats):
@@ -78,8 +106,8 @@ def test_treynor_ratio_returns_dict(stats):
 
 
 # ── avg_drawdown ──────────────────────────────────────────────────────────────
-# NOTE: jquantstats avg_drawdown averages only underwater periods; quantstats
-# averages all periods including zero-drawdown days. No direct value comparison.
+# NOTE: jquantstats avg_drawdown averages underwater periods. quantstats has no such
+# function; its report averages the deepest point of each drawdown episode.
 
 
 def test_avg_drawdown_less_extreme_than_max(stats):

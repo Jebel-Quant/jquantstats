@@ -25,7 +25,7 @@ convert at the point of use.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, TypeAlias
+from typing import Any, Literal
 
 import numpy as np
 import polars as pl
@@ -58,7 +58,7 @@ __all__ = [
 #: pass through whichever container the chart already used rather than
 #: normalising, so moving a chart onto this seam changes nothing. Renderers must
 #: accept any of them.
-Values: TypeAlias = "pl.Series | np.ndarray[Any, Any] | list[Any]"
+type Values = pl.Series | np.ndarray[Any, Any] | list[Any]
 
 #: How to render a number, named by intent rather than by any backend's syntax.
 #:
