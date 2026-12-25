@@ -17,6 +17,44 @@ if TYPE_CHECKING:
     from ._cost_model import CostModel
 
 
+def _held(frame: pl.DataFrame, assets: list[str]) -> np.ndarray:
+    """Return *frame*'s asset columns lagged one row: what was held over each period.
+
+    Args:
+        frame: Positions or weights, one column per asset.
+        assets: Asset columns, in the order wanted.
+
+    Returns:
+        One row per period and one column per asset, zero on the first row.
+    """
+    return frame.select(pl.col(a).cast(pl.Float64).shift(1).fill_null(0.0) for a in assets).to_numpy()
+
+
+def _benchmark_holdings(weights: pl.DataFrame, assets: list[str], height: int) -> np.ndarray:
+    """Validate benchmark weights and return what the benchmark held over each period.
+
+    Args:
+        weights: Benchmark weights per asset; a date column is ignored, and
+            assets without a column get zero weight.
+        assets: The portfolio's assets.
+        height: The number of rows expected.
+
+    Returns:
+        The lagged weights, as from `_held`.
+
+    Raises:
+        RowCountMismatchError: If *weights* does not have *height* rows.
+        ValueError: If *weights* has columns that are not assets.
+    """
+    if weights.height != height:
+        raise RowCountMismatchError(height, weights.height, "benchmark_weights")
+    columns = [c for c, dtype in weights.schema.items() if not dtype.is_temporal()]
+    unknown = [c for c in columns if c not in assets]
+    if unknown:
+        raise ValueError(f"benchmark_weights has columns that are not portfolio assets: {unknown}")  # noqa: TRY003
+    return _held(weights.with_columns(pl.lit(0.0).alias(a) for a in assets if a not in columns), assets)
+
+
 class PortfolioAttributionMixin(_PortfolioMembers):
     """Mixin providing tilt/timing attribution properties for Portfolio."""
 
@@ -153,25 +191,15 @@ class PortfolioAttributionMixin(_PortfolioMembers):
         assets = self.assets
         labels, membership = _ga.resolve_groups(assets, groups)
 
-        def held(frame: pl.DataFrame) -> np.ndarray:
-            """Return *frame*'s asset columns lagged one row: what was held over each period."""
-            return frame.select(pl.col(a).cast(pl.Float64).shift(1).fill_null(0.0) for a in assets).to_numpy()
-
-        bench: np.ndarray | None = None
-        if benchmark_weights is not None:
-            if benchmark_weights.height != self.prices.height:
-                raise RowCountMismatchError(self.prices.height, benchmark_weights.height, "benchmark_weights")
-            columns = [c for c, dtype in benchmark_weights.schema.items() if not dtype.is_temporal()]
-            unknown = [c for c in columns if c not in assets]
-            if unknown:
-                raise ValueError(f"benchmark_weights has columns that are not portfolio assets: {unknown}")  # noqa: TRY003
-            bench = held(benchmark_weights.with_columns(pl.lit(0.0).alias(a) for a in assets if a not in columns))
+        bench = (
+            None if benchmark_weights is None else _benchmark_holdings(benchmark_weights, assets, self.prices.height)
+        )
 
         returns = self.prices.select(pl.col(a).pct_change().fill_null(0.0).fill_nan(0.0) for a in assets).to_numpy()
         returns[~np.isfinite(returns)] = 0.0
         per_period = _ga.attribute(
             membership,
-            positions=held(self.cashposition),
+            positions=_held(self.cashposition, assets),
             profits=self.profits.select(assets).to_numpy(),
             base=self._return_base.to_numpy(),
             asset_returns=returns,
