@@ -17,6 +17,7 @@ import polars as pl
 
 from ._basic_core import _BasicCoreMixin
 from ._core import _mean, _std_is_negligible, columnwise_stat
+from ._internals import _track_record
 
 
 class _BasicStatsMixin(_BasicCoreMixin):
@@ -111,7 +112,7 @@ class _BasicStatsMixin(_BasicCoreMixin):
         num_pos = self._positive(series).count()
         num_nonzero = series.filter(series != 0).count()
         wins = float(num_pos / num_nonzero)
-        n = series.len()
+        n = len(_track_record(series))
         return ((1 - wins) / (1 + wins)) ** n
 
     @columnwise_stat
@@ -371,15 +372,19 @@ class _BasicStatsMixin(_BasicCoreMixin):
     def exposure(self, series: pl.Series) -> float:
         """Calculate the market exposure time (returns != 0).
 
+        The time runs from the first to the last return of the asset.
+
         Args:
             series (pl.Series): The series to calculate exposure for.
 
         Returns:
-            float: The exposure value.
+            float: The exposure value, 0.0 when the asset has no returns.
 
         """
-        all_data = self.all
-        ex = series.filter(series != 0).count() / all_data.height
+        n = len(_track_record(series))
+        if n == 0:
+            return 0.0
+        ex = series.filter(series != 0).count() / n
         return math.ceil(ex * 100) / 100
 
     @staticmethod

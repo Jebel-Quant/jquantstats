@@ -10,6 +10,8 @@ Helpers
 -------
 `_comp_return`
     Total compounded return: ``∏(1 + rᵢ) - 1``.
+`_track_record`
+    The returns from the first to the last one, without the empty rows around.
 `_nav_series`
     Cumulative NAV (price) series: ``cum_prod(1 + rᵢ)``.
 `_annualization_factor`
@@ -54,6 +56,29 @@ def _comp_return(series: pl.Series) -> float:
     """
     check_compoundable(series)
     return float((1.0 + series.drop_nulls().cast(pl.Float64)).product()) - 1.0
+
+
+def _track_record(series: pl.Series) -> pl.Series:
+    """Return the part of *series* from its first to its last return.
+
+    An asset can start later or end earlier than the others. Its empty rows
+    before and after are not part of its track record, while empty rows in
+    between are: that time did pass.
+
+    Args:
+        series: A Polars Series of per-period returns.
+
+    Returns:
+        pl.Series: The series without leading and trailing null values.
+
+    Examples:
+        >>> _track_record(pl.Series([None, 0.1, None, 0.2, None])).to_list()
+        [0.1, None, 0.2]
+        >>> _track_record(pl.Series([None, None], dtype=pl.Float64)).to_list()
+        []
+    """
+    rows = series.is_not_null().arg_true()
+    return series.slice(rows[0], rows[-1] - rows[0] + 1) if len(rows) else series.clear()
 
 
 def _nav_series(series: pl.Series) -> pl.Series:

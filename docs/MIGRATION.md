@@ -409,6 +409,11 @@ data.stats.sharpe()
 pandas (and QuantStats) silently drop `NaN` values in most calculations.
 jquantstats skips missing values too, but it keeps their rows in the data.
 
+An asset can start later or end earlier than the others. Metrics that depend on
+time, such as `cagr`, `calmar`, `exposure` and `ulcer_index`, only count the rows
+from its first to its last return. Missing returns in between count as time that
+has passed.
+
 > **Note:** in Polars, `null` (a missing entry, equivalent to pandas `NaN`)
 > and `NaN` (IEEE-754 "Not a Number") are distinct. jquantstats turns every `NaN`
 > in the data that you pass in into `null`, so both count as missing.
