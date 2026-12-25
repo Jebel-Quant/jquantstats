@@ -64,8 +64,9 @@ def lead_lag_ir_spec(portfolio: PortfolioLike, start: int, end: int) -> FigureSp
         CapitalLostError: If the undelayed portfolio loses its whole capital.
 
     """
-    if not isinstance(start, int) or not isinstance(end, int):
-        raise TypeError
+    for name, bound in (("start", start), ("end", end)):
+        if not isinstance(bound, int):
+            raise TypeError(f"{name} must be an integer, got {type(bound).__name__}")  # noqa: TRY003
     if start > end:
         start, end = end, start
 

@@ -55,7 +55,7 @@ def test_lag_zero_returns_same_portfolio_object_or_equal_data(portfolio):
 
 def test_lag_raises_typeerror_for_non_int(portfolio):
     """Passing a non-integer value to lag() should raise TypeError."""
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match=r"^n must be an integer, got float$"):
         _ = portfolio.lag(1.5)  # type: ignore[arg-type]
 
 

@@ -235,7 +235,7 @@ class PortfolioTransformMixin(_PortfolioMembers):
             prices/AUM as the original.
         """
         if not isinstance(n, int):
-            raise TypeError
+            raise TypeError(f"n must be an integer, got {type(n).__name__}")  # noqa: TRY003
         if n == 0:
             return self
 

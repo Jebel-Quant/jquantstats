@@ -294,6 +294,20 @@ def _nav_comparison_spec(
     return FigureSpec(title=title, panels=(panel,))
 
 
+def _describe(value: object) -> str:
+    """Describe a rejected argument by its type, and a list by its items.
+
+    Args:
+        value: The argument that was supplied.
+
+    Returns:
+        For example ``"tuple"`` or ``"[0, '1'] (list of int, str)"``.
+    """
+    if not isinstance(value, list):
+        return type(value).__name__
+    return f"{value!r} (list of {', '.join(sorted({type(item).__name__ for item in value}))})"
+
+
 def lagged_performance_spec(portfolio: PortfolioLike, lags: list[int] | None, log_scale: bool) -> FigureSpec:
     """Describe the NAV curves of several execution-delayed portfolios.
 
@@ -311,7 +325,7 @@ def lagged_performance_spec(portfolio: PortfolioLike, lags: list[int] | None, lo
     """
     lags = _DEFAULT_LAGS if lags is None else lags
     if not isinstance(lags, list) or not all(isinstance(x, int) for x in lags):
-        raise TypeError
+        raise TypeError(f"lags must be a list of integers, got {_describe(lags)}")  # noqa: TRY003
 
     curves = [(f"lag {lag}", (portfolio if lag == 0 else portfolio.lag(lag)).nav_accumulated) for lag in lags]
     return _nav_comparison_spec(curves, "NAV accumulated by lag", log_scale)
@@ -338,7 +352,7 @@ def smoothed_holdings_performance_spec(
     """
     windows = _DEFAULT_LAGS if windows is None else windows
     if not isinstance(windows, list) or not all(isinstance(x, int) and x >= 0 for x in windows):
-        raise TypeError
+        raise TypeError(f"windows must be a list of non-negative integers, got {_describe(windows)}")  # noqa: TRY003
 
     curves = [
         (f"smooth {n}", (portfolio if n == 0 else portfolio.smoothed_holding(n)).nav_accumulated) for n in windows
