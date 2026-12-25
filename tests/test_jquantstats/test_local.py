@@ -319,6 +319,78 @@ def test_report_build_errors_are_generic(client: TestClient) -> None:
     assert response.json()["detail"] == "failed to build a report from the uploaded data"
 
 
+_DATES = ("2023-01-02", "2023-01-03", "2023-01-04", "2023-01-05")
+
+
+@pytest.mark.parametrize(
+    ("prices", "positions"),
+    [
+        pytest.param("A,B", "A,B", id="text-prices"),
+        pytest.param("1,2", "x,y", id="text-positions"),
+    ],
+)
+def test_report_unusable_values_return_400(client: TestClient, prices: str, positions: str) -> None:
+    """Text where numbers belong is the client's mistake: 400."""
+    files = {
+        name: (f"{name}.csv", "\n".join(["date,A,B", *(f"{d},{row}" for d in _DATES)]).encode(), "text/csv")
+        for name, row in (("prices", prices), ("positions", positions))
+    }
+    assert client.post("/report", files=files).status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("dates", "asset", "position"),
+    [
+        pytest.param(_DATES, "OTHER", "1", id="asset-without-positions"),
+        pytest.param(_DATES[::-1], "A", "1", id="dates-out-of-order"),
+        pytest.param(_DATES, "A", "1e9", id="loses-more-than-its-capital"),
+    ],
+)
+def test_report_inconsistent_portfolio_returns_400(
+    client: TestClient, dates: tuple[str, ...], asset: str, position: str
+) -> None:
+    """Uploads that parse but do not describe a usable portfolio return 400, not 500."""
+    prices = "\n".join(["date,A", *(f"{d},{p}" for d, p in zip(dates, (100, 90, 80, 70), strict=True))])
+    positions = "\n".join([f"date,{asset}", *(f"{d},{position}" for d in dates)])
+    response = client.post(
+        "/report",
+        files={
+            "prices": ("prices.csv", prices.encode(), "text/csv"),
+            "positions": ("positions.csv", positions.encode(), "text/csv"),
+        },
+    )
+    assert response.status_code == 400
+
+
+def test_report_unexpected_error_returns_500(
+    client: TestClient,
+    csv_files: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A bug on our side is a logged 500 that does not leak its message (issue #1101)."""
+    import api.app as app_module
+
+    error = TypeError("secret internal detail")
+
+    def _fail(**_kwargs: object) -> None:
+        """Stand in for a bug inside the library."""
+        raise error
+
+    monkeypatch.setattr(app_module.Portfolio, "from_cash_position", _fail)
+    response = client.post(
+        "/report",
+        files={
+            "prices": ("prices.csv", csv_files["prices"], "text/csv"),
+            "positions": ("positions.csv", csv_files["positions"], "text/csv"),
+        },
+    )
+    assert response.status_code == 500
+    assert response.json()["detail"] == "internal error while building the report"
+    assert "secret" not in response.text
+    assert any(r.exc_info and r.exc_info[1] is error for r in caplog.records)
+
+
 def test_report_rate_limit_returns_429(
     client: TestClient, csv_files: dict[str, bytes], monkeypatch: pytest.MonkeyPatch
 ) -> None:

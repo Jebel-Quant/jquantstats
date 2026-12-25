@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 
 from jquantstats import Portfolio
+from jquantstats.exceptions import JQuantStatsError
 
 logger = logging.getLogger("jquantstats.api")
 
@@ -58,6 +59,12 @@ RATE_LIMIT_MAX_REQUESTS = int(os.environ.get("JQS_RATE_LIMIT_MAX_REQUESTS", "30"
 RATE_LIMIT_WINDOW_SECONDS = float(os.environ.get("JQS_RATE_LIMIT_WINDOW_SECONDS", "60"))
 
 _request_log: dict[str, deque[float]] = defaultdict(deque)
+
+# What unusable uploads raise while a report is built: the library's own data
+# errors, Polars errors (a positions file without one of the assets, or with text
+# in it), ValueError (dates out of order) and arithmetic overflow (a portfolio
+# that loses more than its capital). Anything else is a bug on our side.
+_BAD_DATA_ERRORS = (JQuantStatsError, pl.exceptions.PolarsError, ValueError, ArithmeticError)
 
 
 def _require_api_key(request: Request) -> None:
@@ -178,7 +185,23 @@ async def generate_report(
     positions: UploadFile,
     aum: float = Form(default=1_000_000, gt=0, le=MAX_AUM, allow_inf_nan=False),
 ) -> str:
-    """Accept prices and positions CSVs and return a full HTML analytics report."""
+    """Accept prices and positions CSVs and return a full HTML analytics report.
+
+    Args:
+        request: The incoming request, used for authentication and rate limiting.
+        prices: CSV upload with one price column per asset.
+        positions: CSV upload with one cash-position column per asset.
+        aum: Assets under management.
+
+    Returns:
+        str: The rendered HTML report.
+
+    Raises:
+        HTTPException: 400 when no report can be built from the uploaded data,
+            500 when an unexpected error occurs. Neither includes details of
+            the error, which is logged with its traceback instead.
+
+    """
     _require_api_key(request)
     _enforce_rate_limit(request)
     prices_df = await _read_csv(prices, "prices")
@@ -193,6 +216,9 @@ async def generate_report(
         return pf.report.to_html()
     except HTTPException:
         raise
-    except Exception as exc:
-        logger.warning("report build failed: %s", exc)
+    except _BAD_DATA_ERRORS as exc:
+        logger.warning("report build failed: %s", exc, exc_info=True)
         raise HTTPException(status_code=400, detail="failed to build a report from the uploaded data") from exc
+    except Exception as exc:
+        logger.exception("unexpected error while building a report")
+        raise HTTPException(status_code=500, detail="internal error while building the report") from exc
