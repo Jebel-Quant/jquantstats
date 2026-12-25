@@ -373,3 +373,21 @@ def test_to_html_turnover_unavailable_on_error(multi_year_portfolio):
     assert 'class="chart-unavailable"' in html
     assert "Turnover data unavailable" in html
     assert "no data" in html
+
+
+# ── exception text is escaped ─────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("owner", "method", "notice"),
+    [
+        (PortfolioPlots, "snapshot", "Chart unavailable"),
+        (Portfolio, "turnover_summary", "Turnover data unavailable"),
+    ],
+)
+def test_to_html_escapes_exception_text(multi_year_portfolio, owner, method, notice):
+    """Markup in an exception message appears escaped in the report (issue #1081)."""
+    with patch.object(owner, method, side_effect=ValueError("bad <script>alert(1)</script>")):
+        html = multi_year_portfolio.report.to_html()
+    assert f"{notice}: bad &lt;script&gt;alert(1)&lt;/script&gt;" in html
+    assert "<script>alert(1)</script>" not in html
