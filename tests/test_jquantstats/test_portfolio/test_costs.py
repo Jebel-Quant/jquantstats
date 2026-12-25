@@ -28,9 +28,10 @@ def cost_portfolio():
     """3-day, single-asset portfolio for position-delta cost tests.
 
     Position sequence:  0 → 1000 → 700
-    |Δ position|:       0,  1000,   300
+    Before the last trade the price has moved the 1000 to 1100.
+    Traded value:       0,  1000,   400
     cost_per_unit = 0.01
-    Expected daily costs: [0, 1000, 300] * 0.01 = [0.0, 10.0, 3.0]
+    Expected daily costs: [0, 1000, 400] * 0.01 = [0.0, 10.0, 4.0]
     """
     n = 3
     start = date(2020, 1, 1)
@@ -240,12 +241,12 @@ def test_position_delta_costs_first_row_is_zero(cost_portfolio):
 def test_position_delta_costs_analytical_values(cost_portfolio):
     """position_delta_costs must match known analytical values.
 
-    Position changes: 0, 1000, 300  → costs: 0*0.01, 1000*0.01, 300*0.01.
+    Traded value: 0, 1000, 400  → costs: 0*0.01, 1000*0.01, 400*0.01.
     """
     costs = cost_portfolio.position_delta_costs["cost"].to_list()
     assert costs[0] == pytest.approx(0.0, abs=TOL_FLOAT64)
     assert costs[1] == pytest.approx(10.0, rel=TOL_COMPOUNDING)
-    assert costs[2] == pytest.approx(3.0, rel=TOL_COMPOUNDING)
+    assert costs[2] == pytest.approx(4.0, rel=TOL_COMPOUNDING)
 
 
 def test_position_delta_costs_zero_cost_per_unit_all_zeros():
@@ -301,15 +302,15 @@ def test_position_delta_costs_without_date_column():
     costs = df["cost"].to_list()
     assert costs[0] == pytest.approx(0.0)
     assert costs[1] == pytest.approx(1.0, rel=TOL_COMPOUNDING)
-    assert costs[2] == pytest.approx(0.3, rel=TOL_COMPOUNDING)
+    assert costs[2] == pytest.approx(0.4, rel=TOL_COMPOUNDING)
 
 
-def test_position_delta_costs_nan_warmup_rows_produce_zero_cost():
+def test_position_delta_costs_nan_warmup_rows_count_as_zero():
     """NaN positions (e.g. EWMA warmup rows) must not propagate NaN into cost.
 
     Positions: [NaN, NaN, 1000, 1200, 900]
-    After fill_null+fill_nan: [0, 0, 0, 200, 300]
-    cost (* 0.01): [0, 0, 0, 2, 3]
+    Traded value: [0, 0, 1000, 200, 300]
+    cost (* 0.01): [0, 0, 10, 2, 3]
     """
     n = 5
     start = date(2021, 6, 1)
@@ -325,7 +326,7 @@ def test_position_delta_costs_nan_warmup_rows_produce_zero_cost():
     assert all(c == c for c in costs), "NaN found in cost column"  # NaN != NaN
     assert costs[0] == pytest.approx(0.0, abs=TOL_FLOAT64)
     assert costs[1] == pytest.approx(0.0, abs=TOL_FLOAT64)
-    assert costs[2] == pytest.approx(0.0, abs=TOL_FLOAT64)  # 1000 - NaN → NaN → 0
+    assert costs[2] == pytest.approx(10.0, rel=TOL_COMPOUNDING)  # the first trade
     assert costs[3] == pytest.approx(2.0, rel=TOL_COMPOUNDING)  # |1200 - 1000| * 0.01
     assert costs[4] == pytest.approx(3.0, rel=TOL_COMPOUNDING)  # |900 - 1200| * 0.01
 
@@ -372,15 +373,15 @@ def test_net_cost_nav_analytical_values(cost_portfolio):
     Setup (cost_portfolio fixture):
       AUM = 1e5, Positions: A = [0, 1000, 700], cost_per_unit=0.01
       Prices: A = [100, 110, 121]
-      Daily costs: 0, 10.0, 3.0
-      Net profit: 0-0=0, 0-10=-10, 100-3=97
-      NAV: 1e5, 1e5-10=99990, 99990+97=100087
+      Daily costs: 0, 10.0, 4.0
+      Net profit: 0-0=0, 0-10=-10, 100-4=96
+      NAV: 1e5, 1e5-10=99990, 99990+96=100086
     """
     df = cost_portfolio.net_cost_nav
     nav = df["NAV_accumulated_net"].to_list()
     assert nav[0] == pytest.approx(1e5, rel=TOL_COMPOUNDING)
     assert nav[1] == pytest.approx(1e5 - 10.0, rel=TOL_COMPOUNDING)
-    assert nav[2] == pytest.approx(1e5 - 10.0 + 97.0, rel=TOL_COMPOUNDING)
+    assert nav[2] == pytest.approx(1e5 - 10.0 + 96.0, rel=TOL_COMPOUNDING)
 
 
 # ─── Portfolio.cost_per_unit field ────────────────────────────────────────────
