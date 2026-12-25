@@ -49,11 +49,48 @@ Examples:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 
+def _restore(cls: type[JQuantStatsError], args: tuple[Any, ...], attributes: dict[str, Any]) -> JQuantStatsError:
+    """Rebuild an error from its message and attributes, without calling its own constructor.
+
+    Args:
+        cls: Class of the error.
+        args: The ``args`` of the error, which hold its finished message.
+        attributes: The attributes that the constructor had set.
+
+    Returns:
+        An error equal to the original one.
+    """
+    error = cls.__new__(cls, *args)
+    if isinstance(error, ImportError):
+        # It keeps the message in a field of its own, which only its __init__ sets.
+        ImportError.__init__(error, *args)
+    error.__dict__.update(attributes)
+    return error
+
+
 class JQuantStatsError(Exception):
-    """Base class for all JQuantStats domain errors."""
+    """Base class for all JQuantStats domain errors.
+
+    The errors can be pickled, so they reach the caller from a worker process.
+
+    Examples:
+        >>> import pickle
+        >>> error = pickle.loads(pickle.dumps(NonPositiveAumError(-1.0)))
+        >>> error.aum, str(error)
+        (-1.0, 'aum must be strictly positive and finite, got -1.0.')
+    """
+
+    def __reduce__(self) -> tuple[Callable[..., JQuantStatsError], tuple[Any, ...]]:
+        """Tell pickle and copy how to rebuild the error.
+
+        By default they call the class with ``args``. That is the finished
+        message here, while the constructors take the values it is made of.
+        """
+        return _restore, (type(self), self.args, self.__dict__.copy())
 
 
 class MissingDateColumnError(JQuantStatsError, ValueError):
