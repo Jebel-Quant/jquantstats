@@ -513,3 +513,51 @@ def test_from_prices_null_strategy_forwarded():
     # 2 of which are null (the null and the row after it); drop_nulls leaves 3 rows
     assert data.returns["asset"].null_count() == 0
     assert data.returns.shape[0] == 3
+
+
+# ── Unavailable metrics versus bugs ───────────────────────────────────────────
+
+
+@pytest.mark.parametrize("metric", ["outlier_win_ratio", "outlier_loss_ratio"])
+def test_outlier_ratios_all_null_column(metric):
+    """A column without observations gives NaN rather than a TypeError."""
+    returns = pl.DataFrame(
+        {
+            "Date": [date(2023, 1, 1), date(2023, 1, 2)],
+            "asset": pl.Series([None, None], dtype=pl.Float64),
+            "other": [0.01, -0.01],
+        }
+    )
+    assert np.isnan(getattr(Data.from_returns(returns=returns).stats, metric)()["asset"])
+
+
+def test_gain_to_pain_ratio_aggregate_needs_dates():
+    """Without a temporal index there are no months to aggregate over."""
+    returns = pl.DataFrame({"Date": [1, 2, 3], "asset": [0.01, -0.02, 0.03]})
+    stats = Data.from_returns(returns=returns, date_col="Date").stats
+    assert np.isnan(stats.gain_to_pain_ratio(aggregate="ME")["asset"])
+
+
+def test_gain_to_pain_ratio_rejects_unknown_aggregate(data_no_benchmark):
+    """An unrecognised aggregate is an error, not a silent fallback."""
+    with pytest.raises(ValueError, match="aggregate must be one of"):
+        data_no_benchmark.stats.gain_to_pain_ratio(aggregate="fortnight")
+
+
+def test_summary_zero_denominator_is_nan(edge):
+    """All-zero returns leave the win rate undefined, so its cell is NaN."""
+    summary = edge.stats.summary()
+    assert np.isnan(summary.filter(pl.col("metric") == "win_rate")["returns"].item())
+
+
+def test_summary_propagates_unexpected_errors(data_no_benchmark, monkeypatch):
+    """A bug in a metric surfaces instead of turning into a row of NaN."""
+    stats = data_no_benchmark.stats
+
+    def broken(self) -> dict[str, float]:
+        """Simulate a genuine bug."""
+        raise TypeError("boom")
+
+    monkeypatch.setattr(type(stats), "skew", broken)
+    with pytest.raises(TypeError, match="boom"):
+        stats.summary()

@@ -35,7 +35,7 @@ def test_data_report_renders_every_chart_under_a_matplotlib_default(data) -> Non
     """`Data.reports.full()` renders all eight charts even so.
 
     The count is the whole test. A matplotlib figure reaching this path does
-    not raise — `_try_plotly_div` swallows the failure and returns "" — so the
+    not raise — `_try_plotly_div` logs the failure and returns "" — so the
     chart just disappears while the other seven still prove "Plotly is in the
     output". Asserting the total is what makes the failure visible: without the
     backend pinned, this is 7.

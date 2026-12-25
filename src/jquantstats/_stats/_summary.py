@@ -192,15 +192,16 @@ class _SummaryStatsMixin:
 
         Returns NaN when:
             Cells are ``float("nan")`` when the underlying metric is unavailable
-            for the data (e.g. no temporal index or no benchmark).
+            for the data (e.g. no temporal index or a zero denominator). Any
+            other error in a metric propagates.
         """
         assets = [col for col, _ in self._data.items()]
 
         def _safe(fn: Any) -> dict[str, Any]:
-            """Call *fn()* and return its result; return NaN for each asset on any exception."""
+            """Call *fn()* and return its result; return NaN for each asset on a zero denominator."""
             try:
                 result: dict[str, Any] = fn()
-            except Exception:
+            except ZeroDivisionError:
                 return dict.fromkeys(assets, float("nan"))
             return result
 

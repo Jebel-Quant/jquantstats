@@ -85,12 +85,12 @@ class Reports:
                 best/worst periods, win rates, and benchmark greeks.
             periods_per_year: Annualisation factor. Defaults to 252.
             rf: Annualised risk-free rate used in ratio calculations.
-                Defaults to 0.0. It applies to the Sharpe, Sortino, Omega,
-                Gain/Pain and Treynor rows (including the probabilistic and
-                smart variants), which use the returns in excess of the
-                per-period rate, and to the Serenity Index and Ulcer
-                Performance Index, which subtract it from the total return.
-                Returns, volatility and drawdowns are not adjusted.
+                Defaults to 0.0. It applies to the Sharpe, Sortino, Omega
+                and Treynor rows (including the probabilistic and smart
+                variants), which use the returns in excess of the per-period
+                rate, and to the Serenity Index and Ulcer Performance Index,
+                which subtract it from the total return. Returns, volatility,
+                drawdowns and Gain/Pain are not adjusted.
 
         Returns:
             pl.DataFrame: One row per metric, one column per asset, plus a
@@ -117,7 +117,7 @@ class Reports:
         _add_overview_rows(rows, s, ppy)
         _add_risk_adjusted_rows(rows, excess, ppy)
         _add_drawdown_rows(rows, s, rf)
-        _add_trading_rows(rows, s, excess)
+        _add_trading_rows(rows, s)
 
         if has_dates and date_col is not None and all_df is not None:  # pragma: no branch
             _add_recent_returns_rows(rows, all_df, date_col, asset_cols, ppy, s)
@@ -239,7 +239,7 @@ def _report_charts_html(plots: Any, temporal_index: bool) -> str:
         # The report embeds Plotly JSON and links plotly.js, so its charts must be
         # Plotly figures no matter what `set_plot_backend` has been told. Without
         # this, a matplotlib default would leave every chart silently blank:
-        # `_try_plotly_div` swallows the resulting failure and returns "".
+        # `_try_plotly_div` only logs the resulting failure and returns "".
         with plot_backend("plotly"):
             chart_parts = _collect_chart_divs(plots, _chart_methods, _calendar_charts, temporal_index)
 

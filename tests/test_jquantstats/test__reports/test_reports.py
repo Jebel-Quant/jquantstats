@@ -1,5 +1,6 @@
 """Tests for the reports module functionality."""
 
+import logging
 import math
 from datetime import date, timedelta
 
@@ -27,7 +28,9 @@ from jquantstats._reports._metrics import (
     _comp_since,
     _cutoff_months,
     _pct,
+    _safe,
 )
+from jquantstats.exceptions import NoBenchmarkError
 
 # ── Module-level helper unit tests ────────────────────────────────────────────
 
@@ -129,7 +132,7 @@ def test_add_trading_rows_appends_nine_rows():
         outlier_loss_ratio={},
     )
     rows: list = []
-    _add_trading_rows(rows, s, s)
+    _add_trading_rows(rows, s)
     labels = [r[0] for r in rows]
     assert labels == [
         "Gain/Pain Ratio",
@@ -320,8 +323,8 @@ def test_drawdowns_section_html_no_stats_attr():
     assert "No drawdown data available" in html
 
 
-def test_drawdowns_section_html_stats_raises():
-    """Returns fallback when drawdown_details() raises."""
+def test_drawdowns_section_html_stats_raises(caplog):
+    """Returns the fallback and logs the traceback when drawdown_details() raises."""
 
     class _BadStats:
         """Stats stub whose drawdown_details always raises."""
@@ -337,6 +340,7 @@ def test_drawdowns_section_html_stats_raises():
 
     html = _drawdowns_section_html(_FakeData(), ["X"])
     assert "unavailable" in html
+    assert "RuntimeError: boom" in caplog.text
 
 
 def test_drawdowns_section_html_empty_dataframe():
@@ -380,10 +384,47 @@ def test_try_plotly_div_with_cdn():
     assert "plotly" in result.lower()
 
 
-def test_try_plotly_div_with_invalid_object():
-    """Returns empty string when conversion fails."""
+def test_try_plotly_div_with_invalid_object(caplog):
+    """Returns an empty string and logs the traceback when conversion fails."""
     result = _try_plotly_div("not a figure")
     assert result == ""
+    assert "Could not convert str to a chart" in caplog.text
+    assert caplog.records[0].exc_info is not None
+
+
+@pytest.mark.parametrize("error", [NoBenchmarkError(), ZeroDivisionError("division by zero")])
+def test_safe_is_silent_when_a_metric_is_unavailable(caplog, error):
+    """A missing benchmark or a zero denominator blanks the row without logging."""
+
+    def metric() -> dict[str, float]:
+        """Raise the expected error."""
+        raise error
+
+    assert _safe(metric) == {}
+    assert not caplog.records
+
+
+def test_safe_logs_unexpected_errors(caplog):
+    """A bug in a metric blanks its row but is logged by name, with its traceback."""
+
+    def broken_metric() -> dict[str, float]:
+        """Simulate a genuine bug."""
+        raise TypeError("boom")
+
+    assert _safe(broken_metric) == {}
+    (record,) = caplog.records
+    assert record.levelno == logging.ERROR
+    assert "broken_metric" in record.getMessage()
+    assert "TypeError: boom" in caplog.text
+
+
+@pytest.mark.parametrize("fixture", ["data", "data_no_benchmark"])
+def test_full_metrics_table_logs_no_errors(request, caplog, fixture):
+    """No row of the full table is blank because of a hidden bug."""
+    df = request.getfixturevalue(fixture).reports.metrics(mode="full")
+    assert not caplog.records
+    monthly = df.filter(pl.col("Metric") == "Gain/Pain (1M)")
+    assert _is_finite(monthly["AAPL"].item())
 
 
 def test_data_report_template_structure():
@@ -461,7 +502,6 @@ _RF_ROWS = {
     "Sortino / √2",
     "Omega",
     "Serenity Index",
-    "Gain/Pain Ratio",
     "Smart Sharpe",
     "Smart Sortino",
     "Smart Sortino / √2",
@@ -486,7 +526,7 @@ def test_metrics_rf_expected_ratios():
 
 
 def test_metrics_rf_changes_exactly_the_ratio_rows(reports):
-    """Rf moves every ratio row and leaves returns, volatility and drawdowns alone."""
+    """Rf moves every ratio row and leaves every other row alone."""
     base = reports.metrics(mode="full")
     adjusted = reports.metrics(mode="full", rf=0.05)
     changed = {
