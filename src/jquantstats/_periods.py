@@ -1,7 +1,7 @@
 """Grouping of dated rows by calendar period.
 
-Shared by `Portfolio.monthly`, `Data.resample` and the monthly charts, so that
-all of them assign a date to the same period.
+Shared by `Portfolio.monthly`, `Data.resample`, `group_returns` and the monthly
+charts, so that all of them assign a date to the same period.
 """
 
 from __future__ import annotations
@@ -37,3 +37,26 @@ def aggregate_periods(frame: pl.DataFrame, date_col: str, every: str, exprs: Ite
     last = "__last_date__"
     grouped = frame.group_by_dynamic(date_col, every=every).agg(pl.col(date_col).last().alias(last), *exprs)
     return grouped.drop(date_col).rename({last: date_col})
+
+
+def period_return(col: str, *, compounded: bool = True) -> pl.Expr:
+    """Return the total return of *col* within a period, to use with `aggregate_periods`.
+
+    Empty returns are skipped. A period without any return stays empty: a
+    return of 0% would count as a real observation later on.
+
+    Args:
+        col: Name of the column with returns.
+        compounded: Compound the returns when True, add them up when False.
+
+    Returns:
+        An aggregation named *col*.
+
+    Examples:
+        >>> frame = pl.DataFrame({"g": [1, 1, 2], "x": [0.5, None, None]}, schema_overrides={"x": pl.Float64})
+        >>> frame.group_by("g", maintain_order=True).agg(period_return("x"))["x"].to_list()
+        [0.5, None]
+    """
+    returns = pl.col(col)
+    total = (returns + 1.0).product() - 1.0 if compounded else returns.sum()
+    return pl.when(returns.count() > 0).then(total).alias(col)
