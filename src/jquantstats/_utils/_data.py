@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Hashable
+from numbers import Integral
 
 import numpy as np
 import polars as pl
@@ -11,9 +12,16 @@ import polars as pl
 from jquantstats._protocol import DataLike
 
 from .._compounding import check_compoundable
-from .._periods import aggregate_periods, period_interval, period_return, require_dates
+from .._periods import aggregate_periods, period_interval, period_return, require_dates, resolve_periods
+from ..exceptions import NonPositiveWindowError
 
 __all__ = ["DataUtils"]
+
+
+def _require_window(window: int) -> None:
+    """Raise unless *window* is a positive integer."""
+    if not isinstance(window, Integral) or window <= 0:
+        raise NonPositiveWindowError("window")
 
 
 class DataUtils:
@@ -116,7 +124,11 @@ class DataUtils:
             DataFrame with the same columns as the input returns, values
             replaced by their volatility adjusted equivalents.
 
+        Raises:
+            ValueError: If *window* is not a positive integer.
+
         """
+        _require_window(window)
         if vol_estimator is None:
 
             def vol_estimator(expr: pl.Expr) -> pl.Expr:
@@ -171,7 +183,14 @@ class DataUtils:
         Returns:
             DataFrame with the same columns as the input returns, extreme
             values clipped.
+
+        Raises:
+            ValueError: If *window* is not a positive integer, or *n_sigma* is
+                negative or NaN.
         """
+        _require_window(window)
+        if not n_sigma >= 0:
+            raise ValueError(f"n_sigma must not be negative or NaN, got {n_sigma}")  # noqa: TRY003
         asset_cols = self._asset_cols()
         df = self._combined()
         exprs = []
@@ -250,8 +269,13 @@ class DataUtils:
         Returns:
             DataFrame of excess returns with the same columns as the input.
 
+        Raises:
+            ValueError: If *nperiods* is not positive and finite.
+
         """
-        rf_per_period = ((1.0 + rf) ** (1.0 / nperiods) - 1.0) if nperiods is not None else rf
+        rf_per_period = rf
+        if nperiods is not None:
+            rf_per_period = (1.0 + rf) ** (1.0 / resolve_periods(nperiods, 1.0, "nperiods")) - 1.0
         asset_cols = self._asset_cols()
         return self._combined().with_columns([(pl.col(c) - rf_per_period).alias(c) for c in asset_cols])
 
