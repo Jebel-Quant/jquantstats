@@ -205,11 +205,11 @@ class _RiskStatsMixin:
         r"""Calculate the asymptotic variance of the Sharpe Ratio.
 
         .. math::
-            \text{Var}(SR) = \frac{1 + \frac{S \cdot SR}{2} + \frac{(K - 3) \cdot SR^2}{4}}{T}
+            \text{Var}(SR) = \frac{1 - S \cdot SR + \frac{K - 1}{4} SR^2}{T - 1}
 
         where:
             - \(S\) is the skewness of returns
-            - \(K\) is the kurtosis of returns
+            - \(K\) is the raw kurtosis of returns (3 for a normal distribution)
             - \(SR\) is the Sharpe ratio (unannualized)
             - \(T\) is the number of observations
 
@@ -223,28 +223,25 @@ class _RiskStatsMixin:
 
 
         Returns NaN when:
-            ``float("nan")`` when the standard deviation is zero/missing or
-            skewness/kurtosis cannot be computed.
+            ``float("nan")`` when the standard deviation is zero/missing,
+            skewness/kurtosis cannot be computed, or the estimated variance is
+            non-positive.
+
+        References:
+            Bailey, D. H. and López de Prado, M. (2012). "The Sharpe Ratio
+            Efficient Frontier". *Journal of Risk* 15(2), 3-44.
         """
-        t = series.count()
-        mean_val = _mean(series)
-        std_val = cast(float, series.std(ddof=1))
-        if std_val is None or std_val == 0:
-            return float("nan")  # indeterminate: zero or missing standard deviation
-        sr = mean_val / std_val
-
-        skew_val = series.skew(bias=False)
-        kurt_val = series.kurtosis(bias=False)
-
-        if skew_val is None or kurt_val is None:
-            return float("nan")  # indeterminate: missing moments
-        # Base variance calculation using unannualized Sharpe ratio
-        # Formula: (1 + skew*SR/2 + (kurt-3)*SR²/4) / T
-        base_variance = (1 + (float(skew_val) * sr) / 2 + ((float(kurt_val) - 3) / 4) * sr**2) / t
+        moments = _sharpe_moments(series)
+        if moments is None:
+            return float("nan")  # indeterminate: zero/missing std or missing moments
+        sr, n, skew, raw_kurt = moments
+        numerator = _sharpe_se_numerator(sr, skew, raw_kurt)
+        if numerator <= 0:
+            return float("nan")  # indeterminate: non-positive estimator variance
         # Annualize by scaling with the number of periods
         periods = periods or self._data._periods_per_year
         factor = periods or 1
-        return float(base_variance * _annualization_factor(factor, sqrt=False))
+        return float(numerator / (n - 1) * _annualization_factor(factor, sqrt=False))
 
     @columnwise_stat
     def probabilistic_sharpe_ratio(self, series: pl.Series) -> float:
