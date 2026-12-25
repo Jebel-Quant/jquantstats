@@ -14,7 +14,6 @@ from jquantstats._price_gaps import _fill_short_gaps
 from jquantstats.exceptions import (
     DateMismatchError,
     NullsInReturnsError,
-    RebalancePriceError,
     RowCountMismatchError,
     UnpricedAssetError,
     UnpricedPositionError,
@@ -107,9 +106,10 @@ class TestPortfolio:
         assert portfolio.nav_accumulated["NAV_accumulated"].to_list() == pytest.approx([1000.0, 1000.0, 1100.0])
 
     def test_weights_need_a_price(self) -> None:
-        """Without max_gap there is no trade in the gap."""
-        with pytest.raises(RebalancePriceError):
-            Portfolio.from_weights(_frame(*GAP), _frame(1.0, 1.0, None), aum=1e3)
+        """Without max_gap the profit across the gap is undefined."""
+        portfolio = Portfolio.from_weights(_frame(*GAP), _frame(1.0, 1.0, None), aum=1e3)
+        with pytest.raises(UnpricedAssetError):
+            _ = portfolio.profit
 
     def test_risk_position(self) -> None:
         """The volatility is computed from the filled prices."""

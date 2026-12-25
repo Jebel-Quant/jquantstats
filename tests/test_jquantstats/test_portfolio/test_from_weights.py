@@ -292,12 +292,12 @@ def test_rejects_expression_creating_columns() -> None:
 @pytest.mark.parametrize(
     ("prices", "weights"),
     [
-        ({"A": [None, 100.0]}, {"A": [1.0, None]}),  # targeted without a price
+        ({"A": [-1.0, 100.0]}, {"A": [1.0, None]}),  # targeted at a negative price
         ({"A": [100.0, 0.0]}, {"A": [1.0, 0.0]}),  # held, sold at a zero price
     ],
 )
-def test_rejects_unpriced_trades(prices, weights) -> None:
-    """A held or targeted asset needs a finite, positive price on a rebalancing row."""
+def test_rejects_unusable_prices(prices, weights) -> None:
+    """A price that is not finite and positive is an error on a rebalancing row, unlike a missing one."""
     with pytest.raises(RebalancePriceError, match="'A'"):
         Portfolio.from_weights(pl.DataFrame(prices), pl.DataFrame(weights), aum=1000.0)
 

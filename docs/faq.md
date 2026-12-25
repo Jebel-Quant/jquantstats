@@ -217,6 +217,9 @@ portfolio = Portfolio.from_position(prices, position, aum=1e6, max_gap=2)
 - Prices missing before the first or after the last one are never filled.
 - `Portfolio.from_weights` may rebalance in a filled gap, and then trades at the
   price that was carried forward.
+- Without a price, `Portfolio.from_weights` ignores the weight of the asset and
+  leaves its share in cash. If the asset is still held, for example after a
+  delisting, the next rebalancing sells it at its last price.
 - `Portfolio.from_cash_position` fills the prices only. A cash position that is
   missing in the gap still counts as zero, which loses the move across the gap.
   If you computed it from the prices, use `from_position` instead.

@@ -399,6 +399,11 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         trade them *n* rows later.  Weights that sum to less than one leave the
         remainder in cash, which earns nothing; weights above one borrow it.
 
+        A weight is ignored, as if it were null, on a row where the asset has
+        no price; its share stays in cash. If the asset is still held on such a
+        row, for example after a delisting, the rebalancing sells it at its
+        last price. The units are null on every row without a price.
+
         The trading costs are realised inside the simulation and stored as
         ``realized_costs``, so `profits`, NAV and `returns` are already net of
         them.  The portfolio's own ``cost_bps`` is therefore left at zero:
@@ -442,8 +447,8 @@ class PortfolioConstructorMixin(_PortfolioMembers):
                 an asset of *prices*.
             PositionExprColumnError: If *weights* is an expression that creates
                 columns not present in *prices*.
-            RebalancePriceError: If an asset that is held or targeted has no
-                finite, positive price on a rebalancing row.
+            RebalancePriceError: If the price of an asset that is held or
+                targeted on a rebalancing row is zero, negative or infinite.
             NegativeCostBpsError: If *cost_bps* is negative.
             NonPositiveAumError: If *aum* is not a finite, positive number.
 
@@ -465,11 +470,14 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         cost_bps = _validate_cost_bps(cost_bps)
         assets = _asset_columns(prices)
         target = _weights_matrix(prices, weights, assets)
-        price_matrix = prices.select(pl.col(a).cast(pl.Float64) for a in assets).fill_nan(None).to_numpy().astype(float)
+        known_prices = prices.select(pl.col(a).cast(pl.Float64) for a in assets).fill_nan(None)
+        # Without a price there is no target. What is still held is worth, and sold at, its last price.
+        tradable = np.where(known_prices.select(pl.all().is_null()).to_numpy(), np.nan, target)
+        price_matrix = known_prices.fill_null(strategy="forward").to_numpy().astype(float)
 
         path = simulate_rebalancing(
             prices=price_matrix,
-            weights=np.nan_to_num(target),
+            weights=np.nan_to_num(tradable),
             is_rebalancing=np.asarray(~np.isnan(target).all(axis=1)),
             aum=aum,
             assets=assets,
