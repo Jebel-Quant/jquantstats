@@ -222,7 +222,7 @@ def test_report_invalid_csv_returns_400(client: TestClient) -> None:
 
 def test_report_inconsistent_data_returns_422(client: TestClient, csv_files: dict[str, bytes]) -> None:
     """POST /report with CSVs whose dates don't line up returns 422, not 500."""
-    positions = b"date,UNKNOWN\n2023-01-02,100\n2023-01-03,100\n"
+    positions = b"date,UNKNOWN\n1999-01-04,100\n1999-01-05,100\n"
     response = client.post(
         "/report",
         files={
@@ -558,7 +558,7 @@ def test_report_rejects_mismatched_dates(client: TestClient) -> None:
         },
     )
     assert response.status_code == 422
-    assert "same dates" in response.json()["detail"]
+    assert "must also be in the prices" in response.json()["detail"]
 
 
 def test_report_compares_dates_not_their_text(client: TestClient) -> None:
@@ -576,6 +576,18 @@ def test_report_compares_dates_not_their_text(client: TestClient) -> None:
         },
     )
     assert response.status_code == 200
+
+
+def test_report_accepts_positions_that_skip_dates(client: TestClient) -> None:
+    """Positions on a few dates are kept in between."""
+    days = _trading_days(30)
+    prices = pl.DataFrame({"date": days, "A": _simulate_prices(30, start=100.0, daily_vol=0.02, seed_offset=0)})
+    positions = pl.DataFrame({"date": [days[0], days[20]], "A": [500_000.0, 200_000.0]})
+    files = {
+        "prices": ("prices.csv", prices.write_csv(), "text/csv"),
+        "positions": ("positions.csv", positions.write_csv(), "text/csv"),
+    }
+    assert client.post("/report", files=files).status_code == 200
 
 
 def test_report_rejects_partial_date_column(client: TestClient) -> None:

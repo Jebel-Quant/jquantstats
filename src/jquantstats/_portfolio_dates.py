@@ -1,6 +1,7 @@
 """The date axis of a portfolio: finding it, parsing it and checking it.
 
-Portfolio pairs its frames row by row, so their dates have to agree.
+Portfolio pairs its frames row by row, so their dates have to agree. Positions
+that skip dates are completed first, see `_portfolio_alignment`.
 """
 
 from __future__ import annotations
@@ -106,6 +107,25 @@ def _wall_clock(dates: pl.Series) -> pl.Series:
     return dates.cast(pl.Datetime("us"))
 
 
+def _check_date_order(frame: pl.DataFrame, frame_name: str) -> None:
+    """Require unique, ascending dates. Missing dates do not count.
+
+    Args:
+        frame: Frame with a ``'date'`` column.
+        frame_name: Descriptive name of the frame, used in the error.
+
+    Raises:
+        DuplicateDateError: If a date is repeated.
+        UnsortedDatesError: If the dates are not in ascending order.
+    """
+    dated = frame.filter(pl.col(_DATE_COLUMN).is_not_null())
+    _reject_duplicate_dates(dated, frame_name, _DATE_COLUMN)
+    dates = dated[_DATE_COLUMN]
+    descending = (dates < dates.shift(1)).fill_null(False).arg_true()
+    if not descending.is_empty():
+        raise UnsortedDatesError(dates[descending[0] - 1], dates[descending[0]], frame_name)
+
+
 def _check_dates(prices: pl.DataFrame, frame: pl.DataFrame, frame_name: str) -> None:
     """Require unique, ascending dates that are the same in both frames.
 
@@ -124,12 +144,7 @@ def _check_dates(prices: pl.DataFrame, frame: pl.DataFrame, frame_name: str) -> 
     """
     if _DATE_COLUMN not in prices.columns:
         return
-    dated = prices.filter(pl.col(_DATE_COLUMN).is_not_null())
-    _reject_duplicate_dates(dated, "prices", _DATE_COLUMN)
-    dates = dated[_DATE_COLUMN]
-    descending = (dates < dates.shift(1)).fill_null(False).arg_true()
-    if not descending.is_empty():
-        raise UnsortedDatesError(dates[descending[0] - 1], dates[descending[0]])
+    _check_date_order(prices, "prices")
     if _DATE_COLUMN not in frame.columns:
         return
     expected, actual = prices[_DATE_COLUMN], frame[_DATE_COLUMN]

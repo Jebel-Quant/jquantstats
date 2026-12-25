@@ -166,7 +166,7 @@ those as two additional assets. `as_data` keeps only `returns`.
 === "Sparse target weights"
 
     ```python
-    # Target weights only on rebalancing rows (null elsewhere). Units are held
+    # Target weights on rebalancing dates (others null or left out). Units are held
     # in between, so weights drift with prices; each rebalancing is sized off
     # the NAV reached and pays cost_bps on its traded notional.
     pf = Portfolio.from_weights(

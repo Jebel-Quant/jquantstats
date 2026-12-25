@@ -16,7 +16,7 @@ import polars as pl
 
 from ._portfolio_base import _PortfolioMembers
 from ._portfolio_dates import _asset_columns
-from ._price_gaps import _clear_unpriced_positions, _fill_empty_positions
+from ._price_gaps import _fill_empty_positions
 
 if TYPE_CHECKING:
     from ._cost_model import CostModel
@@ -83,7 +83,7 @@ class PortfolioTransformMixin(_PortfolioMembers):
         prices = self.prices if prices is None else prices
         return type(self).from_cash_position(
             prices=prices,
-            cash_position=_clear_unpriced_positions(prices, cash_position),
+            cash_position=cash_position,
             aum=self.aum if aum is None else aum,
             cost_per_unit=self.cost_per_unit,
             cost_bps=self.cost_bps,
