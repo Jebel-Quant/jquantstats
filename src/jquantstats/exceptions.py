@@ -620,35 +620,6 @@ class UnpricedAssetError(JQuantStatsError, ValueError):
         self.when = when
 
 
-class UnpricedPositionError(JQuantStatsError, ValueError):
-    """Raised when there is a position on a day without a price.
-
-    Args:
-        frame_name: Descriptive name of the position frame.
-        asset: Name of the asset.
-        position: The position on that day.
-        when: The date of the position, or its row number without dates.
-
-    Examples:
-        >>> raise UnpricedPositionError("position", "A", 10.0, "2024-01-03")  # doctest: +ELLIPSIS
-        Traceback (most recent call last):
-            ...
-        jquantstats.exceptions.UnpricedPositionError: ...
-    """
-
-    def __init__(self, frame_name: str, asset: str, position: float, when: object) -> None:
-        """Initialize with the frame, the asset, its position and the date."""
-        super().__init__(
-            f"'{frame_name}' has a position of {position:g} in {asset!r} at {when}, but there is no price. "
-            "Leave the position empty or set it to zero on days without a price. To carry the last price over "
-            "short gaps, pass max_gap to the from_... constructor."
-        )
-        self.frame_name = frame_name
-        self.asset = asset
-        self.position = position
-        self.when = when
-
-
 class InfinitePositionError(JQuantStatsError, ValueError):
     """Raised when a position is infinite, so that its P&L is undefined.
 

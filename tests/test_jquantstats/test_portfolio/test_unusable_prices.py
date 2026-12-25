@@ -9,7 +9,7 @@ import polars as pl
 import pytest
 
 from jquantstats import Portfolio
-from jquantstats.exceptions import InfinitePositionError, UnpricedAssetError, UnpricedPositionError
+from jquantstats.exceptions import InfinitePositionError, UnpricedAssetError
 
 DATES = [date(2024, 1, 1) + timedelta(days=i) for i in range(5)]
 GOOD = [100.0, 110.0, 121.0, 133.1, 146.41]
@@ -56,7 +56,7 @@ def test_units_do_not_hide_the_price(bad: float | None) -> None:
     """from_position multiplies by the bad price, which must not hide it."""
     prices = pl.DataFrame({"A": [100.0, bad, 120.0]})
     units = pl.DataFrame({"A": [10.0] * 3})
-    with pytest.raises((UnpricedAssetError, UnpricedPositionError)):
+    with pytest.raises(UnpricedAssetError):
         _ = Portfolio.from_position(prices=prices, position=units, aum=1e4).profits
 
 

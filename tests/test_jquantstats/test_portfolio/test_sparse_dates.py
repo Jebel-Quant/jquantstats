@@ -14,7 +14,6 @@ from jquantstats.exceptions import (
     DateMismatchError,
     DuplicateDateError,
     RowCountMismatchError,
-    UnpricedPositionError,
 )
 
 DATES = [date(2024, 1, 1) + timedelta(days=i) for i in range(6)]
@@ -104,12 +103,12 @@ def test_frames_without_dates_need_the_same_length(build: Callable[..., Portfoli
 
 @every_position
 def test_a_position_is_not_kept_on_days_without_a_price(build: Callable[..., Portfolio]) -> None:
-    """It stays empty there and continues with the next price, but one given for such a day raises."""
+    """It is empty there, also in a row of its own, and continues with the next price."""
     prices = PRICES.with_columns(B=pl.Series([50.0, 51.0, 49.0, None, 53.0, None]))
     held = pl.DataFrame({"date": [DATES[2]], "A": [1.0], "B": [1.0]})
     assert build(prices, held).cashposition["B"].is_null().to_list()[3:] == [True, build is POSITIONS["risk"], True]
-    with pytest.raises(UnpricedPositionError):
-        build(prices, held.with_columns(date=pl.lit(DATES[3])))
+    given = build(prices, held.with_columns(date=pl.lit(DATES[3])))
+    assert given.cashposition["B"].is_null().to_list()[3:] == [True, build is POSITIONS["risk"], True]
 
 
 def test_units_end_with_the_prices_like_those_of_weights() -> None:

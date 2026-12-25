@@ -45,7 +45,7 @@ from ._portfolio_nav import PortfolioNavMixin
 from ._portfolio_transform import PortfolioTransformMixin
 from ._portfolio_turnover import PortfolioTurnoverMixin
 from ._portfolio_units import PortfolioUnitsMixin
-from ._price_gaps import _check_positions_priced, _fill_portfolio_prices
+from ._price_gaps import _clear_unpriced_positions, _fill_portfolio_prices
 from ._reports import Report
 from ._stats import Stats as Stats
 from ._utils import PortfolioUtils as PortfolioUtils
@@ -123,6 +123,7 @@ class Portfolio(
         cashposition: Polars DataFrame of positions per asset over time.  Any
             temporal column is present as ``'date'`` — see *Date column* below.
             Dates of ``prices`` without a position are filled with the last one.
+            Positions are null on days on which the asset has no price.
         prices: Polars DataFrame of prices per asset over time.  Any temporal
             column is present as ``'date'`` — see *Date column* below.
         aum: Assets under management used as base NAV offset.
@@ -297,7 +298,7 @@ class Portfolio(
         if self.realized_costs is not None:
             _check_dates(self.prices, self.realized_costs, "realized_costs")
         _check_assets(self.prices, self.cashposition, "cashposition")
-        _check_positions_priced(self.prices, self.cashposition, "cashposition")
+        object.__setattr__(self, "cashposition", _clear_unpriced_positions(self.prices, self.cashposition))
         for slot in _CACHE_SLOTS:
             object.__setattr__(self, slot, None)
 
@@ -418,8 +419,6 @@ class Portfolio(
                 silently treating raw prices as positions.
             AssetMismatchError: If *prices* and *cash_position* have different
                 assets, or an expression does not cover every asset.
-            UnpricedPositionError: If there is a position on a day without a
-                price.
         """
         prices = _fill_portfolio_prices(prices, max_gap)
         if isinstance(cash_position, pl.Expr):

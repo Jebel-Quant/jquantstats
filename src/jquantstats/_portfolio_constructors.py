@@ -16,7 +16,7 @@ import numpy as np
 import polars as pl
 
 from ._cost_model import CostModel
-from ._portfolio_alignment import _align_submitted_positions, _align_to_prices
+from ._portfolio_alignment import _align_to_prices
 from ._portfolio_assets import _check_assets
 from ._portfolio_base import _PortfolioMembers
 from ._portfolio_dates import _asset_columns
@@ -258,8 +258,6 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             AssetMismatchError: If *prices* and *risk_position* have different
                 assets.
             DateMismatchError: If there is a position on a date without prices.
-            UnpricedPositionError: If there is a position on a day without a
-                price.
         """
         prices = _fill_portfolio_prices(prices, max_gap)
         if isinstance(risk_position, pl.Expr):
@@ -270,7 +268,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         assets = _asset_columns(prices)
 
         _check_assets(prices, risk_position, "risk_position")
-        risk_position = _align_submitted_positions(prices, risk_position, "risk_position")
+        risk_position = _align_to_prices(prices, risk_position, "risk_position")
         _validate_vol_cap(vol_cap)
         _validate_vola(vola, assets)
 
@@ -349,8 +347,6 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             AssetMismatchError: If *prices* and *position* have different
                 assets.
             DateMismatchError: If there is a position on a date without prices.
-            UnpricedPositionError: If there is a position on a day without a
-                price.
 
         Examples:
             >>> import polars as pl
@@ -366,7 +362,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             _check_assets(prices, position, "position")
         if isinstance(position, pl.Expr):
             position = _evaluate_position_expr(prices, position, "position")
-        position = _align_submitted_positions(prices, position, "position")
+        position = _align_to_prices(prices, position, "position")
         assets = _asset_columns(prices)
         cash_position = position.with_columns((pl.col(asset) * prices[asset]).alias(asset) for asset in assets)
         return cls.from_cash_position(

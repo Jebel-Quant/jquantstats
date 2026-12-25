@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import polars as pl
 
-from ._portfolio_dates import _DATE_COLUMN, _asset_columns, _check_date_order, _normalise_date_column, _wall_clock
-from ._price_gaps import _check_positions_priced, _is_missing
+from ._portfolio_dates import _DATE_COLUMN, _check_date_order, _normalise_date_column, _wall_clock
 from .exceptions import DateMismatchError, RowCountMismatchError
 
 
@@ -21,10 +20,9 @@ def _align_to_prices(
         prices: Price frame, with or without dates.
         frame: Positions or weights.
         frame_name: Descriptive name of that frame, used in the error.
-        carry_forward: Whether a date without a row repeats the row before it,
-            for the assets that have a price on that date. Otherwise, and
-            before the first row, the values are null. An empty value in a row
-            of *frame* is kept as it is.
+        carry_forward: Whether a date without a row repeats the row before it.
+            Otherwise, and before the first row, the values are null. An empty
+            value in a row of *frame* is kept as it is.
 
     Returns:
         *frame* with one row per row of *prices* and its dates in ``'date'``.
@@ -52,32 +50,6 @@ def _align_to_prices(
     _check_date_order(frame, frame_name)
     row_of = {day: row for row, day in enumerate(actual)}
     rows = pl.Series([row_of.get(day) for day in expected], dtype=pl.UInt32)
-    if not carry_forward:
-        return frame.select(pl.all().gather(rows)).with_columns(prices[_DATE_COLUMN])
-    aligned = frame.select(pl.all().gather(rows.forward_fill())).with_columns(prices[_DATE_COLUMN])
-    return aligned.with_columns(
-        pl.when(rows.is_null() & _is_missing(prices[asset])).then(None).otherwise(pl.col(asset)).alias(asset)
-        for asset in _asset_columns(prices)
-        if asset in aligned.columns
-    )
-
-
-def _align_submitted_positions(prices: pl.DataFrame, positions: pl.DataFrame, frame_name: str) -> pl.DataFrame:
-    """Align and check units or risk positions, before the missing price turns them into null.
-
-    Args:
-        prices: Price frame.
-        positions: Position frame with the same assets.
-        frame_name: Name of the position frame, used in the error.
-
-    Returns:
-        The positions with the rows of *prices*, as from `_align_to_prices`.
-
-    Raises:
-        RowCountMismatchError: If a frame has no dates and the lengths differ.
-        DateMismatchError: If there is a position on a date without prices.
-        UnpricedPositionError: If there is a position on a day without a price.
-    """
-    positions = _align_to_prices(prices, positions, frame_name)
-    _check_positions_priced(prices, positions, frame_name)
-    return positions
+    if carry_forward:
+        rows = rows.forward_fill()
+    return frame.select(pl.all().gather(rows)).with_columns(prices[_DATE_COLUMN])
