@@ -31,14 +31,49 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Protocol, runtime_checkable
 
+import numpy as np
 import polars as pl
 
 
 class StatsLike(Protocol):  # pragma: no cover
-    """Structural interface for the statistics facade used by reports."""
+    """Structural interface for the statistics facade used by reports and charts."""
 
     def summary(self) -> pl.DataFrame:
         """Full summary DataFrame (one row per metric, one column per asset)."""
+        ...
+
+    def montecarlo_sharpe(
+        self,
+        n: int = ...,
+        period: int = ...,
+        periods_per_year: int | float | None = ...,
+        *,
+        seed: int | np.random.Generator | None = ...,
+    ) -> pl.DataFrame:
+        """Simulated Sharpe ratios, one row per path and one column per asset."""
+        ...
+
+    def montecarlo_drawdown(
+        self, n: int = ..., period: int = ..., *, seed: int | np.random.Generator | None = ...
+    ) -> pl.DataFrame:
+        """Simulated maximum drawdowns, one row per path and one column per asset."""
+        ...
+
+    def montecarlo_cagr(
+        self,
+        n: int = ...,
+        period: int = ...,
+        periods_per_year: int | float | None = ...,
+        *,
+        seed: int | np.random.Generator | None = ...,
+    ) -> pl.DataFrame:
+        """Simulated growth rates, one row per path and one column per asset."""
+        ...
+
+    def _simulate_distribution(
+        self, n: int, period: int, seed: int | np.random.Generator | None = ...
+    ) -> dict[str, np.ndarray]:
+        """Simulated return paths per asset, as ``(n, period)`` arrays."""
         ...
 
 

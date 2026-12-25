@@ -1,8 +1,8 @@
 """Spec builders for the Monte Carlo charts.
 
-Both bootstrap from the trailing return history: `montecarlo_spec` draws the
-simulated paths themselves, `montecarlo_distribution_spec` reduces each path to
-one metric and shows where the observed value falls among them.
+Both show the simulation behind ``data.stats.montecarlo*``: `montecarlo_spec`
+draws the simulated paths themselves, `montecarlo_distribution_spec` shows one
+metric per path and where the observed value falls among them.
 """
 
 from __future__ import annotations
@@ -31,7 +31,6 @@ _SIM_WIDTH = 1
 _OBSERVED_WIDTH = 2.5
 
 _OVERLAY_OPACITY = 0.6
-_PERIODS_PER_YEAR = 252.0
 
 # The plot methods default to this seed, so the same data always yields the same chart.
 DEFAULT_SEED = 42
@@ -102,7 +101,8 @@ def montecarlo_spec(
 
     sample_len = min(period, df.height)
     dates = df[date_col].tail(sample_len).to_list()
-    rng = np.random.default_rng(seed)
+    steps = sample_len - 1  # every path starts at 1.0
+    paths = data.stats._simulate_distribution(n=n, period=steps, seed=seed) if steps else {}
 
     lines = []
     for ticker in tickers:
@@ -113,11 +113,7 @@ def montecarlo_spec(
         )
 
         for i in range(n):
-            draws = (
-                rng.choice(trailing, size=sample_len - 1, replace=True)
-                if sample_len > 1
-                else np.array([], dtype=np.float64)
-            )
+            draws = paths[ticker][i] if steps else trailing
             lines.append(
                 LineSeries(
                     name=f"{ticker} Sim",
@@ -160,28 +156,29 @@ def montecarlo_spec(
     return FigureSpec(title=title, panels=(panel,), figsize=figsize)
 
 
-def _metric_value(returns: np.ndarray, metric_key: str) -> float:
-    """Reduce one simulated return path to a single number.
+def _metric_value(returns: np.ndarray, metric_key: str, periods_per_year: float) -> float:
+    """Reduce the observed return path to a single number.
 
     Args:
         returns: The path's per-period returns.
         metric_key: One of ``"sharpe"``, ``"drawdown"`` or ``"cagr"``.
+        periods_per_year: Annualisation factor.
 
     Returns:
-        float: The metric's value for this path.
+        float: The metric's value for this path, NaN where it is undefined.
 
     """
+    if returns.size == 0:
+        return float("nan")
     if metric_key == "sharpe":
-        std = returns.std(ddof=1)
-        return float(math.sqrt(_PERIODS_PER_YEAR) * returns.mean() / std) if std > 0 else 0.0
+        std = returns.std(ddof=1) if returns.size > 1 else 0.0
+        return float(math.sqrt(periods_per_year) * returns.mean() / std) if std > 0 else float("nan")
+    path = np.cumprod(1.0 + returns)
     if metric_key == "drawdown":
-        path = np.cumprod(1.0 + returns)
         # The peak starts at the initial capital, so a first-day loss counts.
         hwm = np.maximum(np.maximum.accumulate(path), 1.0)
-        dd = (path - hwm) / hwm
-        return float(dd.min()) if dd.size else 0.0
-    total_return = float(np.prod(1.0 + returns))
-    return float(total_return ** (_PERIODS_PER_YEAR / len(returns)) - 1.0) if len(returns) > 0 else 0.0
+        return float(np.min(path / hwm - 1.0))
+    return float(path[-1] ** (periods_per_year / returns.size) - 1.0) if path[-1] > 0 else float("nan")
 
 
 def montecarlo_distribution_spec(
@@ -219,25 +216,25 @@ def montecarlo_distribution_spec(
     if metric_key not in METRICS:
         raise ValueError("metric must be one of: sharpe, drawdown, cagr")  # noqa: TRY003
 
+    if metric_key == "sharpe":
+        simulated = data.stats.montecarlo_sharpe(n=n, period=period, seed=seed)
+    elif metric_key == "drawdown":
+        simulated = data.stats.montecarlo_drawdown(n=n, period=period, seed=seed)
+    else:
+        simulated = data.stats.montecarlo_cagr(n=n, period=period, seed=seed)
+
     df = data.all
     _, tickers = _split_columns(df)
     colors = ticker_colors(tickers)
-    sample_len = min(period, df.height)
-    rng = np.random.default_rng(seed)
 
     histograms = []
     ref_lines = []
     for ticker in tickers:
-        history = df[ticker].tail(sample_len).fill_null(0.0).cast(pl.Float64).to_numpy()
-        if history.size == 0:  # pragma: no cover - a frame with no rows cannot reach a plot method
-            continue
-
+        values = simulated[ticker]
         histograms.append(
             HistogramSeries(
                 name=ticker,
-                values=[
-                    _metric_value(rng.choice(history, size=sample_len, replace=True), metric_key) for _ in range(n)
-                ],
+                values=values.filter(values.is_finite()).to_list(),
                 color=colors[ticker],
                 opacity=_OVERLAY_OPACITY,
                 hover=HoverSpec(
@@ -249,16 +246,19 @@ def montecarlo_distribution_spec(
                 ),
             )
         )
-        ref_lines.append(
-            RefLine(
-                value=_metric_value(history, metric_key),
-                orientation="v",
-                color=colors[ticker],
-                width=2,
-                dash="dash",
-                label=f"{ticker} observed",
+        history = df[ticker].tail(period).cast(pl.Float64).drop_nulls().drop_nans().to_numpy()
+        observed = _metric_value(history, metric_key, data._periods_per_year)
+        if math.isfinite(observed):
+            ref_lines.append(
+                RefLine(
+                    value=observed,
+                    orientation="v",
+                    color=colors[ticker],
+                    width=2,
+                    dash="dash",
+                    label=f"{ticker} observed",
+                )
             )
-        )
 
     panel = Panel(
         histograms=tuple(histograms),
