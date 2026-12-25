@@ -6,8 +6,10 @@ from typing import TYPE_CHECKING, Literal, overload
 
 from .._render import render
 from .._specs import montecarlo_distribution_spec, montecarlo_spec
+from .._specs._montecarlo import DEFAULT_SEED
 
 if TYPE_CHECKING:
+    import numpy as np
     from matplotlib.figure import Figure as MplFigure
     from plotly.graph_objects import Figure as PlotlyFigure
 
@@ -32,6 +34,7 @@ class _MonteCarloPlotsMixin:
         title: str = ...,
         figsize: tuple[int, int] | None = ...,
         *,
+        seed: int | np.random.Generator | None = ...,
         backend: Literal["plotly"] | None = ...,
     ) -> PlotlyFigure: ...
 
@@ -43,6 +46,7 @@ class _MonteCarloPlotsMixin:
         title: str = ...,
         figsize: tuple[int, int] | None = ...,
         *,
+        seed: int | np.random.Generator | None = ...,
         backend: Literal["matplotlib"],
     ) -> MplFigure: ...
 
@@ -53,6 +57,7 @@ class _MonteCarloPlotsMixin:
         title: str = "Monte Carlo Simulation",
         figsize: tuple[int, int] | None = None,
         *,
+        seed: int | np.random.Generator | None = DEFAULT_SEED,
         backend: Backend | None = None,
     ) -> Figure:
         """Fan chart of Monte Carlo simulated cumulative return paths.
@@ -66,6 +71,9 @@ class _MonteCarloPlotsMixin:
             period: Number of observations per path. Defaults to 252.
             title: Chart title. Defaults to ``"Monte Carlo Simulation"``.
             figsize: Optional figure ``(width, height)`` in pixels.
+            seed: Integer seed or `numpy.random.Generator`. Defaults to a fixed
+                seed, so the same data gives the same chart; ``None`` draws
+                differently on every call.
             backend: Renderer to use. Defaults to the ambient selection.
 
         Returns:
@@ -75,7 +83,7 @@ class _MonteCarloPlotsMixin:
             ValueError: If ``n`` or ``period`` is not a positive integer.
 
         """
-        return render(montecarlo_spec(self._data, n, period, title, figsize), backend)
+        return render(montecarlo_spec(self._data, n, period, title, figsize, seed), backend)
 
     @overload
     def montecarlo_distribution(
@@ -86,6 +94,7 @@ class _MonteCarloPlotsMixin:
         title: str = ...,
         figsize: tuple[int, int] | None = ...,
         *,
+        seed: int | np.random.Generator | None = ...,
         backend: Literal["plotly"] | None = ...,
     ) -> PlotlyFigure: ...
 
@@ -98,6 +107,7 @@ class _MonteCarloPlotsMixin:
         title: str = ...,
         figsize: tuple[int, int] | None = ...,
         *,
+        seed: int | np.random.Generator | None = ...,
         backend: Literal["matplotlib"],
     ) -> MplFigure: ...
 
@@ -109,6 +119,7 @@ class _MonteCarloPlotsMixin:
         title: str = "Monte Carlo Distribution",
         figsize: tuple[int, int] | None = None,
         *,
+        seed: int | np.random.Generator | None = DEFAULT_SEED,
         backend: Backend | None = None,
     ) -> Figure:
         """Distribution of Monte Carlo simulation metrics.
@@ -129,6 +140,9 @@ class _MonteCarloPlotsMixin:
                 or ``"cagr"``.
             title: Chart title. Defaults to ``"Monte Carlo Distribution"``.
             figsize: Optional figure ``(width, height)`` in pixels.
+            seed: Integer seed or `numpy.random.Generator`. Defaults to a fixed
+                seed, so the same data gives the same chart; ``None`` draws
+                differently on every call.
             backend: Renderer to use. Defaults to the ambient selection.
 
         Returns:
@@ -139,5 +153,5 @@ class _MonteCarloPlotsMixin:
                 ``metric`` is not one of the supported names.
 
         """
-        spec = montecarlo_distribution_spec(self._data, n, period, metric, title, figsize)
+        spec = montecarlo_distribution_spec(self._data, n, period, metric, title, figsize, seed)
         return render(spec, backend)

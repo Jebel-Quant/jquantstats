@@ -265,7 +265,7 @@ data = jqs.Data.from_returns(returns=returns_pl, benchmark=benchmark_pl)
 | `qs.stats.drawdown_details(r)` | `data.stats.drawdown_details()` | |
 | `qs.stats.monthly_returns(r)` | `data.stats.monthly_returns()` | |
 | `qs.stats.compare(r, benchmark=b)` | `data.stats.compare()` | |
-| `qs.stats.montecarlo(r)` | `data.stats.montecarlo()` | Block-bootstrap Monte Carlo simulation |
+| `qs.stats.montecarlo(r)` | `data.stats.montecarlo()` | Block-bootstrap Monte Carlo simulation; pass `seed=` for reproducible results (all four methods), since `np.random.seed()` has no effect |
 | `qs.stats.montecarlo_sharpe(r)` | `data.stats.montecarlo_sharpe()` | Monte Carlo Sharpe distribution |
 | `qs.stats.montecarlo_drawdown(r)` | `data.stats.montecarlo_drawdown()` | Monte Carlo max drawdown distribution |
 | `qs.stats.montecarlo_cagr(r)` | `data.stats.montecarlo_cagr()` | Monte Carlo CAGR distribution |

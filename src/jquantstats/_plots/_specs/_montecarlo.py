@@ -33,8 +33,8 @@ _OBSERVED_WIDTH = 2.5
 _OVERLAY_OPACITY = 0.6
 _PERIODS_PER_YEAR = 252.0
 
-# Fixed so a chart is reproducible: the same data always yields the same fan.
-_SEED = 42
+# The plot methods default to this seed, so the same data always yields the same chart.
+DEFAULT_SEED = 42
 
 
 def _split_columns(frame: pl.DataFrame) -> tuple[str, list[str]]:
@@ -74,6 +74,7 @@ def montecarlo_spec(
     period: int,
     title: str,
     figsize: tuple[int, int] | None,
+    seed: int | np.random.Generator | None = DEFAULT_SEED,
 ) -> FigureSpec:
     """Describe the Monte Carlo fan chart.
 
@@ -83,6 +84,7 @@ def montecarlo_spec(
         period: Observations per path.
         title: Chart title.
         figsize: Optional ``(width, height)`` in pixels.
+        seed: Seed or generator for the random draws.
 
     Returns:
         FigureSpec: *n* faint simulated paths per asset, with the observed
@@ -100,7 +102,7 @@ def montecarlo_spec(
 
     sample_len = min(period, df.height)
     dates = df[date_col].tail(sample_len).to_list()
-    rng = np.random.default_rng(seed=_SEED)
+    rng = np.random.default_rng(seed)
 
     lines = []
     for ticker in tickers:
@@ -189,6 +191,7 @@ def montecarlo_distribution_spec(
     metric: str,
     title: str,
     figsize: tuple[int, int] | None,
+    seed: int | np.random.Generator | None = DEFAULT_SEED,
 ) -> FigureSpec:
     """Describe the distribution of a metric across simulated paths.
 
@@ -199,6 +202,7 @@ def montecarlo_distribution_spec(
         metric: One of ``"sharpe"``, ``"drawdown"`` or ``"cagr"``.
         title: Chart title.
         figsize: Optional ``(width, height)`` in pixels.
+        seed: Seed or generator for the random draws.
 
     Returns:
         FigureSpec: One histogram per asset, each with a marker at the
@@ -219,7 +223,7 @@ def montecarlo_distribution_spec(
     _, tickers = _split_columns(df)
     colors = ticker_colors(tickers)
     sample_len = min(period, df.height)
-    rng = np.random.default_rng(seed=_SEED)
+    rng = np.random.default_rng(seed)
 
     histograms = []
     ref_lines = []
