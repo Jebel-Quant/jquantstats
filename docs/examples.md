@@ -27,6 +27,13 @@ The Portfolio route: turn prices and positions into a NAV curve via
 `from_risk_position`), then study execution-delay (`lag`) and smoothed
 holdings. Shows the tilt/timing attribution decomposition.
 
+## [Positions Step by Step](notebooks/positions_step_by_step.html)
+
+A small example with 3 assets and 10 days that prints every frame: how units
+or weights for a few dates are put on the dates of the prices, carried forward,
+and turned into profit, NAV and actual weights. One asset starts late and one is
+delisted.
+
 ## [Risk Metrics](notebooks/risk_metrics.html)
 
 Deep dive on the risk suite: volatility, value-at-risk, conditional VaR,
