@@ -436,6 +436,8 @@ data = jqs.Data.from_returns(returns=returns_pl, null_strategy="raise")
 ```
 
 The default (`null_strategy=None`) passes nulls through unchanged.
+`Data.from_prices` does not accept `"forward_fill"`: pass `max_gap=n` to carry the
+last price over at most `n` missing ones.
 
 ### `conditional_value_at_risk` — alpha vs confidence
 

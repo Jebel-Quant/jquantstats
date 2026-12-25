@@ -22,6 +22,7 @@ from ..exceptions import (
     InvalidDateColumnError,
     MissingDateColumnError,
     NullsInReturnsError,
+    UnusablePriceError,
 )
 
 __all__ = [
@@ -371,6 +372,73 @@ def _align_returns_benchmark(
     returns_pl = returns_pl.join(joined_dates, on=date_col, how="inner")
     benchmark_pl = benchmark_pl.join(joined_dates, on=date_col, how="inner")
     return returns_pl, benchmark_pl
+
+
+def _reject_unusable_prices(frame: pl.DataFrame, frame_name: str, date_col: str) -> None:
+    """Reject prices of zero or infinity, after which no return can be computed.
+
+    Args:
+        frame: Price-level frame with a *date_col* column and asset columns.
+        frame_name: Descriptive name of the frame, used in the error.
+        date_col: Name of the date column.
+
+    Raises:
+        UnusablePriceError: If there is such a price.
+    """
+    for asset in _value_columns(frame, date_col):
+        price = frame[asset].cast(pl.Float64)
+        unusable = ((price == 0.0) | price.is_infinite()).fill_null(False).arg_true()
+        if not unusable.is_empty():
+            row = unusable[0]
+            raise UnusablePriceError(frame_name, asset, price[row], frame[date_col][row])
+
+
+def _handle_missing_prices(
+    prices: pl.DataFrame,
+    benchmark: pl.DataFrame | None,
+    date_col: str,
+    null_strategy: Literal["raise", "drop"] | None,
+) -> tuple[pl.DataFrame, pl.DataFrame | None]:
+    """Reject missing prices or drop their dates, before prices become returns.
+
+    Short gaps are filled before this, see ``max_gap``. Dropping returns instead of prices would
+    lose the price move across the gap.
+
+    Args:
+        prices: Price-level frame.
+        benchmark: Benchmark prices, if any.
+        date_col: Name of the date column in both frames.
+        null_strategy: ``"raise"``, ``"drop"``, or ``None`` to leave the prices as
+            they are.
+
+    Returns:
+        Both frames. ``"drop"`` removes a date from both if a price is missing
+        in either, so that the returns of both cover the same periods.
+
+    Raises:
+        ValueError: If *null_strategy* is anything else.
+        NullsInReturnsError: If *null_strategy* is ``"raise"`` and a price is missing.
+    """
+    if null_strategy is None:
+        return prices, benchmark
+    if null_strategy not in ("raise", "drop"):
+        raise ValueError(  # noqa: TRY003
+            f"null_strategy must be 'raise', 'drop' or None for prices, got {null_strategy!r}. "
+            "To fill short gaps, pass max_gap."
+        )
+    frames = {"prices": prices} if benchmark is None else {"prices": prices, "benchmark": benchmark}
+    gaps = []
+    for name, frame in frames.items():
+        value_cols = _value_columns(frame, date_col)
+        cols_with_nulls = _columns_with_nulls(frame, value_cols)
+        if cols_with_nulls and null_strategy == "raise":
+            raise NullsInReturnsError(name, cols_with_nulls, prices=True)
+        gaps.append(frame.filter(pl.any_horizontal(pl.col(value_cols).is_null())).select(date_col))
+    missing = pl.concat(gaps)
+    prices = prices.join(missing, on=date_col, how="anti", maintain_order="left")
+    if benchmark is not None:
+        benchmark = benchmark.join(missing, on=date_col, how="anti", maintain_order="left")
+    return prices, benchmark
 
 
 def _prices_to_returns(frame: pl.DataFrame, date_col: str) -> pl.DataFrame:

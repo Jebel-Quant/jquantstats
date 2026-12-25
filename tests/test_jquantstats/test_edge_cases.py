@@ -492,7 +492,7 @@ def test_null_strategy_applied_to_benchmark():
 
 
 def test_from_prices_null_strategy_forwarded():
-    """from_prices passes null_strategy through to from_returns."""
+    """from_prices applies null_strategy to the prices."""
     from datetime import date, timedelta
 
     from jquantstats.exceptions import NullsInReturnsError
@@ -509,10 +509,10 @@ def test_from_prices_null_strategy_forwarded():
         Data.from_prices(prices=prices, null_strategy="raise")
 
     data = Data.from_prices(prices=prices, null_strategy="drop")
-    # pct_change on [100, null, 102, 103, 104, 105] → slice(1) gives 5 rows,
-    # 2 of which are null (the null and the row after it); drop_nulls leaves 3 rows
+    # Dropping the null leaves 5 prices, so 4 returns; the first covers the gap
     assert data.returns["asset"].null_count() == 0
-    assert data.returns.shape[0] == 3
+    assert data.returns.shape[0] == 4
+    assert data.returns["asset"][0] == pytest.approx(0.02)
 
 
 # ── Unavailable metrics versus bugs ───────────────────────────────────────────

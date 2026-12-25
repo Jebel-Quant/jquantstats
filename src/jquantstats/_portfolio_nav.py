@@ -9,6 +9,7 @@ import polars as pl
 from ._cache import cached_in_slot
 from ._portfolio_base import _PortfolioMembers
 from ._portfolio_dates import _asset_columns
+from ._price_gaps import _row_label
 from .exceptions import InfinitePositionError, MissingDateColumnError, NoAssetColumnsError, UnpricedAssetError
 
 
@@ -29,11 +30,6 @@ def _check_profit_inputs(prices: pl.DataFrame, positions: pl.DataFrame, asset: s
         InfinitePositionError: If a position is infinite.
         UnpricedAssetError: If a price is missing in between, zero or infinite.
     """
-
-    def when(row: int) -> object:
-        """Return the date of *row*, or the row number without dates."""
-        return prices["date"][row] if "date" in prices.columns else f"row {row}"
-
     position = positions[asset].cast(pl.Float64).fill_nan(None)
     if not (position != 0.0).any():
         return
@@ -44,12 +40,12 @@ def _check_profit_inputs(prices: pl.DataFrame, positions: pl.DataFrame, asset: s
     usable = (price.is_finite() & (price != 0.0)).fill_null(False)
     unusable = (traded & trades_later & ~usable).arg_true()
     if not unusable.is_empty():
-        raise UnpricedAssetError(asset, price[unusable[0]], when(unusable[0]))
+        raise UnpricedAssetError(asset, price[unusable[0]], _row_label(prices, unusable[0]))
 
     # Checked last: an infinite price also makes the position of from_position infinite.
     infinite = position.is_infinite().arg_true()
     if not infinite.is_empty():
-        raise InfinitePositionError(asset, when(infinite[0]))
+        raise InfinitePositionError(asset, _row_label(prices, infinite[0]))
 
 
 class PortfolioNavMixin(_PortfolioMembers):

@@ -44,6 +44,7 @@ from ._portfolio_nav import PortfolioNavMixin
 from ._portfolio_transform import PortfolioTransformMixin
 from ._portfolio_turnover import PortfolioTurnoverMixin
 from ._portfolio_units import PortfolioUnitsMixin
+from ._price_gaps import _check_positions_priced, _fill_portfolio_prices
 from ._reports import Report
 from ._stats import Stats as Stats
 from ._utils import PortfolioUtils as PortfolioUtils
@@ -297,6 +298,7 @@ class Portfolio(
         if self.realized_costs is not None:
             _check_dates(self.prices, self.realized_costs, "realized_costs")
         _check_assets(self.prices, self.cashposition, "cashposition")
+        _check_positions_priced(self.prices, self.cashposition, "cashposition")
         for slot in _CACHE_SLOTS:
             object.__setattr__(self, slot, None)
 
@@ -370,6 +372,7 @@ class Portfolio(
         annual_fee: float = 0.0,
         compounding: bool = False,
         realized_costs: pl.DataFrame | None = None,
+        max_gap: int = 0,
     ) -> Self:
         """Create a Portfolio directly from cash positions aligned with prices.
 
@@ -395,6 +398,14 @@ class Portfolio(
             realized_costs: Optional per-asset trading costs actually paid on
                 each row, in currency, deducted from `profits`.  Defaults to
                 None (no realised costs).
+            max_gap: The longest gap in the prices of an asset to fill, as the
+                number of consecutive missing prices.  The last price is
+                carried forward.  A longer gap is not filled at all, nor are
+                missing prices before the first or after the last one.
+                Defaults to 0, which fills nothing.
+                A missing *position* still counts as zero: if
+                *cash_position* was computed from the prices with the gap, fill
+                them first, or use `from_position`.
 
         Returns:
             A Portfolio instance with the provided cash positions.
@@ -404,7 +415,10 @@ class Portfolio(
                 creates columns not present in *prices* (e.g. via ``.alias``);
                 such expressions leave the original asset columns untouched,
                 silently treating raw prices as positions.
+            UnpricedPositionError: If there is a position on a day without a
+                price.
         """
+        prices = _fill_portfolio_prices(prices, max_gap)
         if isinstance(cash_position, pl.Expr):
             cash_position = _evaluate_position_expr(prices, cash_position, "cash_position")
         if cost_model is not None:
