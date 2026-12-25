@@ -8,7 +8,7 @@
 # CVE-2026-137940 (pillow <= 13.0.0, moderate): dividing by -1 in PIL.ImageMath can crash
 #   the process. pillow arrives through matplotlib (the `mpl` extra and the `test` group).
 #   Neither this repo nor its installed dependencies use ImageMath. Remove once a fixed
-#   pillow is released and locked: https://github.com/Jebel-Quant/jquantstats/issues/1084
+#   pillow is released and locked: https://github.com/Jebel-Quant/jquantstats/issues/1108
 AUDIT_IGNORE := CVE-2026-137940
 
 AUDIT_REQUIREMENTS := _tests/audit-requirements.txt
