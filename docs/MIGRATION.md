@@ -131,6 +131,11 @@ data.plots.snapshot()
 data.reports.metrics()
 ```
 
+QuantStats annualises with 252 periods per year unless told otherwise. jquantstats
+infers the number from your dates, so weekly or monthly data needs no extra
+argument. For the QuantStats numbers, pass it explicitly:
+`data.reports.metrics(periods_per_year=252)`, `data.stats.sharpe(periods=252)`.
+
 You can also construct from prices:
 
 ```python
@@ -212,7 +217,7 @@ data = jqs.Data.from_returns(returns=returns_pl, benchmark=benchmark_pl)
 | `qs.stats.omega(r)` | `data.stats.omega()` | |
 | `qs.stats.treynor_ratio(r, benchmark=b)` | `data.stats.treynor_ratio()` | Annualised in jquantstats, so the values differ; see note below |
 | `qs.stats.volatility(r, periods=252)` | `data.stats.volatility(periods=252)` | |
-| `qs.stats.implied_volatility(r)` | `data.stats.implied_volatility()` | |
+| `qs.stats.implied_volatility(r)` | `data.stats.implied_volatility()` | Window defaults to one year of observations, not 252 |
 | `qs.stats.skew(r)` | `data.stats.skew()` | |
 | `qs.stats.kurtosis(r)` | `data.stats.kurtosis()` | |
 | `qs.stats.max_drawdown(r)` | `data.stats.max_drawdown()` | |
@@ -240,7 +245,7 @@ data = jqs.Data.from_returns(returns=returns_pl, benchmark=benchmark_pl)
 | `qs.stats.kelly_criterion(r)` | `data.stats.kelly_criterion()` | |
 | `qs.stats.exposure(r)` | `data.stats.exposure()` | |
 | `qs.stats.cagr(r)` | `data.stats.cagr()` | |
-| `qs.stats.rar(r)` | `data.stats.rar()` | |
+| `qs.stats.rar(r)` | `data.stats.rar()` | Annualises with the frequency of the data, not 252 |
 | `qs.stats.recovery_factor(r)` | `data.stats.recovery_factor()` | |
 | `qs.stats.risk_of_ruin(r)` | `data.stats.risk_of_ruin()` | |
 | `qs.stats.ulcer_index(r)` | `data.stats.ulcer_index()` | |

@@ -34,7 +34,7 @@ class _RollingStatsMixin:
 
         data: DataLike
 
-    def implied_volatility(self, periods: int = 252, annualize: bool = True) -> pl.DataFrame | dict[str, float]:
+    def implied_volatility(self, periods: int | None = None, annualize: bool = True) -> pl.DataFrame | dict[str, float]:
         """Calculate implied volatility using log returns.
 
         Uses log returns (ln(1 + r)) instead of simple returns for mathematical
@@ -45,7 +45,8 @@ class _RollingStatsMixin:
         When ``annualize=False``, returns a scalar standard deviation per asset.
 
         Args:
-            periods (int): Rolling window size and annualisation factor. Defaults to 252.
+            periods (int | None): Rolling window size and annualisation factor.
+                Defaults to one year of observations, inferred from the dates.
             annualize (bool): Whether to annualize and return a rolling series.
                 Defaults to True.
 
@@ -57,11 +58,12 @@ class _RollingStatsMixin:
 
         """
         if annualize:
-            scale = _annualization_factor(periods)
+            window = max(2, round(self._data._periods_per_year)) if periods is None else periods
+            scale = _annualization_factor(self._data._periods_per_year if periods is None else periods)
             return self.all.select(
                 [pl.col(name) for name in self._data.date_col]
                 + [
-                    ((1.0 + pl.col(col)).log(math.e).rolling_std(window_size=periods) * scale).alias(col)
+                    ((1.0 + pl.col(col)).log(math.e).rolling_std(window_size=window) * scale).alias(col)
                     for col, _ in self._data.items()
                 ]
             )

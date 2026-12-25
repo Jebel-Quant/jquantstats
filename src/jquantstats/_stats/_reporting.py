@@ -184,7 +184,7 @@ class _ReportingStatsMixin:
             result[col] = _geomean(period_rets)
         return result
 
-    def rar(self, periods: int | float = 252) -> dict[str, float]:
+    def rar(self, periods: int | float | None = None) -> dict[str, float]:
         """Risk-Adjusted Return: CAGR divided by exposure.
 
         Measures annualised return per unit of market participation time,

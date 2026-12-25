@@ -128,13 +128,13 @@ def _metric_lines(
     )
 
 
-def rolling_sharpe_spec(data: DataLike, rolling_period: int, periods_per_year: int, title: str) -> FigureSpec:
+def rolling_sharpe_spec(data: DataLike, rolling_period: int, periods_per_year: float | None, title: str) -> FigureSpec:
     """Describe the rolling Sharpe-ratio chart.
 
     Args:
         data: The dataset to plot.
         rolling_period: Trailing window size in rows.
-        periods_per_year: Annualisation factor.
+        periods_per_year: Annualisation factor, or ``None`` to infer it from the dates.
         title: Chart title.
 
     Returns:
@@ -143,7 +143,7 @@ def rolling_sharpe_spec(data: DataLike, rolling_period: int, periods_per_year: i
     """
     df = data.all
     date_col, tickers = _split_columns(df)
-    scale = math.sqrt(periods_per_year)
+    scale = math.sqrt(data._periods_per_year if periods_per_year is None else periods_per_year)
 
     rolling = df.with_columns(
         [
@@ -164,7 +164,7 @@ def rolling_sharpe_spec(data: DataLike, rolling_period: int, periods_per_year: i
     return FigureSpec(title=title, panels=(panel,))
 
 
-def rolling_sortino_spec(data: DataLike, rolling_period: int, periods_per_year: int, title: str) -> FigureSpec:
+def rolling_sortino_spec(data: DataLike, rolling_period: int, periods_per_year: float | None, title: str) -> FigureSpec:
     """Describe the rolling Sortino-ratio chart.
 
     Sortino divides by downside deviation rather than total volatility, so only
@@ -173,7 +173,7 @@ def rolling_sortino_spec(data: DataLike, rolling_period: int, periods_per_year: 
     Args:
         data: The dataset to plot.
         rolling_period: Trailing window size in rows.
-        periods_per_year: Annualisation factor.
+        periods_per_year: Annualisation factor, or ``None`` to infer it from the dates.
         title: Chart title.
 
     Returns:
@@ -182,7 +182,7 @@ def rolling_sortino_spec(data: DataLike, rolling_period: int, periods_per_year: 
     """
     df = data.all
     date_col, tickers = _split_columns(df)
-    scale = math.sqrt(periods_per_year)
+    scale = math.sqrt(data._periods_per_year if periods_per_year is None else periods_per_year)
 
     exprs = []
     for t in tickers:
@@ -202,13 +202,15 @@ def rolling_sortino_spec(data: DataLike, rolling_period: int, periods_per_year: 
     return FigureSpec(title=title, panels=(panel,))
 
 
-def rolling_volatility_spec(data: DataLike, rolling_period: int, periods_per_year: int, title: str) -> FigureSpec:
+def rolling_volatility_spec(
+    data: DataLike, rolling_period: int, periods_per_year: float | None, title: str
+) -> FigureSpec:
     """Describe the rolling-volatility chart.
 
     Args:
         data: The dataset to plot.
         rolling_period: Trailing window size in rows.
-        periods_per_year: Annualisation factor.
+        periods_per_year: Annualisation factor, or ``None`` to infer it from the dates.
         title: Chart title.
 
     Returns:
@@ -218,7 +220,7 @@ def rolling_volatility_spec(data: DataLike, rolling_period: int, periods_per_yea
     """
     df = data.all
     date_col, tickers = _split_columns(df)
-    scale = math.sqrt(periods_per_year)
+    scale = math.sqrt(data._periods_per_year if periods_per_year is None else periods_per_year)
 
     rolling = df.with_columns([(pl.col(t).rolling_std(window_size=rolling_period) * scale).alias(t) for t in tickers])
 

@@ -71,7 +71,7 @@ class Reports:
     def metrics(
         self,
         mode: str = "basic",
-        periods_per_year: int | float = 252,
+        periods_per_year: int | float | None = None,
         rf: float = 0.0,
     ) -> pl.DataFrame:
         """Comprehensive performance metrics table matching ``qs.reports.metrics``.
@@ -83,7 +83,9 @@ class Reports:
             mode: ``"basic"`` (default) for core metrics, ``"full"`` for the
                 extended set including smart ratios, expected returns, streaks,
                 best/worst periods, win rates, and benchmark greeks.
-            periods_per_year: Annualisation factor. Defaults to 252.
+            periods_per_year: Annualisation factor. Defaults to the value
+                inferred from the dates, as in ``data.stats``. QuantStats always
+                assumes 252.
             rf: Annualised risk-free rate used in ratio calculations.
                 Defaults to 0.0. It applies to the Sharpe, Sortino, Omega
                 and Treynor rows (including the probabilistic and smart
@@ -98,7 +100,7 @@ class Reports:
 
         """
         s = self._data.stats
-        ppy = float(periods_per_year)
+        ppy = float(self._data._periods_per_year if periods_per_year is None else periods_per_year)
         excess = _excess_stats(self._data, rf, ppy)
         is_full = mode.lower() == "full"
 
@@ -130,7 +132,7 @@ class Reports:
     def full(
         self,
         title: str = "Performance Report",
-        periods_per_year: int | float = 252,
+        periods_per_year: int | float | None = None,
         rf: float = 0.0,
     ) -> str:
         """Generate a self-contained HTML performance report.
@@ -142,7 +144,8 @@ class Reports:
         Args:
             title: Page ``<h1>`` title. Defaults to ``"Performance Report"``.
             periods_per_year: Annualisation factor passed to
-                `metrics`. Defaults to 252.
+                `metrics`. Defaults to the value inferred from the dates.
+                It also applies to the rolling charts.
             rf: Annualised risk-free rate passed to `metrics`. Defaults to
                 0.0.
 
@@ -164,7 +167,7 @@ class Reports:
 
         # ── Charts ────────────────────────────────────────────────────────────
         plots = getattr(self._data, "plots", None)
-        charts_html = _report_charts_html(plots, temporal_index)
+        charts_html = _report_charts_html(plots, temporal_index, periods_per_year)
 
         return _env.get_template("data_report.html").render(
             title=title,
@@ -201,7 +204,7 @@ def _report_period_info(all_df: pl.DataFrame | None) -> tuple[str, bool]:
     return period_info, temporal_index
 
 
-def _report_charts_html(plots: Any, temporal_index: bool) -> str:
+def _report_charts_html(plots: Any, temporal_index: bool, periods_per_year: int | float | None = None) -> str:
     """Render every available report chart as embedded Plotly ``<div>`` HTML.
 
     Calendar-based charts (which resample by ``dt.year``/``dt.month``) are
@@ -210,6 +213,8 @@ def _report_charts_html(plots: Any, temporal_index: bool) -> str:
     Args:
         plots: The ``Data.plots`` facade, or ``None`` if unavailable.
         temporal_index: Whether the underlying index is date/datetime typed.
+        periods_per_year: Annualisation factor of the rolling charts, or
+            ``None`` to infer it from the dates.
 
     Returns:
         Concatenated chart HTML, or a placeholder when none could be rendered.
@@ -221,8 +226,8 @@ def _report_charts_html(plots: Any, temporal_index: bool) -> str:
             ("snapshot", {}),
             ("returns", {}),
             ("drawdown", {}),
-            ("rolling_sharpe", {}),
-            ("rolling_volatility", {}),
+            ("rolling_sharpe", {"periods_per_year": periods_per_year}),
+            ("rolling_volatility", {"periods_per_year": periods_per_year}),
             ("monthly_heatmap", {}),
             ("yearly_returns", {}),
             ("histogram", {}),

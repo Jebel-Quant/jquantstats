@@ -51,7 +51,7 @@ from ..tolerances import TOL_FLOAT64
         ("probabilistic_sharpe_ratio", {}, 1e-12),
         ("max_drawdown", {}, 1e-12),
         ("cagr", {"periods": 252}, 1e-12),
-        ("rar", {}, 1e-12),
+        ("rar", {"periods": 252}, 1e-12),
         ("calmar", {"periods": 252}, 1e-12),
         ("recovery_factor", {}, 1e-12),
         ("omega", {"periods": 252}, 1e-12),
@@ -84,7 +84,7 @@ def test_migration(stats, method, kwargs, tol):
 def test_report_rows_with_risk_free_rate(data, label, method, kwargs):
     """The report's rows match quantstats at a nonzero rf, including those that ignore it."""
     returns = data.all.to_pandas().set_index("date")["AAPL"]
-    metrics = data.reports.metrics(mode="full", rf=0.05)
+    metrics = data.reports.metrics(mode="full", rf=0.05, periods_per_year=252)
     actual = metrics.filter(metrics["Metric"] == label)["AAPL"].item()
     assert actual == pytest.approx(getattr(qs.stats, method)(returns, rf=0.05, **kwargs), rel=1e-9)
 

@@ -490,7 +490,7 @@ def test_metric(reports, metrics):
 
     """
     # reports.metrics().write_csv("metrics.csv")
-    assert_frame_equal(metrics, reports.metrics())
+    assert_frame_equal(metrics, reports.metrics(periods_per_year=252))
 
 
 # ── metrics() risk-free rate ──────────────────────────────────────────────────
@@ -518,7 +518,7 @@ def test_metrics_rf_expected_ratios():
             "strategy": [0.010, -0.009] * 126,
         }
     )
-    df = Data.from_returns(returns=returns).reports.metrics(rf=0.05)
+    df = Data.from_returns(returns=returns).reports.metrics(rf=0.05, periods_per_year=252)
     values = dict(zip(df["Metric"], df["strategy"], strict=True))
     assert values["Sharpe"] == pytest.approx(0.511, abs=5e-4)
     assert values["Sortino"] == pytest.approx(0.748, abs=5e-4)
