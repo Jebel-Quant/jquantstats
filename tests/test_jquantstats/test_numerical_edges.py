@@ -65,7 +65,7 @@ def first_day_loss() -> Data:
         ("avg_drawdown", -0.4575),
         ("max_drawdown_duration", 3),
         ("calmar", -2.0),
-        ("recovery_factor", 0.7),
+        ("recovery_factor", -0.7),
         ("expected_drawdown", 0.4575),
     ],
 )

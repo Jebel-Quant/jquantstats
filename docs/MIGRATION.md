@@ -246,7 +246,7 @@ data = jqs.Data.from_returns(returns=returns_pl, benchmark=benchmark_pl)
 | `qs.stats.exposure(r)` | `data.stats.exposure()` | |
 | `qs.stats.cagr(r)` | `data.stats.cagr()` | |
 | `qs.stats.rar(r)` | `data.stats.rar()` | Annualises with the frequency of the data, not 252 |
-| `qs.stats.recovery_factor(r)` | `data.stats.recovery_factor()` | |
+| `qs.stats.recovery_factor(r)` | `data.stats.recovery_factor()` | Negative for a losing strategy, see [below](#recovery-factor) |
 | `qs.stats.risk_of_ruin(r)` | `data.stats.risk_of_ruin()` | |
 | `qs.stats.ulcer_index(r)` | `data.stats.ulcer_index()` | |
 | `qs.stats.ulcer_performance_index(r)` | `data.stats.ulcer_performance_index()` | |
@@ -442,6 +442,12 @@ data = jqs.Data.from_returns(returns=returns_pl, null_strategy="raise")
 The default (`null_strategy=None`) passes nulls through unchanged.
 `Data.from_prices` does not accept `"forward_fill"`: pass `max_gap=n` to carry the
 last price over at most `n` missing ones.
+
+### Recovery factor
+
+`recovery_factor` divides the total return by the maximum drawdown. QuantStats
+takes the absolute value of the total return, so a strategy that lost money gets
+a positive factor. jquantstats keeps the sign: the factor is negative for a loss.
 
 ### `conditional_value_at_risk` — alpha vs confidence
 
