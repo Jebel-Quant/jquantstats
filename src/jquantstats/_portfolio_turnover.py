@@ -8,6 +8,7 @@ import polars as pl
 
 from ._cache import cached_in_slot
 from ._portfolio_base import _PortfolioMembers
+from ._portfolio_units import _carried_units
 
 
 def _traded_units(price: pl.Series, units: pl.Series) -> pl.Series:
@@ -21,10 +22,7 @@ def _traded_units(price: pl.Series, units: pl.Series) -> pl.Series:
         The units traded per row, zero on the first row and on days without a
         price.
     """
-    price = price.cast(pl.Float64)
-    tradable = (price.is_finite() & (price != 0.0)).fill_null(False)
-    held = units.cast(pl.Float64).fill_nan(None).fill_null(0.0).set(~tradable, None).forward_fill().fill_null(0.0)
-    return held.diff().abs().fill_null(0.0)
+    return _carried_units(price, units).diff().abs().fill_null(0.0)
 
 
 def _traded_notional(price: pl.Series, units: pl.Series) -> pl.Series:

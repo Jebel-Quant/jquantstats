@@ -26,6 +26,25 @@ from ._portfolio_base import _PortfolioMembers
 from ._portfolio_dates import _asset_columns
 
 
+def _carried_units(price: pl.Series, units: pl.Series) -> pl.Series:
+    """Return the units held, carried over the days without a price.
+
+    Nothing can be traded on such a day, so a gap is not a sale and a rebuy, and
+    an asset that stops trading while it is held is never sold.
+
+    Args:
+        price: Prices of the asset.
+        units: Units held. A missing value on a day with a price means zero.
+
+    Returns:
+        The units without missing values, zero before the first price.
+    """
+    price = price.cast(pl.Float64)
+    tradable = (price.is_finite() & (price != 0.0)).fill_null(False)
+    held = units.cast(pl.Float64).fill_nan(None).fill_null(0.0).set(~tradable, None)
+    return held.forward_fill().fill_null(0.0)
+
+
 class PortfolioUnitsMixin(_PortfolioMembers):
     """Mixin providing the share-count view of a Portfolio: units, trades, weights, investment ratio."""
 
@@ -98,6 +117,9 @@ class PortfolioUnitsMixin(_PortfolioMembers):
         difference against, and treating it as zero would hide the initial
         trade that established the book.
 
+        Days without a price have no trades. The units are carried over them, as
+        in `turnover`, so neither a gap in the prices nor a delisting is a sale.
+
         Returns:
             pl.DataFrame: Unit trades per asset, with the ``'date'`` column when
             the portfolio has one.
@@ -115,7 +137,7 @@ class PortfolioUnitsMixin(_PortfolioMembers):
 
         def _trades(asset: str) -> pl.Series:
             """Differences of *asset*'s unit series, seeded with the opening position."""
-            held = units[asset].fill_null(0.0)
+            held = _carried_units(self.prices[asset], units[asset])
             # `diff` leaves exactly one null, at row 0; filling it with the
             # opening position records the trade that established the book.
             return held.diff().fill_null(held[0]) if held.len() else held
@@ -129,7 +151,7 @@ class PortfolioUnitsMixin(_PortfolioMembers):
 
         Computed as ``trades_units * prices`` rather than as a difference of
         cash positions, so a price move on an untraded book reports zero rather
-        than phantom turnover.
+        than phantom turnover. It is zero on days without a price.
 
         Returns:
             pl.DataFrame: Currency trades per asset, with the ``'date'`` column
@@ -146,7 +168,11 @@ class PortfolioUnitsMixin(_PortfolioMembers):
             [1000.0, 0.0]
         """
         trades = self.trades_units
-        values = pl.select((trades[asset] * self.prices[asset]).alias(asset) for asset in self.assets)
+        # Without a trade the price does not matter; it may be missing or infinite.
+        values = pl.select(
+            pl.when(trades[asset] != 0.0).then(trades[asset] * self.prices[asset]).otherwise(0.0).alias(asset)
+            for asset in self.assets
+        )
         return self._numeric_frame(values)
 
     @property
