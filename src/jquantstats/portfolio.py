@@ -48,6 +48,7 @@ from ._utils import PortfolioUtils as PortfolioUtils
 from ._utils._construction import _is_text, _parse_date_column, _text_to_dates
 from .data import Data as Data
 from .exceptions import (
+    CapitalLostError,
     InvalidCashPositionTypeError,
     InvalidPricesTypeError,
     MissingReturnsColumnError,
@@ -75,6 +76,9 @@ _CACHE_SLOTS = (
 # axis, so inputs are normalised to it once at construction rather than each site
 # having to cope with an arbitrary caller-chosen name.
 _DATE_COLUMN = "date"
+
+# A NAV this small, as a fraction of the capital, is zero up to rounding.
+_NO_CAPITAL = 1e-12
 
 
 def _find_date_column(frame: pl.DataFrame) -> str | None:
@@ -532,6 +536,9 @@ class Portfolio(
             >>> d = pf.data
             >>> "returns" in d.returns.columns
             True
+
+        Raises:
+            CapitalLostError: If the portfolio's NAV reaches zero or below.
         """
         return self.as_data()
 
@@ -562,6 +569,8 @@ class Portfolio(
 
         Raises:
             MissingReturnsColumnError: If *returns* has no ``'returns'`` column.
+            CapitalLostError: If the returns use up the whole capital, so that
+                the NAV reaches zero or below.
 
         Examples:
             >>> import polars as pl
@@ -574,7 +583,26 @@ class Portfolio(
             >>> net.returns.columns
             ['returns']
         """
-        return Portfolio._build_data_bridge(self.returns if returns is None else returns)
+        data = Portfolio._build_data_bridge(self.returns if returns is None else returns)
+        self._require_capital(data)
+        return data
+
+    def _require_capital(self, data: "Data") -> None:
+        """Reject returns whose NAV reaches zero or below.
+
+        Args:
+            data: A single return series on this portfolio's capital base.
+
+        Raises:
+            CapitalLostError: If the NAV implied by the returns is ever zero
+                or below.
+        """
+        returns = data.returns["returns"].cast(pl.Float64).fill_nan(None).fill_null(0.0)
+        # Returns on a constant aum add up; returns on the previous NAV compound.
+        nav = (1.0 + returns).cum_prod() if self.compounding else 1.0 + returns.cum_sum()
+        lost = (nav <= _NO_CAPITAL).arg_max()
+        if lost is not None and nav[lost] <= _NO_CAPITAL:
+            raise CapitalLostError(data.index.to_series(0)[lost])
 
     @property
     @cached_in_slot("_stats_cache")
@@ -586,6 +614,10 @@ class Portfolio(
         available through the shared implementation.
 
         The result is cached after first access so repeated calls are O(1).
+
+        Raises:
+            CapitalLostError: If the portfolio's NAV reaches zero or below,
+                which leaves statistics undefined.
         """
         return self.data.stats
 

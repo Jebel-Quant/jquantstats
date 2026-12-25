@@ -114,6 +114,13 @@ frame.with_columns(pl.col("date").cast(pl.String).str.to_date("%Y%m%d"))  # 2023
 Plain row numbers (0, 1, 2, …) are accepted as an undated index. Annualised
 statistics then assume 252 periods per year.
 
+### Why do I get `CapitalLostError`?
+
+The portfolio's NAV reaches zero or below, usually because `aum` is too small
+for the positions. Growth rates, drawdowns and ratios are undefined from then
+on, so `stats`, `data` and `report` raise instead of returning misleading
+numbers. The NAV itself (`nav_accumulated`, `drawdown`) stays available.
+
 ### What is the difference between NaN and null?
 
 - **`null`** (Polars missing value) — "no observation". Rejected at

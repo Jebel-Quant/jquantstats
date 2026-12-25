@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 
 from jquantstats import Portfolio
-from jquantstats.exceptions import InvalidDateColumnError, JQuantStatsError
+from jquantstats.exceptions import CapitalLostError, InvalidDateColumnError, JQuantStatsError
 
 logger = logging.getLogger("jquantstats.api")
 
@@ -242,6 +242,10 @@ async def generate_report(
     except InvalidDateColumnError as exc:
         logger.warning("report build failed: %s", exc)
         detail = "the date column is not recognised as dates; use YYYY-MM-DD"
+        raise HTTPException(status_code=400, detail=detail) from exc
+    except CapitalLostError as exc:
+        logger.warning("report build failed: %s", exc)
+        detail = "the portfolio loses its whole capital; check that aum matches the size of the positions"
         raise HTTPException(status_code=400, detail=detail) from exc
     except _BAD_DATA_ERRORS as exc:
         logger.warning("report build failed: %s", exc, exc_info=True)

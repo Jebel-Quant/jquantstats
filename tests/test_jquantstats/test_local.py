@@ -401,6 +401,19 @@ def test_report_inconsistent_portfolio_returns_400(
     assert response.status_code == 400
 
 
+def test_report_explains_a_complete_loss(client: TestClient) -> None:
+    """A portfolio that loses its capital gets a 400 that points at ``aum`` (issue #1114)."""
+    prices = "\n".join(["date,A", *(f"{d},{p}" for d, p in zip(_DATES, (100, 90, 80, 70), strict=True))])
+    positions = "\n".join(["date,A", *(f"{d},6e6" for d in _DATES)])
+    files = {
+        "prices": ("prices.csv", prices.encode(), "text/csv"),
+        "positions": ("positions.csv", positions.encode(), "text/csv"),
+    }
+    response = client.post("/report", files=files)
+    assert response.status_code == 400
+    assert "loses its whole capital; check that aum" in response.json()["detail"]
+
+
 def test_report_unexpected_error_returns_500(
     client: TestClient,
     csv_files: dict[str, bytes],
