@@ -17,6 +17,7 @@ import polars as pl
 
 from ._cost_model import CostModel
 from ._portfolio_base import _PortfolioMembers
+from ._portfolio_dates import _check_dates, _normalise_date_column
 from ._rebalance import simulate_rebalancing
 from .exceptions import NegativeCostBpsError, PositionExprColumnError, RowCountMismatchError, WeightsColumnError
 
@@ -84,11 +85,13 @@ def _weights_matrix(prices: pl.DataFrame, weights: pl.DataFrame, assets: list[st
 
     Raises:
         RowCountMismatchError: If *weights* and *prices* differ in length.
+        DateMismatchError: If both have dates and these differ.
         WeightsColumnError: If *weights* has a numeric column that is not an
             asset of *prices*.
     """
     if weights.height != prices.height:
         raise RowCountMismatchError(prices.height, weights.height, "weights")
+    _check_dates(_normalise_date_column(prices, "prices"), _normalise_date_column(weights, "weights"), "weights")
     numeric = [c for c, dtype in weights.schema.items() if dtype.is_numeric()]
     unknown = [c for c in numeric if c not in assets]
     if unknown:
@@ -375,6 +378,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
 
         Raises:
             RowCountMismatchError: If *weights* and *prices* differ in length.
+            DateMismatchError: If both have dates and these differ.
             WeightsColumnError: If *weights* has a numeric column that is not
                 an asset of *prices*.
             PositionExprColumnError: If *weights* is an expression that creates

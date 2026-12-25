@@ -47,6 +47,13 @@ df = df.sort("Date")
 Statistics need at least two observations — single-row (or empty) input is
 rejected at construction time rather than producing NaN everywhere.
 
+### `DateMismatchError: … and prices must have the same dates`
+
+`Portfolio` pairs prices and positions (or weights) row by row. If both frames
+have dates, these must be the same in every row. Join the frames on their dates
+first if they come from different sources. A frame without dates is paired by
+position. A date that occurs twice in the prices raises `DuplicateDateError`.
+
 ### `ValueError: No overlapping dates between returns and benchmark`
 
 Returns and benchmark are joined on dates (inner join). If the two frames
