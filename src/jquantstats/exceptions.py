@@ -785,6 +785,56 @@ class NullsInReturnsError(JQuantStatsError, ValueError):
         self.columns = columns
 
 
+class NonNumericColumnError(JQuantStatsError, TypeError):
+    """Raised when a column that should hold returns or prices is not numeric.
+
+    Args:
+        frame_name: Descriptive name of the frame (e.g. ``"returns"``).
+        column: Name of the column.
+        dtype: Type of the column.
+
+    Examples:
+        >>> raise NonNumericColumnError("returns", "label", "String")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.NonNumericColumnError: ...
+    """
+
+    def __init__(self, frame_name: str, column: str, dtype: object) -> None:
+        """Initialize with the frame, the column and its type."""
+        super().__init__(
+            f"Column '{column}' of '{frame_name}' has the type {dtype}, but every column except the dates "
+            f"must be numeric. Remove it with {frame_name}.drop('{column}'), or cast it to a number."
+        )
+        self.frame_name = frame_name
+        self.column = column
+        self.dtype = dtype
+
+
+class MissingRiskFreeRateError(JQuantStatsError, ValueError):
+    """Raised when a risk-free rate series does not cover every return.
+
+    Args:
+        when: The first date without a rate.
+        count: Number of dates without a rate.
+
+    Examples:
+        >>> raise MissingRiskFreeRateError("2024-01-03", 2)  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.MissingRiskFreeRateError: ...
+    """
+
+    def __init__(self, when: object, count: int) -> None:
+        """Initialize with the first date and the number of dates."""
+        super().__init__(
+            f"'rf' has no rate for {count} date(s) of the returns, the first one is {when}. Pass a rate for "
+            "every date, or a single number."
+        )
+        self.when = when
+        self.count = count
+
+
 class DuplicateDateError(JQuantStatsError, ValueError):
     """Raised when a date occurs more than once in a frame.
 

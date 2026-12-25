@@ -25,6 +25,7 @@ from ._utils._construction import (
     _parse_date_column,
     _prices_to_returns,
     _reject_duplicate_dates,
+    _reject_non_numeric_columns,
     _reject_unusable_prices,
     _subtract_risk_free,
     _to_polars,
@@ -130,8 +131,8 @@ class Data(_ReshapeMixin):
                 risk-free rate adjustment).
 
                 - If float: Constant risk-free rate applied to all dates.
-                - If NativeFrame: Time-varying risk-free rate with dates
-                  matching returns.
+                - If NativeFrame: Time-varying risk-free rate with a rate for
+                  every date of the returns. More dates are fine.
 
             benchmark (NativeFrame | None): Benchmark returns. Defaults to
                 None (no benchmark). First column should be the date column,
@@ -178,6 +179,10 @@ class Data(_ReshapeMixin):
                 offending frame is named explicitly.
             NullsInReturnsError: If *null_strategy* is ``"raise"`` and the
                 data contains null values.
+            NonNumericColumnError: If a column other than the dates is not
+                numeric.
+            MissingRiskFreeRateError: If a frame-valued *rf* has no rate for a
+                date of the returns.
             ValueError: If there are no overlapping dates between returns and
                 benchmark.
 
@@ -236,6 +241,12 @@ class Data(_ReshapeMixin):
         rf_converted: float | pl.DataFrame = (
             float(rf) if isinstance(rf, int | float) else _canonicalise_date_column(_to_polars(rf), "rf", date_col)[0]
         )
+
+        _reject_non_numeric_columns(returns_pl, "returns", resolved_col)
+        if benchmark_pl is not None:
+            _reject_non_numeric_columns(benchmark_pl, "benchmark", resolved_col)
+        if isinstance(rf_converted, pl.DataFrame):
+            _reject_non_numeric_columns(rf_converted, "rf", resolved_col)
 
         returns_pl = _apply_null_strategy(returns_pl, resolved_col, "returns", null_strategy)
         _reject_duplicate_dates(returns_pl, "returns", resolved_col)
@@ -323,6 +334,10 @@ class Data(_ReshapeMixin):
             UnusablePriceError: If a price is zero or infinite.
             NullsInReturnsError: If *null_strategy* is ``"raise"`` and a price
                 is missing.
+            NonNumericColumnError: If a column other than the dates is not
+                numeric.
+            MissingRiskFreeRateError: If a frame-valued *rf* has no rate for a
+                date of the returns.
 
         Examples:
             Prices become returns, so the first row is consumed:
@@ -353,12 +368,14 @@ class Data(_ReshapeMixin):
         """
         _validate_max_gap(max_gap)
         prices_pl, resolved_col = _canonicalise_date_column(_to_polars(prices), "prices", date_col)
+        _reject_non_numeric_columns(prices_pl, "prices", resolved_col)
         _reject_unusable_prices(prices_pl, "prices", resolved_col)
         if max_gap:
             prices_pl = _fill_short_gaps(prices_pl, _value_columns(prices_pl, resolved_col), max_gap)
         benchmark_pl: pl.DataFrame | None = None
         if benchmark is not None:
             benchmark_pl, benchmark_col = _canonicalise_date_column(_to_polars(benchmark), "benchmark", date_col)
+            _reject_non_numeric_columns(benchmark_pl, "benchmark", benchmark_col)
             _reject_unusable_prices(benchmark_pl, "benchmark", benchmark_col)
             if max_gap:
                 benchmark_pl = _fill_short_gaps(benchmark_pl, _value_columns(benchmark_pl, benchmark_col), max_gap)

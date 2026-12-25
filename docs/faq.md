@@ -30,6 +30,26 @@ Or clean the frame yourself before construction. See
 [NaN vs null semantics](#what-is-the-difference-between-nan-and-null) below —
 they are *not* the same thing.
 
+### `NonNumericColumnError: Column … of … has the type String …`
+
+`Data` treats every column except the dates as an asset. Remove a label column,
+or cast numbers that are stored as text:
+
+```python
+import polars as pl
+
+returns = returns.drop("label").with_columns(pl.col("A").cast(pl.Float64))
+```
+
+### `MissingRiskFreeRateError: 'rf' has no rate for … date(s) …`
+
+A risk-free rate that is passed as a frame needs a rate for every date of the
+returns. If you have monthly rates, carry each one forward first:
+
+```python
+rf = returns.select("date").join_asof(monthly_rates, on="date")
+```
+
 ### `AttributeError: No benchmark data available`
 
 You called a benchmark-relative metric (e.g. `greeks`, `r_squared`,

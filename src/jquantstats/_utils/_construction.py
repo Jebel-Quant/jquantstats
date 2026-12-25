@@ -21,6 +21,8 @@ from ..exceptions import (
     DuplicateDateError,
     InvalidDateColumnError,
     MissingDateColumnError,
+    MissingRiskFreeRateError,
+    NonNumericColumnError,
     NullsInReturnsError,
     UnusablePriceError,
 )
@@ -113,6 +115,25 @@ def _to_polars(df: NativeFrame) -> pl.DataFrame:
 def _value_columns(dframe: pl.DataFrame, date_col: str) -> list[str]:
     """Return every column of *dframe* except the date column."""
     return [c for c in dframe.columns if c != date_col]
+
+
+def _reject_non_numeric_columns(frame: pl.DataFrame, frame_name: str, date_col: str) -> None:
+    """Require every column except the dates to be numeric.
+
+    A column without any value has no type, and is accepted.
+
+    Args:
+        frame: A returns, price, benchmark or risk-free frame.
+        frame_name: Descriptive name used in the error message.
+        date_col: Name of the date column.
+
+    Raises:
+        NonNumericColumnError: If there is another column.
+    """
+    for column in _value_columns(frame, date_col):
+        dtype = frame.schema[column]
+        if not dtype.is_numeric() and dtype != pl.Null:
+            raise NonNumericColumnError(frame_name, column, dtype)
 
 
 def _columns_with_nulls(dframe: pl.DataFrame, value_cols: list[str]) -> list[str]:
@@ -266,6 +287,9 @@ def _subtract_risk_free(dframe: pl.DataFrame, rf: float | pl.DataFrame, date_col
         pl.DataFrame: DataFrame with the risk-free rate subtracted from all
         numeric columns, preserving the original column names.
 
+    Raises:
+        MissingRiskFreeRateError: If *rf* has no rate for a date.
+
     """
     if isinstance(rf, float):
         rf_dframe = dframe.select([pl.col(date_col), pl.lit(rf).alias("rf")])
@@ -278,6 +302,11 @@ def _subtract_risk_free(dframe: pl.DataFrame, rf: float | pl.DataFrame, date_col
                 stacklevel=3,
             )
         rf_dframe = rf.rename({rf.columns[1]: "rf"}) if rf.columns[1] != "rf" else rf
+
+        rates = dframe.select(date_col).join(rf_dframe, on=date_col, how="left", maintain_order="left")
+        missing = rates.filter(pl.col("rf").cast(pl.Float64).fill_nan(None).is_null())
+        if not missing.is_empty():
+            raise MissingRiskFreeRateError(missing[date_col][0], missing.height)
 
     dframe = dframe.join(rf_dframe, on=date_col, how="inner")
     return dframe.select(
