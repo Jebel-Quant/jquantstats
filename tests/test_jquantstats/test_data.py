@@ -453,8 +453,17 @@ def test_repr(data):
         assert asset in r
 
 
+@pytest.mark.filterwarnings("ignore:interpolate is deprecated:DeprecationWarning")
 class TestInterpolate:
     """Tests for the standalone interpolate() function."""
+
+    def test_is_deprecated(self):
+        """The warning names the replacement and points to the caller."""
+        from jquantstats import interpolate
+
+        with pytest.warns(DeprecationWarning, match="pass max_gap") as caught:
+            interpolate(pl.DataFrame({"a": [1.0]}))
+        assert caught[0].filename == __file__
 
     def test_interior_nulls_are_filled(self):
         """Nulls between the first and last non-null are forward-filled."""

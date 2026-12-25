@@ -68,7 +68,7 @@ circular, since those classes compose the subpackages. Instead:
 
 | Concern | Location |
 |---|---|
-| Public API surface | `__init__.py` (`Portfolio`, `Data`, `CostModel`, `Result`, `interpolate`) |
+| Public API surface | `__init__.py` (`Portfolio`, `Data`, `CostModel`, `Result`, and the deprecated `interpolate`) |
 | Input validation & domain errors | `exceptions.py`, validated in `__post_init__`/factories |
 | Cost models (per-unit vs turnover-bps) | `_cost_model.py`, applied in `_portfolio_cost.py` |
 | HTML reports | `_reports/` + `templates/portfolio_report.html` |

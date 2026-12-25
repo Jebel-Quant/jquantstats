@@ -175,6 +175,10 @@ def _apply_null_strategy(
 def interpolate(df: pl.DataFrame) -> pl.DataFrame:
     """Forward-fill numeric columns only between first and last non-null values.
 
+    Deprecated: it fills gaps of any length, which hides missing prices. Pass
+    ``max_gap`` to `Data.from_prices` or to a ``from_...`` constructor of
+    `Portfolio` instead. It will be removed in the next minor release.
+
     For each numeric column, forward-fill is applied strictly within the span
     bounded by its first and last non-null samples. Values outside this span
     are left as-is (including leading/trailing nulls). Non-numeric columns are
@@ -204,6 +208,12 @@ def interpolate(df: pl.DataFrame) -> pl.DataFrame:
         ['x', 'y', 'z', 'w', 'v']
 
     """
+    warnings.warn(
+        "interpolate is deprecated and will be removed in the next minor release. It fills gaps of any length. "
+        "To fill short gaps in prices, pass max_gap to Data.from_prices or to a from_... constructor of Portfolio.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     # Choose a temp column name guaranteed not to collide with any user column.
     tmp_col = "__row_idx__"
     while tmp_col in df.columns:
