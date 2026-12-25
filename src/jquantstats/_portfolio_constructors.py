@@ -283,7 +283,9 @@ class PortfolioConstructorMixin(_PortfolioMembers):
 
         def _vol(asset: str) -> pl.Series:
             """Return the EWMA volatility series for *asset*, optionally clipped from below."""
-            vol = prices[asset].pct_change().ewm_std(com=_span(asset) - 1, adjust=True, min_samples=_span(asset))
+            # ewm_std skips null, but a NaN would make every later value NaN.
+            price = prices[asset].cast(pl.Float64).fill_nan(None)
+            vol = price.pct_change().ewm_std(com=_span(asset) - 1, adjust=True, min_samples=_span(asset))
             if vol_cap is not None:
                 vol = vol.clip(lower_bound=vol_cap)
             return vol
