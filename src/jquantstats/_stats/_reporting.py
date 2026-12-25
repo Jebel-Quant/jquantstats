@@ -12,7 +12,7 @@ import polars as pl
 
 from .._compounding import check_compoundable
 from ._core import _drawdown_series, _to_float, columnwise_stat
-from ._internals import _comp_return
+from ._internals import _comp_return, _track_record
 
 if TYPE_CHECKING:
     from ..data import Data
@@ -87,6 +87,9 @@ class _ReportingStatsMixin:
         CAGR represents the geometric mean annual growth rate, providing a
         smoothed annualized return that accounts for compounding effects.
 
+        The time runs from the first to the last return of the asset. Empty
+        returns in between count as time without a gain or loss.
+
         Args:
             series (pl.Series): Series of additive daily returns.
             rf (float): Annualized risk-free rate. Defaults to 0.0.
@@ -97,12 +100,13 @@ class _ReportingStatsMixin:
             float: CAGR of excess returns.
 
         Returns NaN when:
-            ``float("nan")`` when the series is empty.
+            ``float("nan")`` when the series has no returns.
         """
         raw_periods = periods or self._data._periods_per_year
+        series = _track_record(series)
         n = len(series)
         if n == 0:
-            return float("nan")  # pragma: no cover
+            return float("nan")
         excess = series.cast(pl.Float64) - rf / raw_periods
         if compounded:
             check_compoundable(series)
@@ -226,7 +230,7 @@ class _ReportingStatsMixin:
         max_dd = _to_float(_drawdown_series(series).max())
         if max_dd <= 0:
             return float("nan")
-        n = len(series)
+        n = len(_track_record(series))
         comp_return = _comp_return(series)
         cagr = float((1.0 + comp_return) ** (raw_periods / n)) - 1.0
         return cagr / max_dd

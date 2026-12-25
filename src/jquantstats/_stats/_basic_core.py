@@ -14,7 +14,7 @@ from scipy.stats import norm
 
 from .._compounding import check_compoundable
 from ._core import _drawdown_series, _mean, columnwise_stat
-from ._internals import _annualization_factor, _comp_return
+from ._internals import _annualization_factor, _comp_return, _track_record
 
 if TYPE_CHECKING:
     from ..data import Data
@@ -423,9 +423,11 @@ class _BasicCoreMixin:
 
     @staticmethod
     def _ulcer_index_series(series: pl.Series) -> float:
-        """Compute ulcer index for a single returns series."""
+        """Compute ulcer index for a single returns series, NaN for fewer than two rows."""
         dd = _drawdown_series(series)
-        n = series.len()
+        n = len(_track_record(series))
+        if n < 2:
+            return float("nan")
         return float(np.sqrt(float((dd**2).sum()) / (n - 1)))
 
     @columnwise_stat
@@ -439,7 +441,8 @@ class _BasicCoreMixin:
             series (pl.Series): The series to calculate ulcer index for.
 
         Returns:
-            float: Ulcer Index value.
+            float: Ulcer Index value, ``float("nan")`` when the asset has
+                fewer than two returns.
 
         """
         return self._ulcer_index_series(series)

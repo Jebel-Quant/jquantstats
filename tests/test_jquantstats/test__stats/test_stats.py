@@ -559,11 +559,11 @@ def test_exposure(stats):
         stats: The stats fixture containing a Stats object.
 
     Verifies:
-        The exposure value for META matches the expected value.
+        META is always invested, counted from its first return in 2012.
 
     """
     result = stats.exposure()
-    assert result["META"] == pytest.approx(0.40)
+    assert result["META"] == pytest.approx(1.0)
 
 
 def test_autocorrelation(stats):

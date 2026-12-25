@@ -19,7 +19,7 @@ import polars as pl
 
 from ..exceptions import NoBenchmarkError
 from ._core import _mean, _std_is_negligible, columnwise_stat
-from ._internals import _comp_return
+from ._internals import _comp_return, _track_record
 
 if TYPE_CHECKING:
     from ..data import Data
@@ -256,9 +256,7 @@ class _BenchmarkStatsMixin:
         if np.isnan(beta) or beta == 0:
             return float("nan")
 
-        n = len(series)
-        if n == 0:
-            return float("nan")  # pragma: no cover
+        n = len(_track_record(series))
         nav_final = 1.0 + _comp_return(series)
         if nav_final <= 0:
             return float("nan")
