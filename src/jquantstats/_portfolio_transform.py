@@ -23,6 +23,26 @@ if TYPE_CHECKING:
 from ._truncate import resolve_bounds
 
 
+def _shift_units(prices: pl.Series, cash: pl.Series, n: int) -> pl.Series:
+    """Shift the units of an asset by *n* rows and value them at the prices of the new rows.
+
+    Args:
+        prices: Prices of the asset.
+        cash: Its cash positions, with the same number of rows.
+        n: Number of rows to shift; negative values lead.
+
+    Returns:
+        The new cash positions, under the name of *cash*. A zero or infinite
+        price has no units. There the cash position is shifted instead, so that
+        the profit still reports the price of an asset that is held.
+    """
+    price, position = (series.cast(pl.Float64).fill_nan(None) for series in (prices, cash))
+    usable = price.is_finite() & (price != 0.0)
+    units = pl.select(pl.when(usable).then(position.fill_null(0.0) / price)).to_series().forward_fill()
+    shifted = pl.when(usable).then(units.shift(n) * price).otherwise(position.shift(n))
+    return pl.select(shifted.alias(cash.name)).to_series()
+
+
 class PortfolioTransformMixin(_PortfolioMembers):
     """Mixin providing range/lag/smoothing transforms and correlation for Portfolio."""
 
@@ -218,32 +238,44 @@ class PortfolioTransformMixin(_PortfolioMembers):
         return self._rebuild(prices=pr, cash_position=cp, aum=aum, realized_costs=costs)
 
     def lag(self, n: int) -> Self:
-        """Return a new Portfolio with cash positions lagged by ``n`` steps.
+        """Return a new Portfolio that holds the same units ``n`` steps later.
 
-        This method shifts the numeric asset columns in the cashposition
-        DataFrame by ``n`` rows, preserving the ``'date'`` column and any
-        non-numeric columns unchanged.  Positive ``n`` delays weights (moves
-        them down); negative ``n`` leads them (moves them up); ``n == 0``
-        returns the current portfolio unchanged.
+        The units are shifted, not the cash positions: an order that is filled
+        a day late buys the same number of units, at the price of that day.
+        A portfolio that does not trade therefore does not trade after a lag
+        either.  Positive ``n`` delays the positions, negative ``n`` leads them
+        and ``n == 0`` returns the current portfolio unchanged.
 
         Notes:
-            Missing values introduced by the shift are left as nulls;
-            downstream profit computation already guards and treats nulls as
-            zero when multiplying by returns.
+            The rows at the start (or at the end, for a negative ``n``) that
+            have no units to take over are null, which counts as zero.  Units
+            are carried forward over days without a price before the shift, so
+            such a day does not close a position.
 
         Args:
             n: Number of rows to shift (can be negative, zero, or positive).
 
         Returns:
-            A new Portfolio instance with lagged cash positions and the same
-            prices/AUM as the original.
+            A new Portfolio instance with lagged units and the same prices/AUM
+            as the original.
+
+        Examples:
+            >>> import polars as pl
+            >>> from jquantstats.portfolio import Portfolio
+            >>> prices = pl.DataFrame({"A": [100.0, 110.0, 120.0]})
+            >>> units = pl.DataFrame({"A": [5.0, 5.0, 5.0]})
+            >>> pf = Portfolio.from_position(prices=prices, position=units, aum=1000.0)
+            >>> pf.lag(1).units["A"].to_list()
+            [None, 5.0, 5.0]
         """
         if not isinstance(n, int):
             raise TypeError(f"n must be an integer, got {type(n).__name__}")  # noqa: TRY003
         if n == 0:
             return self
 
-        cp_lagged = self.cashposition.with_columns(pl.col(c).shift(n) for c in self._numeric_assets)
+        cp_lagged = self.cashposition.with_columns(
+            _shift_units(self.prices[c], self.cashposition[c], n) for c in self._numeric_assets
+        )
         return self._rebuild(cash_position=cp_lagged)
 
     def smoothed_holding(self, n: int) -> Self:
