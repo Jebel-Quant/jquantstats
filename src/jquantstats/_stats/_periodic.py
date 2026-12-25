@@ -17,6 +17,9 @@ from ..exceptions import NoBenchmarkError
 if TYPE_CHECKING:
     from ..data import Data
 
+# Pandas-style frequencies that `compare` aggregates by, and their Polars intervals.
+_COMPARE_PERIODS = {"W": "1w", "ME": "1mo", "QE": "3mo", "YE": "1y"}
+
 # ── Periodic reporting mixin ──────────────────────────────────────────────────
 
 
@@ -184,11 +187,12 @@ class _PeriodicReportingMixin:
 
         Aligns returns and benchmark by date, multiplies by 100 (percentage),
         then computes a ``Multiplier`` (Returns / Benchmark) and ``Won``
-        indicator (``"+"`` when the asset outperformed, ``"-"`` otherwise).
+        indicator (``"+"`` when the asset did at least as well, ``"-"`` when
+        it did worse, and null when one of the two returns is missing).
 
         Args:
             aggregate (str | None): Pandas-style resample frequency for
-                period aggregation (e.g. ``"ME"``, ``"QE"``, ``"YE"``).
+                period aggregation: ``"W"``, ``"ME"``, ``"QE"`` or ``"YE"``.
                 ``None`` returns daily rows. Defaults to None.
             compounded (bool): Compound returns when aggregating. Defaults to True.
             round_vals (int | None): Decimal places to round. Defaults to None.
@@ -199,16 +203,17 @@ class _PeriodicReportingMixin:
 
         Raises:
             AttributeError: If no benchmark data is attached.
+            ValueError: If *aggregate* is not one of these frequencies.
 
         """
         if self._data.benchmark is None:
             raise NoBenchmarkError
+        if aggregate is not None and aggregate not in _COMPARE_PERIODS:
+            raise ValueError(f"aggregate must be None or one of {list(_COMPARE_PERIODS)}, got {aggregate!r}")  # noqa: TRY003
 
         all_df = self.all
         date_col_name = self._data.date_col[0]
         bench_col = self._data.benchmark.columns[0]
-
-        _freq_map = {"ME": "1mo", "QE": "3mo", "YE": "1y", "W": "1w"}
 
         def _agg_series(df: pl.DataFrame, period_col: str, val_col: str) -> pl.DataFrame:
             """Aggregate a value column grouped by period using product or sum."""
@@ -225,10 +230,10 @@ class _PeriodicReportingMixin:
                 ]
             )
 
-            if aggregate is not None and aggregate in _freq_map:
+            if aggregate is not None:
                 if compounded:
                     check_compoundable(all_df, [col, bench_col])
-                trunc = _freq_map[aggregate]
+                trunc = _COMPARE_PERIODS[aggregate]
                 df = df.with_columns(pl.col(date_col_name).dt.truncate(trunc).alias("period"))
                 ret_agg = _agg_series(df.drop_nulls(subset=["ret"]), "period", "ret")
                 bench_agg = _agg_series(df.drop_nulls(subset=["bench"]), "period", "bench")
@@ -250,7 +255,8 @@ class _PeriodicReportingMixin:
                     (pl.col("Returns") / pl.col("Benchmark").replace(0.0, None)).alias("Multiplier"),
                     pl.when(pl.col("Returns") >= pl.col("Benchmark"))
                     .then(pl.lit("+"))
-                    .otherwise(pl.lit("-"))
+                    .when(pl.col("Returns") < pl.col("Benchmark"))
+                    .then(pl.lit("-"))
                     .alias("Won"),
                 ]
             )
