@@ -23,6 +23,7 @@ from ._portfolio_dates import _asset_columns
 from ._price_gaps import _fill_portfolio_prices
 from ._rebalance import simulate_rebalancing
 from .exceptions import (
+    AssetMismatchError,
     NegativeCostBpsError,
     NonPositiveAumError,
     PositionExprColumnError,
@@ -48,11 +49,17 @@ def _evaluate_position_expr(prices: pl.DataFrame, expr: pl.Expr, param: str) -> 
         PositionExprColumnError: If the expression created columns that do
             not exist in *prices* — those would leave the original asset
             columns untouched, silently treating raw prices as positions.
+        AssetMismatchError: If the expression leaves out an asset, whose raw
+            prices would be treated as positions as well.
     """
     evaluated = prices.with_columns(expr)
     extra = [c for c in evaluated.columns if c not in prices.columns]
     if extra:
         raise PositionExprColumnError(param, extra)
+    written = prices.select(expr).columns
+    missing = [asset for asset in _asset_columns(prices) if asset not in written]
+    if missing:
+        raise AssetMismatchError(param, missing, [])
     return evaluated
 
 
@@ -101,20 +108,22 @@ def _weights_matrix(prices: pl.DataFrame, weights: pl.DataFrame, assets: list[st
         assets: Numeric asset columns of *prices*, in order.
 
     Returns:
-        Float array with NaN wherever no weight is given, including for an
-        asset that has no column in *weights* at all.
+        Float array with NaN wherever no weight is given.
 
     Raises:
         RowCountMismatchError: If either has no dates and the lengths differ.
         DateMismatchError: If *weights* has a date that *prices* does not have.
         WeightsColumnError: If *weights* has a numeric column that is not an
             asset of *prices*.
+        AssetMismatchError: If an asset of *prices* has no numeric column in
+            *weights*.
     """
     weights = _align_to_prices(prices, weights, "weights", carry_forward=False)
     numeric = _asset_columns(weights)
     unknown = [c for c in numeric if c not in assets]
     if unknown:
         raise WeightsColumnError(unknown)
+    _check_assets(prices, weights, "weights")
     aligned = pl.select(
         (weights[a] if a in numeric else pl.repeat(None, prices.height, eager=True)).cast(pl.Float64).alias(a)
         for a in assets
@@ -410,8 +419,9 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             weights: Target weights per asset, as a DataFrame that may leave
                 out dates without rebalancing, or as an expression evaluated against
                 *prices*.  A row with at least one non-null weight is a
-                rebalancing; within it, a null weight or a missing asset
-                column means a target of zero.  Non-numeric columns (e.g.
+                rebalancing; within it, a null weight means a target of zero.
+                Every asset of *prices* needs a column; give an asset that is
+                never held a weight of zero.  Non-numeric columns (e.g.
                 ``'date'``) are ignored.
             aum: Starting capital, held in cash until the first rebalancing.
             cost_bps: One-way trading cost in basis points of traded notional.
@@ -440,6 +450,8 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             DateMismatchError: If *weights* has a date that *prices* does not have.
             WeightsColumnError: If *weights* has a numeric column that is not
                 an asset of *prices*.
+            AssetMismatchError: If an asset of *prices* has no numeric column
+                in *weights*.
             PositionExprColumnError: If *weights* is an expression that creates
                 columns not present in *prices*.
             RebalancePriceError: If an asset that is held or targeted has no
