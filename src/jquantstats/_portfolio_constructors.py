@@ -408,8 +408,9 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         trade them *n* rows later.  Weights that sum to less than one leave the
         remainder in cash, which earns nothing; weights above one borrow it.
 
-        A weight counts as NaN on a row where the asset has no price: the asset
-        is not traded, and its units are carried forward. They are null on rows
+        A null weight does not trade the asset: its units are carried forward,
+        and its actual weight follows from them. Use zero to sell. A weight on a
+        row where the asset has no price counts as null. Units are null on rows
         without a price, and continue with the next one. Until then the asset
         counts with its last price in the NAV that sizes the other trades.
 
@@ -424,7 +425,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             weights: Target weights per asset, aligned row for row with
                 *prices*, as a DataFrame or as an expression evaluated against
                 *prices*.  A row with at least one non-null weight is a
-                rebalancing; within it, a null weight means a target of zero.
+                rebalancing; within it, a null weight keeps the units.
                 Every asset of *prices* needs a column; give an asset that is
                 never held a weight of zero.  Non-numeric columns (e.g.
                 ``'date'``) are ignored.
@@ -483,8 +484,8 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         assets = _asset_columns(prices)
         target = _weights_matrix(prices, weights, assets)
         known_prices = prices.select(pl.col(a).cast(pl.Float64) for a in assets).fill_nan(None)
-        # Without a price there is no trade: NaN keeps the units, which are worth their last price.
-        tradable = np.where(known_prices.select(pl.all().is_null()).to_numpy(), np.nan, np.nan_to_num(target))
+        # NaN keeps the units: there is no target, or no price to trade at. They are worth their last price.
+        tradable = np.where(known_prices.select(pl.all().is_null()).to_numpy(), np.nan, target)
         price_matrix = known_prices.fill_null(strategy="forward").to_numpy().astype(float)
 
         path = simulate_rebalancing(

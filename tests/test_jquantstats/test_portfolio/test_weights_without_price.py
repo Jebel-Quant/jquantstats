@@ -69,11 +69,11 @@ def test_units_are_carried_forward_until_the_price_returns(target: float | None)
     assert units["A"][4] * 130.0 == pytest.approx(units["B"][4] * 60.0)
 
 
-def test_a_row_without_any_priced_weight_still_rebalances() -> None:
-    """The other assets are sold, as their weight in that row is empty."""
+def test_a_row_without_any_priced_weight_changes_nothing() -> None:
+    """The other asset keeps its units, as its weight in that row is empty."""
     weights = _frame([None, None, None, 1.0, None], [1.0, None, None, None, None])
     portfolio = Portfolio.from_weights(ENDS, weights, aum=1000.0)
-    assert portfolio.units["B"].to_list() == [20.0, 20.0, 20.0, 0.0, 0.0]
+    assert portfolio.units["B"].to_list() == [20.0] * 5
 
 
 def test_a_gap_while_holding_still_raises() -> None:
