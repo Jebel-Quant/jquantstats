@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
+from ..._compounding import check_compoundable
 from .._spec import Axis, BarSeries, FigureSpec, HoverSpec, LineSeries, Panel, RefLine
 from .._style import hex_to_rgba, ticker_colors
 
@@ -79,6 +80,7 @@ def data_snapshot_spec(data: DataLike, log_scale: bool) -> FigureSpec:
     """
     returns = data.all
     date_col, tickers = _split_columns(returns)
+    check_compoundable(returns, tickers)
     colors = ticker_colors(tickers)
     light = {ticker: hex_to_rgba(colors[ticker], _LIGHT_ALPHA) for ticker in tickers}
 

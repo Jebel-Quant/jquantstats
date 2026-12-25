@@ -28,6 +28,8 @@ import math
 
 import polars as pl
 
+from .._compounding import check_compoundable
+
 
 def _comp_return(series: pl.Series) -> float:
     """Compute the total compounded return over a full period.
@@ -50,6 +52,7 @@ def _comp_return(series: pl.Series) -> float:
         >>> _comp_return(pl.Series([], dtype=pl.Float64))
         0.0
     """
+    check_compoundable(series)
     return float((1.0 + series.drop_nulls().cast(pl.Float64)).product()) - 1.0
 
 
@@ -71,6 +74,7 @@ def _nav_series(series: pl.Series) -> pl.Series:
         >>> [round(x, 10) for x in _nav_series(s).to_list()]
         [1.0, 1.1, 0.99]
     """
+    check_compoundable(series)
     return (1.0 + series.cast(pl.Float64)).cum_prod()
 
 

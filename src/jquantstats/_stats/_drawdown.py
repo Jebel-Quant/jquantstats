@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, cast
 
 import polars as pl
 
+from .._compounding import check_compoundable
 from ._core import columnwise_stat, to_frame
 from ._internals import _nav_series
 
@@ -62,6 +63,7 @@ class _DrawdownMixin:
             pl.Series: Cumulative compounded returns per period.
 
         """
+        check_compoundable(series)
         return (1.0 + series).cum_prod() - 1.0
 
     # ── Drawdown ──────────────────────────────────────────────────────────────

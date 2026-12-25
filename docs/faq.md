@@ -121,6 +121,15 @@ for the positions. Growth rates, drawdowns and ratios are undefined from then
 on, so `stats`, `data` and `report` raise instead of returning misleading
 numbers. The NAV itself (`nav_accumulated`, `drawdown`) stays available.
 
+### What happens with returns below -100%?
+
+Statistics that compound returns, such as `cagr`, `comp` and `max_drawdown`,
+raise `ReturnBelowMinusOneError`, and so do the reports and the charts that
+compound. A value that has gone below zero has no growth rate. Statistics that
+do not compound (`sharpe`, `volatility`, `avg_return`, …) still work, and
+`compounded=False` adds returns up instead where a method offers it. A return of
+exactly -100% is a total loss and is accepted.
+
 ### What is the difference between NaN and null?
 
 - **`null`** (Polars missing value) — "no observation". Rejected at

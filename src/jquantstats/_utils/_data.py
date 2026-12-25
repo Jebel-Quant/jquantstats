@@ -10,6 +10,7 @@ import polars as pl
 
 from jquantstats._protocol import DataLike
 
+from .._compounding import check_compoundable
 from ..exceptions import MissingDateColumnError
 
 __all__ = ["DataUtils"]
@@ -79,6 +80,7 @@ class DataUtils:
 
         """
         asset_cols = self._asset_cols()
+        check_compoundable(self._combined(), asset_cols)
         return self._combined().with_columns(
             [(pl.col(c).fill_null(0.0) + 1.0).cum_prod().mul(base).alias(c) for c in asset_cols]
         )
@@ -94,6 +96,7 @@ class DataUtils:
 
         """
         asset_cols = self._asset_cols()
+        check_compoundable(self._combined(), asset_cols)
         return self._combined().with_columns(
             [(pl.col(c).fill_null(0.0) + 1.0).log(base=math.e).alias(c) for c in asset_cols]
         )
@@ -221,6 +224,7 @@ class DataUtils:
         asset_cols = self._asset_cols()
 
         if compounded:
+            check_compoundable(self._combined(), asset_cols)
             agg_exprs = [((pl.col(c).fill_null(0.0) + 1.0).product() - 1.0).alias(c) for c in asset_cols]
         else:
             agg_exprs = [pl.col(c).fill_null(0.0).sum().alias(c) for c in asset_cols]

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import polars as pl
 
+from .._compounding import check_compoundable
 from ..exceptions import NoBenchmarkError, NonPositiveWindowError
 from ._core import _to_float
 from ._drawdown import _DrawdownMixin
@@ -57,6 +58,7 @@ class _RollingStatsMixin:
                 ``annualize=False``.
 
         """
+        check_compoundable(self.all, self._data.assets)
         if annualize:
             window = max(2, round(self._data._periods_per_year)) if periods is None else periods
             scale = _annualization_factor(self._data._periods_per_year if periods is None else periods)

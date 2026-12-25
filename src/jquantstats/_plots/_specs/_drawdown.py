@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import polars as pl
 
+from ..._compounding import check_compoundable
 from .._spec import Axis, Band, FigureSpec, HoverSpec, LineSeries, Panel, RefLine
 from .._style import PALETTE, hex_to_rgba, ticker_colors
 
@@ -100,6 +101,7 @@ def drawdown_spec(data: DataLike, title: str) -> FigureSpec:
     """
     df = data.all
     date_col, tickers = _split_columns(df)
+    check_compoundable(df, tickers)
     colors = ticker_colors(tickers)
     prices = df.with_columns([(1.0 + pl.col(t)).cum_prod().alias(t) for t in tickers])
 
@@ -147,6 +149,7 @@ def drawdowns_periods_spec(data: DataLike, n: int, title: str, asset: str | None
     df = data.all
     date_col, tickers = _split_columns(df)
     col = asset if asset in tickers else tickers[0]
+    check_compoundable(df, [col])
 
     price_list = (1.0 + df[col].cast(pl.Float64)).cum_prod().to_list()
     dates = df[date_col].to_list()

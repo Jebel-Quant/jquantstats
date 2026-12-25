@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, cast
 
 import polars as pl
 
+from ._compounding import check_compoundable
 from ._truncate import resolve_bounds
 
 if TYPE_CHECKING:
@@ -80,6 +81,7 @@ class _ReshapeMixin:
 
         def resample_frame(dframe: pl.DataFrame) -> pl.DataFrame:
             """Resample a single DataFrame to the target frequency using compound returns."""
+            check_compoundable(dframe)
             dframe = self.index.hstack(dframe)  # Add the date column for resampling
 
             return dframe.group_by_dynamic(

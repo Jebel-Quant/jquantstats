@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
+from .._compounding import check_compoundable
+
 if TYPE_CHECKING:
     from ..data import Data
 
@@ -37,6 +39,7 @@ class _CaptureStatsMixin:
         Returns:
             The per-period geometric mean return.
         """
+        check_compoundable(series)
         return float(float((series + 1.0).product()) ** (1.0 / len(series)) - 1.0)
 
     def _capture_ratio(self, benchmark: pl.Series, mask: pl.Series) -> dict[str, float]:

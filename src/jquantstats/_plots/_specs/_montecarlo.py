@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import polars as pl
 
+from ..._compounding import check_compoundable
 from .._spec import Axis, FigureSpec, HistogramSeries, HoverSpec, LineSeries, Panel, RefLine
 from .._style import hex_to_rgba, ticker_colors
 
@@ -97,6 +98,7 @@ def montecarlo_spec(
 
     df = data.all
     date_col, tickers = _split_columns(df)
+    check_compoundable(df, tickers)
     colors = ticker_colors(tickers)
 
     sample_len = min(period, df.height)

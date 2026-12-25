@@ -12,6 +12,7 @@ import polars as pl
 if TYPE_CHECKING:
     from jquantstats._protocol import DataLike
 
+from .._compounding import check_compoundable
 from .._plots._backend import plot_backend
 from ._formatting import _env
 from ._html import (
@@ -98,6 +99,9 @@ class Reports:
             pl.DataFrame: One row per metric, one column per asset, plus a
             leading ``"Metric"`` column with the metric label.
 
+        Raises:
+            ReturnBelowMinusOneError: If any return is below -100%.
+
         """
         s = self._data.stats
         ppy = float(self._data._periods_per_year if periods_per_year is None else periods_per_year)
@@ -115,6 +119,7 @@ class Reports:
             date_col = all_df.columns[0]
             asset_cols = [c for c in all_df.columns if c != date_col]
             has_dates = all_df[date_col].dtype.is_temporal()
+            check_compoundable(all_df, asset_cols)
 
         _add_overview_rows(rows, s, ppy)
         _add_risk_adjusted_rows(rows, excess, ppy)
