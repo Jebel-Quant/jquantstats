@@ -46,7 +46,7 @@ _SECTION_SPANS: list[tuple[str, list[str]]] = [
         [
             "Max Drawdown",
             "Max DD Duration",
-            "Avg Drawdown",
+            "Avg Underwater Drawdown",
             "Recovery Factor",
             "Ulcer Index",
             "Serenity Index",
@@ -141,7 +141,7 @@ _PCT_METRICS: frozenset[str] = frozenset(
         "CAGR",
         "Prob. Sharpe Ratio",
         "Max Drawdown",
-        "Avg Drawdown",
+        "Avg Underwater Drawdown",
         "MTD",
         "3M",
         "6M",

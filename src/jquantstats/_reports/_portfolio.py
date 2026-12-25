@@ -57,7 +57,7 @@ _METRIC_LABELS: dict[str, str] = {
     "calmar": "Calmar Ratio",
     "recovery_factor": "Recovery Factor",
     "max_drawdown": "Max Drawdown",
-    "avg_drawdown": "Avg Drawdown",
+    "avg_drawdown": "Avg Underwater Drawdown",
     "max_drawdown_duration": "Max DD Duration",
     "win_rate": "Win Rate",
     "monthly_win_rate": "Monthly Win Rate",

@@ -112,7 +112,7 @@ def test_add_drawdown_rows_appends_six_rows():
     assert labels == [
         "Max Drawdown",
         "Max DD Duration",
-        "Avg Drawdown",
+        "Avg Underwater Drawdown",
         "Recovery Factor",
         "Ulcer Index",
         "Serenity Index",
@@ -910,3 +910,12 @@ def test_full_escapes_user_supplied_strings():
     assert "&lt;script&gt;x&lt;/script&gt;" in html
     assert "<b>Report</b>" not in html
     assert "&lt;b&gt;Report&lt;/b&gt;" in html
+
+
+def test_avg_underwater_drawdown_row(data, reports):
+    """The row is named after what it averages and is rendered as a percentage."""
+    df = reports.metrics()
+    value = df.filter(pl.col("Metric") == "Avg Underwater Drawdown")["AAPL"].item()
+    assert value == pytest.approx(100 * data.stats.avg_drawdown()["AAPL"])
+    html = _metrics_table_html(df)
+    assert f'<td class="metric-name">Avg Underwater Drawdown</td><td class="metric-value">{value:.2f}%</td>' in html
