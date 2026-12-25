@@ -311,7 +311,7 @@ These methods have **no QuantStats equivalent** and are unique to jquantstats.
 | `data.stats.min_track_record_length()` | Observations needed for the Sharpe ratio to be significant (Bailey & López de Prado, 2012) |
 | `data.stats.monthly_win_rate()` | Win rate computed on monthly aggregated returns |
 | `data.stats.periods_per_year` | Inferred annualisation factor (property) |
-| `data.stats.sharpe_variance()` | Variance-penalised Sharpe variant |
+| `data.stats.sharpe_variance()` | Estimation variance of the Sharpe ratio (Bailey & López de Prado, 2012) |
 | `data.stats.summary()` | Composite stats summary as a `pl.DataFrame` |
 | `data.stats.up_capture()` | Upside capture ratio vs benchmark |
 | `data.stats.worst_n_periods(n=5)` | Worst N individual return periods |
