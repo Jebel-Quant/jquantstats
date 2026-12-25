@@ -39,7 +39,7 @@ from ._portfolio_alignment import _align_to_prices
 from ._portfolio_assets import _check_assets
 from ._portfolio_attribution import PortfolioAttributionMixin
 from ._portfolio_constructors import PortfolioConstructorMixin, _evaluate_position_expr, _validate_aum
-from ._portfolio_cost import PortfolioCostMixin
+from ._portfolio_cost import PortfolioCostMixin, _check_realized_costs
 from ._portfolio_dates import _DATE_COLUMN, _asset_columns, _check_dates, _normalise_date_column
 from ._portfolio_nav import PortfolioNavMixin
 from ._portfolio_transform import PortfolioTransformMixin
@@ -297,6 +297,7 @@ class Portfolio(
         _validate_aum(self.aum)
         if self.realized_costs is not None:
             _check_dates(self.prices, self.realized_costs, "realized_costs")
+            _check_realized_costs(self.prices, self.realized_costs)
         _check_assets(self.prices, self.cashposition, "cashposition")
         object.__setattr__(self, "cashposition", _clear_unpriced_positions(self.prices, self.cashposition))
         for slot in _CACHE_SLOTS:
@@ -398,7 +399,8 @@ class Portfolio(
             compounding: Measure returns against the previous period's NAV
                 instead of the constant *aum*.  Defaults to False.
             realized_costs: Optional per-asset trading costs actually paid on
-                each row, in currency, deducted from `profits`.  Defaults to
+                each row, in currency, deducted from `profits`.  Must not be
+                negative.  An asset without a column has no costs.  Defaults to
                 None (no realised costs).
             max_gap: The longest gap in the prices of an asset to fill, as the
                 number of consecutive missing prices.  The last price is
@@ -418,7 +420,10 @@ class Portfolio(
                 such expressions leave the original asset columns untouched,
                 silently treating raw prices as positions.
             AssetMismatchError: If *prices* and *cash_position* have different
-                assets, or an expression does not cover every asset.
+                assets, an expression does not cover every asset, or there are
+                *realized_costs* for an asset without prices.
+            ValueError: If a value in *realized_costs* is NaN, infinite or
+                negative.
         """
         prices = _fill_portfolio_prices(prices, max_gap)
         if isinstance(cash_position, pl.Expr):
