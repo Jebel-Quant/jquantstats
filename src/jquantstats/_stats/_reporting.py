@@ -91,14 +91,14 @@ class _ReportingStatsMixin:
             series (pl.Series): Series of additive daily returns.
             rf (float): Annualized risk-free rate. Defaults to 0.0.
             compounded (bool): Whether to compound returns. Defaults to True.
+                Returns that are added up and lose more than 100% give NaN.
             periods: Periods per year for annualisation. Defaults to ``periods_per_year``.
 
         Returns:
             float: CAGR of excess returns.
 
         Returns NaN when:
-            ``float("nan")`` when the series is empty, or when returns that are
-            added up (``compounded=False``) lose more than 100%.
+            ``float("nan")`` when the series is empty.
         """
         raw_periods = periods or self._data._periods_per_year
         n = len(series)
