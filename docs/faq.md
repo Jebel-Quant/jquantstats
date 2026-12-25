@@ -13,8 +13,9 @@ isn't covered here, please [open an issue](https://github.com/jebel-quant/jquant
 
 ### `NullsInReturnsError: DataFrame 'returns' contains null values …`
 
-Polars propagates `null` through calculations (pandas silently drops `NaN`),
-so jquantstats refuses null-containing input by default. Pick a strategy:
+You passed `null_strategy="raise"`, and a value is missing. By default, missing
+values are accepted and the statistics skip them. To handle them explicitly, pick
+another strategy:
 
 ```python
 data = Data.from_returns(returns=df, null_strategy="drop")  # drop rows with any null

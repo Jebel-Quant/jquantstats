@@ -151,9 +151,9 @@ keep `jquantstats`' numbers honest against the reference implementation.
 ### Polars vs. pandas
 `jquantstats` is **Polars-native** with a `narwhals` abstraction layer, so it
 also accepts pandas/other frames at the boundary without a pandas *runtime*
-dependency. This brings speed and predictable null semantics (Polars `null` is
-distinct from IEEE-754 `NaN`, and null-handling is explicit:
-`null_strategy={"raise","drop","forward_fill"}`). QuantStats is pandas through
+dependency. This brings speed and predictable null semantics (a missing
+value is `null`, an undefined result is `NaN`, and `null_strategy` can reject,
+remove or fill missing values). QuantStats is pandas through
 and through.
 
 ### Two native backends vs. one plus a converter

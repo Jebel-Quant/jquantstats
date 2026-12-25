@@ -750,9 +750,8 @@ class UnusablePriceError(JQuantStatsError, ValueError):
 class NullsInReturnsError(JQuantStatsError, ValueError):
     """Raised when null values are detected in returns (or benchmark) data.
 
-    Polars propagates ``null`` through calculations whereas pandas silently
-    drops ``NaN``.  Leaving nulls in place will cause most statistics to
-    return ``null`` instead of a numeric result.
+    This happens with ``null_strategy="raise"`` only.  By default nulls stay in
+    the data, and the statistics skip them.
 
     Use the ``null_strategy`` parameter on `from_returns`
     or `from_prices` to handle nulls automatically, or
