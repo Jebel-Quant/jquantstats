@@ -43,6 +43,41 @@ def _shift_units(prices: pl.Series, cash: pl.Series, n: int) -> pl.Series:
     return pl.select(shifted.alias(cash.name)).to_series()
 
 
+def _returns(prices: pl.Series) -> pl.Series:
+    """Return the changes between consecutive prices, null where either price is unusable.
+
+    Args:
+        prices: Prices of an asset.
+
+    Returns:
+        The returns, null on the first row and around missing, zero or infinite prices.
+    """
+    price = prices.cast(pl.Float64)
+    price = price.set(~(price.is_finite() & (price != 0.0)).fill_null(False), None)
+    return price / price.shift(1) - 1.0
+
+
+def _pairwise_correlation(frame: pl.DataFrame) -> pl.DataFrame:
+    """Correlate all columns, each pair on the rows on which both have a value.
+
+    Args:
+        frame: Numeric columns, null where there is no value.
+
+    Returns:
+        The symmetric matrix, with the columns of *frame*.
+    """
+    names = frame.columns
+    pairs = [(i, j) for i in range(len(names)) for j in range(i, len(names))]
+    # Rounding can put a perfect correlation just outside of the range.
+    row = frame.select(
+        pl.corr(names[i], names[j]).clip(-1.0, 1.0).fill_null(float("nan")).alias(f"{i},{j}") for i, j in pairs
+    ).row(0)
+    value = dict(zip(pairs, row, strict=True))
+    return pl.DataFrame(
+        {name: [value[min(i, j), max(i, j)] for i in range(len(names))] for j, name in enumerate(names)}
+    )
+
+
 class PortfolioTransformMixin(_PortfolioMembers):
     """Mixin providing range/lag/smoothing transforms and correlation for Portfolio."""
 
@@ -322,6 +357,10 @@ class PortfolioTransformMixin(_PortfolioMembers):
         appends the portfolio profit series under the provided ``name``, and
         returns the Pearson correlation matrix across all numeric columns.
 
+        Each pair is compared on the days on which both series have a value.
+        An asset has no return on a day without a price, on the day after it,
+        and on the first row.
+
         Args:
             frame: A Polars DataFrame containing at least the asset price
                 columns (and a date column which will be ignored if
@@ -331,9 +370,8 @@ class PortfolioTransformMixin(_PortfolioMembers):
 
         Returns:
             A square Polars DataFrame where each cell is the correlation
-            between a pair of series (values in [-1, 1]).
+            between a pair of series (values in [-1, 1]), or NaN if the two
+            share fewer than two days or one of them is constant.
         """
-        p = frame.select(pl.col(asset).pct_change() for asset in _asset_columns(frame))
-        p = p.with_columns(pl.Series(name, self.profit["profit"]))
-        corr_matrix = p.fill_null(0.0).corr()
-        return corr_matrix
+        returns = frame.select(_returns(frame[asset]) for asset in _asset_columns(frame))
+        return _pairwise_correlation(returns.with_columns(pl.Series(name, self.profit["profit"])))
