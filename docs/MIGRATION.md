@@ -485,7 +485,7 @@ data.stats.rolling_greeks(rolling_period=126, periods_per_year=252)
 
 ### `avg_drawdown` — underwater days, not episodes
 
-`avg_drawdown()`, and the "Avg Drawdown" row of the jquantstats report, is the
+`avg_drawdown()`, and the jquantstats report row based on it, is the
 mean drawdown over all **days** spent below the previous peak. QuantStats has no
 such function, but its report has an "Avg. Drawdown" row: the mean of the deepest
 point of each drawdown **episode**. Long, deep drawdowns weigh more in the
