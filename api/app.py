@@ -59,6 +59,7 @@ RATE_LIMIT_MAX_REQUESTS = int(os.environ.get("JQS_RATE_LIMIT_MAX_REQUESTS", "30"
 RATE_LIMIT_WINDOW_SECONDS = float(os.environ.get("JQS_RATE_LIMIT_WINDOW_SECONDS", "60"))
 
 _request_log: dict[str, deque[float]] = defaultdict(deque)
+_last_sweep = float("-inf")
 
 # What unusable uploads raise while a report is built: the library's own data
 # errors, Polars errors (a positions file without one of the assets, or with text
@@ -108,6 +109,25 @@ def _validate_date_alignment(prices_df: pl.DataFrame, positions_df: pl.DataFrame
         raise HTTPException(status_code=422, detail="prices and positions must cover the same dates")
 
 
+def _forget_expired_clients(now: float) -> None:
+    """Drop clients without a request inside the window, at most once per window.
+
+    Without this, the log would keep an entry for every address ever seen.
+
+    Args:
+        now: Current time on the monotonic clock.
+
+    """
+    global _last_sweep
+    if now - _last_sweep <= RATE_LIMIT_WINDOW_SECONDS:
+        return
+    _last_sweep = now
+    # Timestamps are appended in order, so the last one is the most recent.
+    expired = [c for c, window in _request_log.items() if not window or now - window[-1] > RATE_LIMIT_WINDOW_SECONDS]
+    for client in expired:
+        del _request_log[client]
+
+
 def _enforce_rate_limit(request: Request) -> None:
     """Reject the request with 429 when the client exceeds the rate limit.
 
@@ -123,6 +143,7 @@ def _enforce_rate_limit(request: Request) -> None:
 
     """
     now = time.monotonic()
+    _forget_expired_clients(now)
     client = request.client.host if request.client else "unknown"
     window = _request_log[client]
     while window and now - window[0] > RATE_LIMIT_WINDOW_SECONDS:

@@ -8,7 +8,9 @@ import csv
 import io
 import math
 import random
+from collections import defaultdict, deque
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import polars as pl
 import pytest
@@ -452,6 +454,35 @@ def test_rate_limit_window_evicts_old_requests(monkeypatch: pytest.MonkeyPatch) 
 
     app_module._enforce_rate_limit(_FakeRequest())  # stale entry evicted, no 429
     app_module._request_log.clear()
+
+
+def test_rate_limit_forgets_expired_clients(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Clients without a request inside the window are removed; the others keep their history (issue #1102)."""
+    import api.app as app_module
+
+    clock = SimpleNamespace(now=1_000.0)
+    monkeypatch.setattr(app_module, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    monkeypatch.setattr(app_module, "RATE_LIMIT_WINDOW_SECONDS", 60.0)
+    monkeypatch.setattr(app_module, "RATE_LIMIT_MAX_REQUESTS", 1)
+    monkeypatch.setattr(app_module, "_request_log", defaultdict(deque))
+    monkeypatch.setattr(app_module, "_last_sweep", float("-inf"))
+
+    def _call(host: str) -> None:
+        """Send one request from *host* through the rate limiter."""
+        app_module._enforce_rate_limit(SimpleNamespace(client=SimpleNamespace(host=host)))
+
+    for i in range(5_000):
+        _call(f"client-{i}")
+    clock.now += 50.0
+    _call("recent")
+    assert len(app_module._request_log) == 5_001
+
+    clock.now += 20.0  # the first 5,000 are now outside the window, "recent" is not
+    _call("new")
+    assert set(app_module._request_log) == {"recent", "new"}
+    with pytest.raises(HTTPException) as excinfo:
+        _call("recent")
+    assert excinfo.value.status_code == 429
 
 
 def test_cross_origin_requests_denied_by_default(client: TestClient) -> None:
