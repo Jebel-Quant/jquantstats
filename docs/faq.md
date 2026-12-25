@@ -265,6 +265,24 @@ cases:
 When a metric is NaN, inspect the inputs it needs (e.g.
 `data.returns.filter(pl.col("Asset") < 0).height` for loss-dependent metrics).
 
+### Why does my process pool hang on Linux?
+
+Before Python 3.14, Linux starts worker processes with `fork`. That can
+deadlock with the threads of Polars, on which jquantstats is built. Start the
+workers with `spawn` instead:
+
+```python
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor
+
+context = multiprocessing.get_context("spawn")
+pool = ProcessPoolExecutor(mp_context=context)
+```
+
+With `spawn`, the code that creates the pool must be under
+`if __name__ == "__main__":`. The Polars documentation has more on
+[multiprocessing](https://docs.pola.rs/user-guide/misc/multiprocessing/).
+
 ### How do I deploy the web API safely?
 
 The `[web]` extra ships a FastAPI app (`api/app.py`) with hardening built in

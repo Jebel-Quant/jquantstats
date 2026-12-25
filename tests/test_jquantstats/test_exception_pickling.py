@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import inspect
+import multiprocessing
 import pickle
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
@@ -77,7 +78,9 @@ def _final_nav(position_column: str) -> float:
 
 def test_one_error_does_not_break_the_process_pool() -> None:
     """The caller gets the error of the bad job and the results of the others."""
-    with ProcessPoolExecutor(max_workers=1) as pool:
+    # "fork", the default on Linux before Python 3.14, can deadlock with the threads of Polars.
+    context = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(max_workers=1, mp_context=context) as pool:
         bad, *good = [pool.submit(_final_nav, column) for column in ("Z", "A", "A")]
         with pytest.raises(AssetMismatchError, match="Z"):
             bad.result()
