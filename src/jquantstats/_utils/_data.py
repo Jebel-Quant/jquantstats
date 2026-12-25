@@ -11,6 +11,7 @@ import polars as pl
 from jquantstats._protocol import DataLike
 
 from .._compounding import check_compoundable
+from .._periods import aggregate_periods, period_return
 from ..exceptions import MissingDateColumnError
 
 __all__ = ["DataUtils"]
@@ -216,7 +217,9 @@ class DataUtils:
                 ``prod(1 + r) - 1``; when ``False`` sum them.
 
         Returns:
-            DataFrame with one row per period and one column per asset.
+            DataFrame with one row per period and one column per asset.  Each
+            period is dated with its last date in the data, and is empty for an
+            asset without any return in it.
 
         """
         date_col = self._require_temporal_index("group_returns")
@@ -225,17 +228,8 @@ class DataUtils:
 
         if compounded:
             check_compoundable(self._combined(), asset_cols)
-            agg_exprs = [((pl.col(c).fill_null(0.0) + 1.0).product() - 1.0).alias(c) for c in asset_cols]
-        else:
-            agg_exprs = [pl.col(c).fill_null(0.0).sum().alias(c) for c in asset_cols]
-
-        return (
-            self._combined()
-            .sort(date_col)
-            .group_by_dynamic(date_col, every=polars_period)
-            .agg(agg_exprs)
-            .sort(date_col)
-        )
+        totals = [period_return(c, compounded=compounded) for c in asset_cols]
+        return aggregate_periods(self._combined().sort(date_col), date_col, polars_period, totals)
 
     def aggregate_returns(self, period: str = "1mo", compounded: bool = True) -> pl.DataFrame:
         """Alias for `group_returns`.

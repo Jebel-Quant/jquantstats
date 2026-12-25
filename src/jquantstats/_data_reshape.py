@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, cast
 import polars as pl
 
 from ._compounding import check_compoundable
-from ._periods import aggregate_periods
+from ._periods import aggregate_periods, period_return
 from ._truncate import resolve_bounds
 
 if TYPE_CHECKING:
@@ -73,7 +73,7 @@ class _ReshapeMixin:
 
         Periods follow the calendar: with ``'1mo'`` the first day of a month
         belongs to that month. Each period is dated with its last date in the
-        data.
+        data. It stays empty for an asset without any return in it.
 
         Args:
             every (str): Resampling frequency (e.g., ``'1mo'``, ``'1y'``).
@@ -87,7 +87,7 @@ class _ReshapeMixin:
         def resample_frame(dframe: pl.DataFrame) -> pl.DataFrame:
             """Resample a single DataFrame to the target frequency using compound returns."""
             check_compoundable(dframe)
-            compounded = [((pl.col(col) + 1.0).product() - 1.0).alias(col) for col in dframe.columns]
+            compounded = [period_return(col) for col in dframe.columns]
             return aggregate_periods(self.index.hstack(dframe), self.index.columns[0], every, compounded)
 
         resampled_returns = resample_frame(self.returns)
