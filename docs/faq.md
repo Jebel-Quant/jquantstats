@@ -21,6 +21,9 @@ data = Data.from_returns(returns=df, null_strategy="drop")  # drop rows with any
 data = Data.from_returns(returns=df, null_strategy="forward_fill")  # interior forward-fill
 ```
 
+`Data.from_prices` applies the same strategies to the prices, so the price move
+across a gap is kept. A price of zero or infinity raises `UnusablePriceError`.
+
 Or clean the frame yourself before construction. See
 [NaN vs null semantics](#what-is-the-difference-between-nan-and-null) below —
 they are *not* the same thing.

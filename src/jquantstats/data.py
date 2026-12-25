@@ -20,9 +20,11 @@ from ._utils._construction import (
     _align_returns_benchmark,
     _apply_null_strategy,
     _canonicalise_date_column,
+    _handle_missing_prices,
     _parse_date_column,
     _prices_to_returns,
     _reject_duplicate_dates,
+    _reject_unusable_prices,
     _subtract_risk_free,
     _to_polars,
 )
@@ -283,21 +285,19 @@ class Data(_ReshapeMixin):
                 whichever column is used is renamed to ``'date'`` on the
                 resulting object.
             null_strategy ({"raise", "drop", "forward_fill"} | None): How to
-                handle ``null`` (missing) values after converting prices to
-                returns. Forwarded unchanged to `from_returns`. Defaults to
-                ``None`` (nulls propagate through calculations).
+                handle ``null`` (missing) prices. It is applied to the prices,
+                before they become returns. Defaults to ``None``.
 
-                - ``None`` — no null checking; nulls propagate.
-                - ``"raise"`` — raise `NullsInReturnsError` if any null is
-                  found in the derived returns.
-                - ``"drop"`` — silently drop every row that contains at least
-                  one null.
-                - ``"forward_fill"`` — fill each null with the most recent
-                  non-null value.
-
-                Note: Prices that contain nulls will produce null returns via
-                ``pct_change()``. If you expect missing price entries, pass
-                ``null_strategy="drop"`` or ``null_strategy="forward_fill"``.
+                - ``None`` — no null checking. A missing price gives two null
+                  returns, and the price move across the gap is lost.
+                - ``"raise"`` — raise `NullsInReturnsError` if any price is
+                  missing.
+                - ``"drop"`` — drop every date on which a price is missing,
+                  for an asset or the benchmark. The next return covers the
+                  whole gap.
+                - ``"forward_fill"`` — carry the last price forward. The
+                  return is zero in the gap, and the price move is booked when
+                  the price returns.
 
         Returns:
             Data: Object containing excess returns derived from the supplied
@@ -309,6 +309,9 @@ class Data(_ReshapeMixin):
                 or *benchmark* — or, when *date_col* is ``None``, if either
                 frame has no temporal column to auto-detect. Raised before
                 returns are derived so the offending frame is named explicitly.
+            UnusablePriceError: If a price is zero or infinite.
+            NullsInReturnsError: If *null_strategy* is ``"raise"`` and a price
+                is missing.
 
         Examples:
             Prices become returns, so the first row is consumed:
@@ -324,14 +327,26 @@ class Data(_ReshapeMixin):
             >>> [round(r, 6) for r in data.returns["Asset1"].to_list()]
             [0.01, -0.019802]
 
+            If a price is missing, the move across the gap is kept, here from 100 to 99:
+
+            >>> gap = pl.DataFrame({"Date": pl.date_range(pl.date(2023, 1, 1), pl.date(2023, 1, 4), eager=True)})
+            >>> gap = gap.with_columns(Asset1=pl.Series([100.0, None, 99.0, 99.0]))
+            >>> [round(r, 6) for r in Data.from_prices(gap, null_strategy="drop").returns["Asset1"].to_list()]
+            [-0.01, 0.0]
+            >>> [round(r, 6) for r in Data.from_prices(gap, null_strategy="forward_fill").returns["Asset1"].to_list()]
+            [0.0, -0.01, 0.0]
+
         """
         prices_pl, resolved_col = _canonicalise_date_column(_to_polars(prices), "prices", date_col)
-        returns_pl = _prices_to_returns(prices_pl, resolved_col)
-
-        benchmark_returns: NativeFrame | None = None
+        _reject_unusable_prices(prices_pl, "prices", resolved_col)
+        benchmark_pl: pl.DataFrame | None = None
         if benchmark is not None:
-            benchmark_pl, _ = _canonicalise_date_column(_to_polars(benchmark), "benchmark", date_col)
-            benchmark_returns = _prices_to_returns(benchmark_pl, resolved_col)
+            benchmark_pl, benchmark_col = _canonicalise_date_column(_to_polars(benchmark), "benchmark", date_col)
+            _reject_unusable_prices(benchmark_pl, "benchmark", benchmark_col)
+
+        prices_pl, benchmark_pl = _handle_missing_prices(prices_pl, benchmark_pl, resolved_col, null_strategy)
+        returns_pl = _prices_to_returns(prices_pl, resolved_col)
+        benchmark_returns = None if benchmark_pl is None else _prices_to_returns(benchmark_pl, resolved_col)
 
         # A frame-valued rf is canonicalised here too, since the frames handed on
         # below are resolved already and date_col no longer describes them.
@@ -346,7 +361,6 @@ class Data(_ReshapeMixin):
             rf=rf_forwarded,
             benchmark=benchmark_returns,
             date_col=resolved_col,
-            null_strategy=null_strategy,
         )
 
     def __repr__(self) -> str:

@@ -22,6 +22,7 @@ from ..exceptions import (
     InvalidDateColumnError,
     MissingDateColumnError,
     NullsInReturnsError,
+    UnusablePriceError,
 )
 
 __all__ = [
@@ -371,6 +372,65 @@ def _align_returns_benchmark(
     returns_pl = returns_pl.join(joined_dates, on=date_col, how="inner")
     benchmark_pl = benchmark_pl.join(joined_dates, on=date_col, how="inner")
     return returns_pl, benchmark_pl
+
+
+def _reject_unusable_prices(frame: pl.DataFrame, frame_name: str, date_col: str) -> None:
+    """Reject prices of zero or infinity, after which no return can be computed.
+
+    Args:
+        frame: Price-level frame with a *date_col* column and asset columns.
+        frame_name: Descriptive name of the frame, used in the error.
+        date_col: Name of the date column.
+
+    Raises:
+        UnusablePriceError: If there is such a price.
+    """
+    for asset in _value_columns(frame, date_col):
+        price = frame[asset].cast(pl.Float64)
+        unusable = ((price == 0.0) | price.is_infinite()).fill_null(False).arg_true()
+        if not unusable.is_empty():
+            row = unusable[0]
+            raise UnusablePriceError(frame_name, asset, price[row], frame[date_col][row])
+
+
+def _handle_missing_prices(
+    prices: pl.DataFrame,
+    benchmark: pl.DataFrame | None,
+    date_col: str,
+    null_strategy: Literal["raise", "drop", "forward_fill"] | None,
+) -> tuple[pl.DataFrame, pl.DataFrame | None]:
+    """Apply *null_strategy* to prices, before they become returns.
+
+    Filling or dropping returns instead would lose the price move across the gap.
+
+    Args:
+        prices: Price-level frame.
+        benchmark: Benchmark prices, if any.
+        date_col: Name of the date column in both frames.
+        null_strategy: As in `_apply_null_strategy`.
+
+    Returns:
+        Both frames. ``"drop"`` removes a date from both if a price is missing
+        in either, so that the returns of both cover the same periods.
+
+    Raises:
+        NullsInReturnsError: If *null_strategy* is ``"raise"`` and a price is missing.
+    """
+    if benchmark is None:
+        return _apply_null_strategy(prices, date_col, "prices", null_strategy), None
+    if null_strategy == "drop":
+        gaps = pl.concat(
+            frame.filter(pl.any_horizontal(pl.col(_value_columns(frame, date_col)).is_null())).select(date_col)
+            for frame in (prices, benchmark)
+        )
+        return (
+            prices.join(gaps, on=date_col, how="anti", maintain_order="left"),
+            benchmark.join(gaps, on=date_col, how="anti", maintain_order="left"),
+        )
+    return (
+        _apply_null_strategy(prices, date_col, "prices", null_strategy),
+        _apply_null_strategy(benchmark, date_col, "benchmark", null_strategy),
+    )
 
 
 def _prices_to_returns(frame: pl.DataFrame, date_col: str) -> pl.DataFrame:

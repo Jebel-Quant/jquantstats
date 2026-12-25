@@ -638,6 +638,34 @@ class MuSchemaError(JQuantStatsError, ValueError):
         self.missing = missing
 
 
+class UnusablePriceError(JQuantStatsError, ValueError):
+    """Raised when a price of zero or infinity leaves the next return undefined.
+
+    Args:
+        frame_name: Name of the price frame, ``"prices"`` or ``"benchmark"``.
+        asset: Name of the asset.
+        price: The price.
+        when: The date of that price.
+
+    Examples:
+        >>> raise UnusablePriceError("prices", "A", 0.0, "2024-01-03")
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.UnusablePriceError: Asset 'A' in 'prices' has a price of 0.0 at 2024-01-03, ...
+    """
+
+    def __init__(self, frame_name: str, asset: str, price: float, when: object) -> None:
+        """Initialize with the frame, the asset, its price and the date."""
+        super().__init__(
+            f"Asset {asset!r} in {frame_name!r} has a price of {price} at {when}, so its returns are undefined. "
+            "If the price is really missing, replace it with null and pass null_strategy."
+        )
+        self.frame_name = frame_name
+        self.asset = asset
+        self.price = price
+        self.when = when
+
+
 class NullsInReturnsError(JQuantStatsError, ValueError):
     """Raised when null values are detected in returns (or benchmark) data.
 
