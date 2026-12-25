@@ -745,17 +745,19 @@ def test_sharpe_variance_non_positive_is_nan():
 
 
 def test_prob_sharpe_ratio(stats):
-    """Tests that the prob_sharpe_ratio method calculates probabilistic Sharpe ratio correctly."""
+    """The PSR equals the deflated Sharpe ratio of a single trial."""
     result = stats.probabilistic_sharpe_ratio()
-    # Unannualized Sharpe ratio
-    observed_sr = stats.sharpe(periods=1)["META"]
-    skew = stats.skew()["META"]
-    kurt = stats.kurtosis()["META"]
-    t_meta_not_nan = stats.returns["META"].drop_nulls().shape[0]
-    benchmark_sr = 0.0
-    var_bench_sr = (1 + (float(skew) * benchmark_sr) / 2 + ((float(kurt) - 3) / 4) * benchmark_sr**2) / t_meta_not_nan
-    expected_prob_sr = norm.cdf((observed_sr - benchmark_sr) / np.sqrt(var_bench_sr))
-    assert result["META"] == pytest.approx(expected_prob_sr)
+    assert result == pytest.approx(stats.deflated_sharpe_ratio(n_trials=1), rel=1e-12)
+
+
+def test_prob_sharpe_ratio_depends_on_skewness():
+    """At the same Sharpe ratio, negative skewness lowers the PSR and positive skewness raises it."""
+    draws = np.random.default_rng(5).gamma(1.0, 1.0, 250)
+    shape = (draws - draws.mean()) / draws.std(ddof=1)
+    returns = pl.DataFrame({"step": np.arange(250), "neg": 0.1 - shape, "pos": 0.1 + shape})
+    result = Data.from_returns(returns=returns, date_col="step").stats.probabilistic_sharpe_ratio()
+    unadjusted = norm.cdf(0.1 * np.sqrt(249))
+    assert result["neg"] < unadjusted < result["pos"]
 
 
 def test_hhi_positive(stats):
