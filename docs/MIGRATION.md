@@ -151,7 +151,8 @@ and cost modelling — none of which are available in QuantStats.
 ```python
 pf = jqs.Portfolio.from_cash_position(
     prices=prices_df,  # pl.DataFrame: date + asset columns
-    cash_position=pos_df,  # pl.DataFrame: date + asset columns (£ amounts)
+    cash_position=pos_df,  # pl.DataFrame: date + asset columns (£ amounts);
+    # a date without a row keeps the last position
     aum=1_000_000,
 )
 

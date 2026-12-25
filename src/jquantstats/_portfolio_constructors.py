@@ -16,16 +16,16 @@ import numpy as np
 import polars as pl
 
 from ._cost_model import CostModel
+from ._portfolio_alignment import _align_submitted_positions, _align_to_prices
 from ._portfolio_assets import _check_assets
 from ._portfolio_base import _PortfolioMembers
-from ._portfolio_dates import _asset_columns, _check_dates, _normalise_date_column
-from ._price_gaps import _check_submitted_positions, _fill_portfolio_prices
+from ._portfolio_dates import _asset_columns
+from ._price_gaps import _fill_portfolio_prices
 from ._rebalance import simulate_rebalancing
 from .exceptions import (
     NegativeCostBpsError,
     NonPositiveAumError,
     PositionExprColumnError,
-    RowCountMismatchError,
     WeightsColumnError,
 )
 
@@ -105,14 +105,12 @@ def _weights_matrix(prices: pl.DataFrame, weights: pl.DataFrame, assets: list[st
         asset that has no column in *weights* at all.
 
     Raises:
-        RowCountMismatchError: If *weights* and *prices* differ in length.
-        DateMismatchError: If both have dates and these differ.
+        RowCountMismatchError: If either has no dates and the lengths differ.
+        DateMismatchError: If *weights* has a date that *prices* does not have.
         WeightsColumnError: If *weights* has a numeric column that is not an
             asset of *prices*.
     """
-    if weights.height != prices.height:
-        raise RowCountMismatchError(prices.height, weights.height, "weights")
-    _check_dates(_normalise_date_column(prices, "prices"), _normalise_date_column(weights, "weights"), "weights")
+    weights = _align_to_prices(prices, weights, "weights", carry_forward=False)
     numeric = _asset_columns(weights)
     unknown = [c for c in numeric if c not in assets]
     if unknown:
@@ -204,7 +202,8 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         Args:
             prices: Price levels per asset over time.  A temporal column is
                 normalised to ``'date'`` at construction, whatever it was named.
-            risk_position: Risk units per asset aligned with prices.
+            risk_position: Risk units per asset.  May have fewer dates than
+                *prices*: a date without a row keeps the last risk position.
             vola: EWMA lookback (span-equivalent) used to estimate volatility.
                 Pass an ``int`` to apply the same span to every asset, or a
                 ``dict[str, int]`` to set a per-asset span (assets absent from
@@ -246,10 +245,10 @@ class PortfolioConstructorMixin(_PortfolioMembers):
                 if *vol_cap* is provided but is not positive and finite.
             PositionExprColumnError: If *risk_position* is an expression that
                 creates columns not present in *prices*.
-            RowCountMismatchError: If *prices* and *risk_position* differ in length.
+            RowCountMismatchError: If either has no dates and the lengths differ.
             AssetMismatchError: If *prices* and *risk_position* have different
                 assets.
-            DateMismatchError: If both have dates and these differ.
+            DateMismatchError: If there is a position on a date without prices.
             UnpricedPositionError: If there is a position on a day without a
                 price.
         """
@@ -262,7 +261,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         assets = _asset_columns(prices)
 
         _check_assets(prices, risk_position, "risk_position")
-        _check_submitted_positions(prices, risk_position, "risk_position")
+        risk_position = _align_submitted_positions(prices, risk_position, "risk_position")
         _validate_vol_cap(vol_cap)
         _validate_vola(vola, assets)
 
@@ -310,8 +309,9 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         Args:
             prices: Price levels per asset over time.  A temporal column is
                 normalised to ``'date'`` at construction, whatever it was named.
-            position: Number of units held per asset over time, aligned with
-                *prices*.  Non-numeric columns (e.g. ``'date'``) are passed
+            position: Number of units held per asset over time.  May have
+                fewer dates than *prices*: a date without a row keeps the last
+                units.  Non-numeric columns (e.g. ``'date'``) are passed
                 through unchanged.
             aum: Assets under management used as the base NAV offset.
             cost_per_unit: One-way trading cost per unit (share) traded.
@@ -336,10 +336,10 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         Raises:
             PositionExprColumnError: If *position* is an expression that
                 creates columns not present in *prices*.
-            RowCountMismatchError: If *prices* and *position* differ in length.
+            RowCountMismatchError: If either has no dates and the lengths differ.
             AssetMismatchError: If *prices* and *position* have different
                 assets.
-            DateMismatchError: If both have dates and these differ.
+            DateMismatchError: If there is a position on a date without prices.
             UnpricedPositionError: If there is a position on a day without a
                 price.
 
@@ -357,7 +357,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             _check_assets(prices, position, "position")
         if isinstance(position, pl.Expr):
             position = _evaluate_position_expr(prices, position, "position")
-        _check_submitted_positions(prices, position, "position")
+        position = _align_submitted_positions(prices, position, "position")
         assets = _asset_columns(prices)
         cash_position = position.with_columns((pl.col(asset) * prices[asset]).alias(asset) for asset in assets)
         return cls.from_cash_position(
@@ -384,10 +384,10 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         """Create a Portfolio that rebalances to target weights on sparse dates.
 
         *weights* gives the target fraction of NAV per asset, but only on the
-        rows where the portfolio rebalances — every other row is null.  Between
-        two rebalancings the book holds its **units**, so the realised weights
-        drift with prices rather than staying at the targets.  On a rebalancing
-        row the units are reset to ``NAV * w / price``, where NAV is the value
+        rows where the portfolio rebalances — every other row is null, or left
+        out if both frames have dates.  Between two rebalancings the book holds
+        its **units**, so the realised weights drift with prices rather than
+        staying at the targets.  On a rebalancing row the units are reset to ``NAV * w / price``, where NAV is the value
         the drifted book has reached, and the trade pays ``cost_bps`` on its
         traded notional out of cash.  Because each rebalancing is sized off a
         NAV that every earlier cost has already lowered, the book is simulated
@@ -407,8 +407,8 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         Args:
             prices: Price levels per asset over time.  A temporal column is
                 normalised to ``'date'`` at construction, whatever it was named.
-            weights: Target weights per asset, aligned row for row with
-                *prices*, as a DataFrame or as an expression evaluated against
+            weights: Target weights per asset, as a DataFrame that may leave
+                out dates without rebalancing, or as an expression evaluated against
                 *prices*.  A row with at least one non-null weight is a
                 rebalancing; within it, a null weight or a missing asset
                 column means a target of zero.  Non-numeric columns (e.g.
@@ -436,8 +436,8 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             on every trade in ``realized_costs``.
 
         Raises:
-            RowCountMismatchError: If *weights* and *prices* differ in length.
-            DateMismatchError: If both have dates and these differ.
+            RowCountMismatchError: If either has no dates and the lengths differ.
+            DateMismatchError: If *weights* has a date that *prices* does not have.
             WeightsColumnError: If *weights* has a numeric column that is not
                 an asset of *prices*.
             PositionExprColumnError: If *weights* is an expression that creates

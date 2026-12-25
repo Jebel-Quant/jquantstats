@@ -73,13 +73,23 @@ df = df.sort("Date")
 Statistics need at least two observations — single-row (or empty) input is
 rejected at construction time rather than producing NaN everywhere.
 
-### `DateMismatchError: … and prices must have the same dates`
+### `DateMismatchError: … has the date …, which prices does not have`
 
-`Portfolio` pairs prices and positions (or weights) row by row. If both frames
-have dates, these must be the same in every row. Join the frames on their dates
-first if they come from different sources. A frame without dates is paired by
-position. A date that occurs twice in the prices raises `DuplicateDateError`,
-and dates that do not run from old to new raise `UnsortedDatesError`.
+Every date of the positions (or weights) must also be in the prices. The reverse
+is not needed: positions may skip dates, so monthly positions fit daily prices.
+
+- Cash, unit and risk positions keep their last value until the next row. Before
+  the first row nothing is held. An empty value in an existing row still counts
+  as zero. To close a position, add a row with zero.
+- `from_weights` does not rebalance on a skipped date.
+
+Nothing is held on days without a price: there a kept position stays empty, and
+it continues with the next price. A position in a row of its own on such a day
+raises an error. See [missing prices](#how-are-missing-prices-handled).
+
+If one of the frames has no dates, they are paired by position and need the same
+number of rows. A date that occurs twice raises `DuplicateDateError`, and dates
+that do not run from old to new raise `UnsortedDatesError`.
 
 ### `ValueError: No overlapping dates between returns and benchmark`
 

@@ -35,6 +35,7 @@ import polars as pl
 from ._cache import cached_in_slot
 from ._cost_model import CostModel, _validate_cost
 from ._plots import PortfolioPlots
+from ._portfolio_alignment import _align_to_prices
 from ._portfolio_assets import _check_assets
 from ._portfolio_attribution import PortfolioAttributionMixin
 from ._portfolio_constructors import PortfolioConstructorMixin, _evaluate_position_expr, _validate_aum
@@ -121,6 +122,7 @@ class Portfolio(
     Attributes:
         cashposition: Polars DataFrame of positions per asset over time.  Any
             temporal column is present as ``'date'`` — see *Date column* below.
+            Dates of ``prices`` without a position are filled with the last one.
         prices: Polars DataFrame of prices per asset over time.  Any temporal
             column is present as ``'date'`` — see *Date column* below.
         aum: Assets under management used as base NAV offset.
@@ -286,15 +288,12 @@ class Portfolio(
         # mixins match ``'date'`` by name, so this must happen on every
         # construction path, including a direct ``Portfolio(...)`` call.
         object.__setattr__(self, "prices", _normalise_date_column(self.prices, "prices"))
-        object.__setattr__(self, "cashposition", _normalise_date_column(self.cashposition, "cashposition"))
-        if self.cashposition.shape[0] != self.prices.shape[0]:
-            raise RowCountMismatchError(self.prices.shape[0], self.cashposition.shape[0])
+        object.__setattr__(self, "cashposition", _align_to_prices(self.prices, self.cashposition, "cashposition"))
         if self.realized_costs is not None:
             object.__setattr__(self, "realized_costs", _normalise_date_column(self.realized_costs, "realized_costs"))
             if self.realized_costs.shape[0] != self.prices.shape[0]:
                 raise RowCountMismatchError(self.prices.shape[0], self.realized_costs.shape[0], "realized_costs")
         _validate_aum(self.aum)
-        _check_dates(self.prices, self.cashposition, "cashposition")
         if self.realized_costs is not None:
             _check_dates(self.prices, self.realized_costs, "realized_costs")
         _check_assets(self.prices, self.cashposition, "cashposition")
@@ -381,6 +380,8 @@ class Portfolio(
                 normalised to ``'date'`` at construction, whatever it was named.
             cash_position: Cash exposure per asset over time, either as a
                 DataFrame or as a Polars expression evaluated against *prices*.
+                May have fewer dates than *prices*: a date without a row keeps
+                the last cash position.  Before the first row nothing is held.
             aum: Assets under management used as the base NAV offset.
             cost_per_unit: One-way trading cost per unit (share) traded.
                 Defaults to 0.0 (no cost).  Ignored when *cost_model* is given.

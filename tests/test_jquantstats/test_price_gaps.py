@@ -176,7 +176,7 @@ class TestPositionNeedsPrice:
     def test_different_length_comes_first(self, build: Callable[..., Portfolio]) -> None:
         """Frames of different length are reported as such."""
         with pytest.raises(RowCountMismatchError):
-            build(_frame(*GAP), _frame(1.0, 1.0), aum=1e4)
+            build(_frame(*GAP), _frame(1.0, 1.0).drop("date"), aum=1e4)
 
     def test_different_dates_come_first(self) -> None:
         """Positions of other days are reported as such."""

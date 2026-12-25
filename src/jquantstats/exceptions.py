@@ -249,7 +249,8 @@ class DateMismatchError(JQuantStatsError, ValueError):
     Args:
         frame_name: Name of the frame that should match the prices.
         row: The first row in which the dates differ.
-        prices_date: The date of the prices in that row.
+        prices_date: The date of the prices in that row, or None if the dates
+            may differ but the prices do not have *frame_date* at all.
         frame_date: The date of the other frame in that row.
 
     Examples:
@@ -261,20 +262,25 @@ class DateMismatchError(JQuantStatsError, ValueError):
 
     def __init__(self, frame_name: str, row: int, prices_date: object, frame_date: object) -> None:
         """Initialize with the frame and the first row in which the dates differ."""
-        super().__init__(
-            f"{frame_name} and prices must have the same dates, "
-            f"got {frame_name}={frame_date} and prices={prices_date} in row {row}."
-        )
+        if prices_date is None:
+            message = f"{frame_name} has the date {frame_date} in row {row}, which prices does not have."
+        else:
+            message = (
+                f"{frame_name} and prices must have the same dates, "
+                f"got {frame_name}={frame_date} and prices={prices_date} in row {row}."
+            )
+        super().__init__(message)
         self.frame_name = frame_name
         self.row = row
 
 
 class UnsortedDatesError(JQuantStatsError, ValueError):
-    """Raised when the dates of ``prices`` do not run from old to new.
+    """Raised when the dates of ``prices`` or positions do not run from old to new.
 
     Args:
         previous: The date before the one that is out of order.
         current: The date that is out of order.
+        frame_name: Name of the frame with these dates.
 
     Examples:
         >>> raise UnsortedDatesError("2024-01-02", "2024-01-01")  # doctest: +ELLIPSIS
@@ -283,10 +289,10 @@ class UnsortedDatesError(JQuantStatsError, ValueError):
         jquantstats.exceptions.UnsortedDatesError: ...
     """
 
-    def __init__(self, previous: object, current: object) -> None:
+    def __init__(self, previous: object, current: object, frame_name: str = "prices") -> None:
         """Initialize with the two dates that are out of order."""
         super().__init__(
-            f"The dates of prices must be in ascending order, got {current} after {previous}. "
+            f"The dates of {frame_name} must be in ascending order, got {current} after {previous}. "
             "Sort prices and positions by date first."
         )
         self.previous = previous

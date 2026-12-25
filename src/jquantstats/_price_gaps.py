@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import polars as pl
 
-from ._portfolio_dates import _asset_columns, _check_dates, _find_date_column, _normalise_date_column
-from .exceptions import RowCountMismatchError, UnpricedPositionError
+from ._portfolio_dates import _asset_columns, _find_date_column
+from .exceptions import UnpricedPositionError
 
 
 def _validate_max_gap(max_gap: int) -> None:
@@ -98,25 +98,6 @@ def _check_positions_priced(prices: pl.DataFrame, positions: pl.DataFrame, frame
         if not unpriced.is_empty():
             row = unpriced[0]
             raise UnpricedPositionError(frame_name, asset, position[row], _row_label(prices, row))
-
-
-def _check_submitted_positions(prices: pl.DataFrame, positions: pl.DataFrame, frame_name: str) -> None:
-    """Check units or risk positions, before the missing price turns them into null.
-
-    Args:
-        prices: Price frame.
-        positions: Position frame with the same assets.
-        frame_name: Name of the position frame, used in the error.
-
-    Raises:
-        RowCountMismatchError: If the frames differ in length.
-        DateMismatchError: If both frames have dates and these differ.
-        UnpricedPositionError: If there is a position on a day without a price.
-    """
-    if positions.height != prices.height:
-        raise RowCountMismatchError(prices.height, positions.height, frame_name)
-    _check_dates(_normalise_date_column(prices, "prices"), _normalise_date_column(positions, frame_name), frame_name)
-    _check_positions_priced(prices, positions, frame_name)
 
 
 def _fill_empty_positions(prices: pl.DataFrame, positions: pl.DataFrame) -> pl.DataFrame:
