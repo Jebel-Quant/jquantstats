@@ -91,7 +91,7 @@ makes that visible. QuantStats has no notion of trading costs because it has no
 notion of trades.
 
 ### Execution-delay (lead/lag) analysis
-`portfolio.lag(n)` shifts positions by *n* periods to simulate execution delay,
+`portfolio.lag(n)` shifts the units held by *n* periods to simulate execution delay,
 returning a new portfolio with recomputed NAV. Combined with
 `plots.lead_lag_ir_plot(start, end)` and `lagged_performance_plot(...)`, you can
 see how much of the edge survives a T+1 (or T+5) fill. This is a standard

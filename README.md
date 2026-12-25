@@ -83,7 +83,8 @@ A `Portfolio` exposes it.
 >>> sharpe_t1 = pf_lagged.stats.sharpe()  # realistic (T+1 fill)
 ```
 
-`lag(n)` returns a new `Portfolio` with positions shifted by `n` periods.
+`lag(n)` returns a new `Portfolio` that holds the same units `n` periods later,
+valued at the prices of the later days.
 Because every downstream accessor — `.stats`, `.plots`, `.report` — recomputes
 on the shifted positions, a single call gives you the full analytics picture
 under a different execution assumption.

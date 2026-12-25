@@ -7,10 +7,35 @@ import math
 import numpy as np
 import polars as pl
 
+from ._cost_model import _validate_cost
 from ._portfolio_base import _PortfolioMembers
+from ._portfolio_dates import _asset_columns
 from ._portfolio_turnover import _traded_units
 from ._stats._core import _std_is_negligible
-from .exceptions import InvalidMaxBpsError, NegativeAnnualFeeError, NegativeCostBpsError
+from .exceptions import AssetMismatchError, InvalidMaxBpsError, NegativeAnnualFeeError, NegativeCostBpsError
+
+
+def _check_realized_costs(prices: pl.DataFrame, costs: pl.DataFrame) -> None:
+    """Require realized costs of known assets that are finite and not negative.
+
+    Args:
+        prices: Price frame.
+        costs: Costs paid per asset and row. An asset without a column, and an
+            empty value, count as no cost.
+
+    Raises:
+        AssetMismatchError: If there are costs for an asset without prices.
+        ValueError: If a cost is NaN, infinite or negative.
+    """
+    assets = _asset_columns(costs)
+    unknown = [asset for asset in assets if asset not in _asset_columns(prices)]
+    if unknown:
+        raise AssetMismatchError("realized_costs", [], unknown)
+    for asset in assets:
+        paid = costs[asset].cast(pl.Float64).drop_nulls()
+        invalid = paid.filter(~paid.is_finite() | (paid < 0.0))
+        if not invalid.is_empty():
+            _validate_cost(f"realized_costs of '{asset}'", invalid[0])
 
 
 class PortfolioCostMixin(_PortfolioMembers):

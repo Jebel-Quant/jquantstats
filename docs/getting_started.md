@@ -375,7 +375,8 @@ fig = pf.plots.lead_lag_ir_plot(start=-5, end=10)
 fig.show()
 ```
 
-`pf.lag(n)` returns a new `Portfolio` with positions shifted by `n` periods.
+`pf.lag(n)` returns a new `Portfolio` that holds the same units `n` periods later,
+valued at the prices of the later days.
 All downstream accessors — `.stats`, `.plots`, `.report` — recompute on the
 shifted positions, so a single call gives you the full analytics picture
 under a different execution assumption.
