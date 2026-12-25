@@ -24,6 +24,7 @@ resolves the environment for you.
 | `make docs-coverage` | Docstring coverage report (interrogate) |
 | `make deps` | Detect unused / missing / misplaced dependencies (deptry) |
 | `make security` | Security scan (bandit / semgrep) |
+| `make audit` | Scan locked dependencies for known CVEs; accepted ones are listed in `local.mk` |
 | `make book` | Build the MkDocs documentation site |
 | `make serve` | Serve the docs locally |
 | `make marimo` | Run/validate the marimo notebooks |
