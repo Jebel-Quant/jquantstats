@@ -22,6 +22,7 @@ from ._utils._construction import (
     _canonicalise_date_column,
     _parse_date_column,
     _prices_to_returns,
+    _reject_duplicate_dates,
     _subtract_risk_free,
     _to_polars,
 )
@@ -233,8 +234,12 @@ class Data(_ReshapeMixin):
         )
 
         returns_pl = _apply_null_strategy(returns_pl, resolved_col, "returns", null_strategy)
+        _reject_duplicate_dates(returns_pl, "returns", resolved_col)
+        if isinstance(rf_converted, pl.DataFrame):
+            _reject_duplicate_dates(rf_converted, "rf", resolved_col)
         if benchmark_pl is not None:
             benchmark_pl = _apply_null_strategy(benchmark_pl, resolved_col, "benchmark", null_strategy)
+            _reject_duplicate_dates(benchmark_pl, "benchmark", resolved_col)
             returns_pl, benchmark_pl = _align_returns_benchmark(returns_pl, benchmark_pl, resolved_col)
 
         index = returns_pl.select(resolved_col)

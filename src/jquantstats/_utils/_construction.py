@@ -18,6 +18,7 @@ import polars as pl
 from .._types import NativeFrame
 from ..exceptions import (
     BenchmarkAlignmentWarning,
+    DuplicateDateError,
     InvalidDateColumnError,
     MissingDateColumnError,
     NullsInReturnsError,
@@ -312,6 +313,25 @@ def _canonicalise_date_column(frame: pl.DataFrame, frame_name: str, date_col: st
     if source == DATE_COLUMN or not frame.schema[source].is_temporal():
         return frame, source
     return frame.rename({source: DATE_COLUMN}), DATE_COLUMN
+
+
+def _reject_duplicate_dates(frame: pl.DataFrame, frame_name: str, date_col: str) -> None:
+    """Reject a frame in which a date occurs more than once.
+
+    The frames are joined on their dates, and a repeated date would multiply rows.
+
+    Args:
+        frame: Frame to check.
+        frame_name: Descriptive name of the frame, used in the error.
+        date_col: Name of the date column.
+
+    Raises:
+        DuplicateDateError: If a date is repeated.
+    """
+    dates = frame[date_col]
+    repeated = dates.filter(dates.is_duplicated())
+    if not repeated.is_empty():
+        raise DuplicateDateError(frame_name, date_col, repeated[0])
 
 
 def _align_returns_benchmark(

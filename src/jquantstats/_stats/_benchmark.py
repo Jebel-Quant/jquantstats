@@ -141,11 +141,16 @@ class _BenchmarkStatsMixin:
         Returns NaN when:
             Both alpha and beta are ``float("nan")`` when the benchmark variance
             is zero.
+
+        Raises:
+            NoBenchmarkError: If the data has no benchmark.
         """
+        if self._data.benchmark is None:
+            raise NoBenchmarkError
+
         ppy = periods_per_year or self._data._periods_per_year
 
-        benchmark_data = cast(pl.DataFrame, self._data.benchmark)
-        benchmark_col = benchmark or benchmark_data.columns[0]
+        benchmark_col = benchmark or self._data.benchmark.columns[0]
 
         # Evaluate both series and benchmark as Series
         all_data = self.all
