@@ -7,6 +7,7 @@ shades the worst episodes on top of it.
 
 from __future__ import annotations
 
+from itertools import accumulate
 from typing import TYPE_CHECKING, Any
 
 import polars as pl
@@ -61,10 +62,7 @@ def compute_drawdown_periods(prices: list[float], n: int) -> list[dict[str, Any]
 
     """
     length = len(prices)
-    hwm: list[float] = [0.0] * length
-    hwm[0] = max(1.0, prices[0])
-    for i in range(1, length):
-        hwm[i] = max(hwm[i - 1], prices[i])
+    hwm = list(accumulate(prices, max, initial=1.0))[1:]
 
     in_dd = [prices[i] < hwm[i] for i in range(length)]
     periods: list[dict[str, Any]] = []
@@ -136,6 +134,10 @@ def drawdowns_periods_spec(data: DataLike, n: int, title: str, asset: str | None
     One asset per chart: overlapping shaded spans from several assets would be
     unreadable.
 
+    The episodes are those of ``stats.drawdown_details()``: an empty return
+    counts as 0%, and an episode lasts no longer than the returns of the asset.
+    The curve itself has no value where there is no return.
+
     Args:
         data: The dataset to plot.
         n: How many of the worst episodes to shade.
@@ -151,17 +153,20 @@ def drawdowns_periods_spec(data: DataLike, n: int, title: str, asset: str | None
     col = asset if asset in tickers else tickers[0]
     check_compoundable(df, [col])
 
-    price_list = (1.0 + df[col].cast(pl.Float64)).cum_prod().to_list()
+    returns = df[col].cast(pl.Float64)
     dates = df[date_col].to_list()
+    # Everything up to the last return, with the NAV carried over empty ones.
+    until_last_return = returns.is_not_null().reverse().cum_max().reverse()
+    nav = (1.0 + returns.fill_null(0.0)).cum_prod().filter(until_last_return).to_list()
 
     bands = []
-    for i, period in enumerate(compute_drawdown_periods(price_list, n)):
+    for i, period in enumerate(compute_drawdown_periods(nav, n)):
         bands.append(
             Band(
                 x0=dates[period["start_idx"]],
                 # Extend to the next point so the span covers the final day of
                 # the episode rather than stopping at its left edge.
-                x1=dates[min(period["end_idx"] + 1, len(dates) - 1)],
+                x1=dates[min(period["end_idx"] + 1, len(nav) - 1)],
                 color=hex_to_rgba(PALETTE[i % len(PALETTE)], alpha=_BAND_ALPHA),
                 label=f"#{i + 1} {period['max_drawdown']:.1%}",
             )
@@ -172,7 +177,7 @@ def drawdowns_periods_spec(data: DataLike, n: int, title: str, asset: str | None
             LineSeries(
                 name=col,
                 x=dates,
-                y=price_list,
+                y=(1.0 + returns).cum_prod().to_list(),
                 color=_EQUITY_COLOR,
                 hover=HoverSpec(label=col, value_format="float2", suffix="x"),
             ),
