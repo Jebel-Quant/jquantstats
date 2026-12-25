@@ -48,7 +48,7 @@ from ..tolerances import TOL_FLOAT64
         ("outlier_loss_ratio", {}, 1e-12),
         ("sortino", {"periods": 252}, 1e-12),
         ("adjusted_sortino", {"periods": 252}, 1e-12),
-        ("probabilistic_sharpe_ratio", {}, 1e-4),
+        ("probabilistic_sharpe_ratio", {}, 1e-12),
         ("max_drawdown", {}, 1e-12),
         ("cagr", {"periods": 252}, 1e-12),
         ("rar", {}, 1e-12),

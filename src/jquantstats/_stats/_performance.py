@@ -248,46 +248,41 @@ class _RiskStatsMixin:
 
     @columnwise_stat
     def probabilistic_sharpe_ratio(self, series: pl.Series) -> float:
-        r"""Calculate the probabilistic sharpe ratio (PSR).
+        r"""Calculate the probabilistic Sharpe ratio (PSR) against zero.
+
+        The PSR (Bailey & López de Prado, 2012) is the probability that the
+        true Sharpe ratio is greater than zero, given the length of the track
+        record and the skewness and kurtosis of returns:
+
+        .. math::
+            PSR = \Phi\left(\frac{\widehat{SR}\sqrt{T-1}}
+                  {\sqrt{1 - \hat\gamma_3 \widehat{SR} + \frac{\hat\gamma_4 - 1}{4}\widehat{SR}^2}}\right)
+
+        where \(\widehat{SR}\) is the per-period (unannualized) Sharpe ratio,
+        \(T\) the number of observations, \(\hat\gamma_3\) the skewness and
+        \(\hat\gamma_4\) the raw kurtosis of returns. It equals
+        :meth:`deflated_sharpe_ratio` with ``n_trials=1``.
 
         Args:
             series (pl.Series): The series to calculate probabilistic Sharpe ratio for.
 
         Returns:
-            float: Probabilistic Sharpe Ratio.
-
-        Note:
-            PSR is the probability that the observed Sharpe ratio is greater than a
-            given benchmark Sharpe ratio.
+            float: Probabilistic Sharpe ratio, in [0, 1].
 
 
         Returns NaN when:
             ``float("nan")`` when the standard deviation is zero/missing, moments
             are missing, or the estimated Sharpe variance is non-positive.
+
+        References:
+            Bailey, D. H. and López de Prado, M. (2012). "The Sharpe Ratio
+            Efficient Frontier". *Journal of Risk* 15(2), 3-44.
         """
-        t = series.count()
-
-        # Calculate observed unannualized Sharpe ratio
-        mean_val = _mean(series)
-        std_val = cast(float, series.std(ddof=1))
-        if std_val is None or std_val == 0:
-            return float("nan")  # indeterminate: zero or missing standard deviation
-        # Unannualized observed Sharpe ratio
-        observed_sr = mean_val / std_val
-
-        skew_val = series.skew(bias=False)
-        kurt_val = series.kurtosis(bias=False)
-
-        if skew_val is None or kurt_val is None:
-            return float("nan")  # indeterminate: missing moments
-
-        benchmark_sr = 0.0
-        # Calculate variance using unannualized benchmark Sharpe ratio
-        var_bench_sr = (1 + (float(skew_val) * benchmark_sr) / 2 + ((float(kurt_val) - 3) / 4) * benchmark_sr**2) / t
-
-        if var_bench_sr <= 0:
-            return float("nan")  # pragma: no cover  # indeterminate: non-positive variance
-        return float(norm.cdf((observed_sr - benchmark_sr) / np.sqrt(var_bench_sr)))
+        moments = _sharpe_moments(series)
+        if moments is None:
+            return float("nan")  # indeterminate: zero/missing std or missing moments
+        # A single trial involves no selection, so the threshold Sharpe ratio is zero.
+        return _deflated_sharpe_from_moments(*moments, n_trials=1, trials_sharpe_variance=0.0)
 
     @columnwise_stat
     def deflated_sharpe_ratio(
