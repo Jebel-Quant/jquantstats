@@ -106,8 +106,8 @@ def test_treynor_ratio_returns_dict(stats):
 
 
 # ── avg_drawdown ──────────────────────────────────────────────────────────────
-# NOTE: jquantstats avg_drawdown averages only underwater periods; quantstats
-# averages all periods including zero-drawdown days. No direct value comparison.
+# NOTE: jquantstats avg_drawdown averages underwater periods. quantstats has no such
+# function; its report averages the deepest point of each drawdown episode.
 
 
 def test_avg_drawdown_less_extreme_than_max(stats):

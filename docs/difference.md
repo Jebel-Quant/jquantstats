@@ -133,7 +133,7 @@ the familiar metric set:
   details, risk of ruin, tail ratio, gain-to-pain.
 - **Distribution**: skew, kurtosis, payoff ratio, profit factor, win rate,
   consecutive wins/losses, avg win/loss.
-- **Benchmark/factor**: alpha, beta, R², tracking error, up/down capture.
+- **Benchmark/factor**: alpha, beta, R², tracking error.
 - **Rolling**: Sharpe, Sortino, volatility, beta over configurable windows.
 - **Monte Carlo**: block-bootstrap distributions of total return, Sharpe, max
   drawdown, CAGR.

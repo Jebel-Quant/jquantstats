@@ -56,7 +56,9 @@ class _ReportingStatsMixin:
         Returns 0.0 when there are no underwater periods.
 
         Matches the QuantStats sign convention: drawdown is expressed as a
-        negative fraction (e.g. ``-0.2`` for 20% below peak).
+        negative fraction (e.g. ``-0.2`` for 20% below peak). The value itself
+        differs from "Avg. Drawdown" in the QuantStats report, which averages
+        the deepest point of each drawdown episode.
 
         Args:
             series (pl.Series): Series of additive daily returns.
