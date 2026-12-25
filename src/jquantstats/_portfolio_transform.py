@@ -16,7 +16,7 @@ import polars as pl
 
 from ._portfolio_base import _PortfolioMembers
 from ._portfolio_dates import _asset_columns
-from ._price_gaps import _clear_unpriced_positions
+from ._price_gaps import _clear_unpriced_positions, _fill_empty_positions
 
 if TYPE_CHECKING:
     from ._cost_model import CostModel
@@ -257,6 +257,9 @@ class PortfolioTransformMixin(_PortfolioMembers):
         - n=1 averages the current and previous weights,
         - n=k averages the current and last k weights.
 
+        An empty position counts as zero, so an exit is spread over ``n + 1``
+        steps. Days without a price are left out of the average.
+
         Args:
             n: Non-negative integer specifying how many previous steps to
                 include.
@@ -273,7 +276,7 @@ class PortfolioTransformMixin(_PortfolioMembers):
             return self
 
         window = n + 1
-        cp_smoothed = self.cashposition.with_columns(
+        cp_smoothed = _fill_empty_positions(self.prices, self.cashposition).with_columns(
             pl.col(c).rolling_mean(window_size=window, min_samples=1).alias(c) for c in self._numeric_assets
         )
         return self._rebuild(cash_position=cp_smoothed)
