@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 import warnings
 from datetime import date
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import polars as pl
 
@@ -27,6 +28,32 @@ from ._metrics import (
     _add_trading_rows,
     _build_metrics_df,
 )
+
+
+def _excess_stats(data: DataLike, rf: float, periods_per_year: float) -> Any:
+    """Return the stats facade of *data* with the risk-free rate taken off its returns.
+
+    Args:
+        data: The dataset to adjust.
+        rf: Annualised risk-free rate.
+        periods_per_year: Periods per year used to convert *rf* to a
+            per-period rate, ``(1 + rf) ** (1 / periods_per_year) - 1``.
+
+    Returns:
+        The stats of the excess returns (assets and benchmark), or the
+        unchanged ``data.stats`` when *rf* is zero.
+
+    """
+    if rf == 0.0:
+        return data.stats
+    rf_per_period = (1.0 + rf) ** (1.0 / periods_per_year) - 1.0
+    benchmark = data.benchmark
+    excess = dataclasses.replace(
+        cast(Any, data),
+        returns=data.returns.with_columns(pl.all() - rf_per_period),
+        benchmark=None if benchmark is None else benchmark.with_columns(pl.all() - rf_per_period),
+    )
+    return excess.stats
 
 
 class Reports:
@@ -58,7 +85,12 @@ class Reports:
                 best/worst periods, win rates, and benchmark greeks.
             periods_per_year: Annualisation factor. Defaults to 252.
             rf: Annualised risk-free rate used in ratio calculations.
-                Defaults to 0.0.
+                Defaults to 0.0. It applies to the Sharpe, Sortino, Omega,
+                Gain/Pain and Treynor rows (including the probabilistic and
+                smart variants), which use the returns in excess of the
+                per-period rate, and to the Serenity Index and Ulcer
+                Performance Index, which subtract it from the total return.
+                Returns, volatility and drawdowns are not adjusted.
 
         Returns:
             pl.DataFrame: One row per metric, one column per asset, plus a
@@ -67,6 +99,7 @@ class Reports:
         """
         s = self._data.stats
         ppy = float(periods_per_year)
+        excess = _excess_stats(self._data, rf, ppy)
         is_full = mode.lower() == "full"
 
         rows: list[tuple[str, dict[str, Any]]] = []
@@ -82,15 +115,15 @@ class Reports:
             has_dates = all_df[date_col].dtype.is_temporal()
 
         _add_overview_rows(rows, s, ppy)
-        _add_risk_adjusted_rows(rows, s, ppy)
-        _add_drawdown_rows(rows, s)
-        _add_trading_rows(rows, s)
+        _add_risk_adjusted_rows(rows, excess, ppy)
+        _add_drawdown_rows(rows, s, rf)
+        _add_trading_rows(rows, s, excess)
 
         if has_dates and date_col is not None and all_df is not None:  # pragma: no branch
             _add_recent_returns_rows(rows, all_df, date_col, asset_cols, ppy, s)
 
         if is_full:
-            _add_full_mode_rows(rows, s, ppy, self._data, all_df, date_col, asset_cols)
+            _add_full_mode_rows(rows, s, excess, rf, ppy, self._data, all_df, date_col, asset_cols)
 
         return _build_metrics_df(rows)
 
@@ -110,7 +143,8 @@ class Reports:
             title: Page ``<h1>`` title. Defaults to ``"Performance Report"``.
             periods_per_year: Annualisation factor passed to
                 `metrics`. Defaults to 252.
-            rf: Annualised risk-free rate. Defaults to 0.0.
+            rf: Annualised risk-free rate passed to `metrics`. Defaults to
+                0.0.
 
         Returns:
             str: A complete, self-contained HTML document.
