@@ -20,7 +20,7 @@ pytest.importorskip("fastapi", reason="fastapi not installed (pip install jquant
 from fastapi import HTTPException, UploadFile
 from starlette.testclient import TestClient
 
-from api.app import app
+from api.app import _request_log, app
 from jquantstats import Portfolio
 from jquantstats._reports._portfolio import _stats_table_html
 
@@ -66,6 +66,12 @@ def _to_csv_bytes(rows: list[dict]) -> bytes:
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limit() -> None:
+    """Forget earlier requests, so that the tests together stay below the API's rate limit."""
+    _request_log.clear()
 
 
 @pytest.fixture(scope="session")
@@ -141,7 +147,7 @@ def test_report_html_is_non_empty(client: TestClient, csv_files: dict[str, bytes
     assert len(response.text) > 1_000
 
 
-@pytest.mark.parametrize("date_format", ["%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%d/%m/%Y"])
+@pytest.mark.parametrize("date_format", ["%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d"])
 def test_report_uses_the_dates_in_the_upload(client: TestClient, date_format: str) -> None:
     """Weekly data gets every chart, and the same statistics as the library gives for real dates."""
     days = [date(2021, 1, 4) + timedelta(weeks=i) for i in range(120)]
@@ -159,13 +165,14 @@ def test_report_uses_the_dates_in_the_upload(client: TestClient, date_format: st
     assert _stats_table_html(expected.stats.summary()) in response.text
 
 
-@pytest.mark.parametrize("date_format", ["%m/%d/%Y", "%d %b %Y", "%Y%m%d"])
-def test_report_rejects_dates_it_does_not_recognise(client: TestClient, date_format: str) -> None:
-    """Unrecognised dates give a 400 that says what to change, not a report based on row numbers."""
-    days = [date(2021, 1, 4) + timedelta(weeks=i) for i in range(30)]
+@pytest.mark.parametrize("n", [3, 30])
+@pytest.mark.parametrize("date_format", ["%d/%m/%Y", "%d-%m-%Y", "%m/%d/%Y", "%d %b %Y", "%Y%m%d"])
+def test_report_rejects_dates_it_does_not_recognise(client: TestClient, date_format: str, n: int) -> None:
+    """Dates that are not year-first give a 400, also when every value could be day-first (n=3)."""
+    days = [date(2021, 1, 1) + timedelta(days=i) for i in range(n)]
     text = [day.strftime(date_format) for day in days]
-    prices = pl.DataFrame({"date": text, "A": _simulate_prices(30, start=100.0, daily_vol=0.02, seed_offset=0)})
-    positions = pl.DataFrame({"date": text, "A": [500_000.0] * 30})
+    prices = pl.DataFrame({"date": text, "A": _simulate_prices(n, start=100.0, daily_vol=0.02, seed_offset=0)})
+    positions = pl.DataFrame({"date": text, "A": [500_000.0] * n})
     files = {
         name: (f"{name}.csv", frame.write_csv(), "text/csv")
         for name, frame in (("prices", prices), ("positions", positions))
@@ -552,6 +559,23 @@ def test_report_rejects_mismatched_dates(client: TestClient) -> None:
     )
     assert response.status_code == 422
     assert "same dates" in response.json()["detail"]
+
+
+def test_report_compares_dates_not_their_text(client: TestClient) -> None:
+    """The same dates written in two year-first formats match."""
+    days = _trading_days(30)
+    prices = pl.DataFrame(
+        {"date": days, "A": _simulate_prices(30, start=100.0, daily_vol=0.02, seed_offset=0)}
+    ).write_csv()
+    positions = pl.DataFrame({"date": [d.strftime("%Y/%m/%d") for d in days], "A": [500_000.0] * 30}).write_csv()
+    response = client.post(
+        "/report",
+        files={
+            "prices": ("prices.csv", prices, "text/csv"),
+            "positions": ("positions.csv", positions, "text/csv"),
+        },
+    )
+    assert response.status_code == 200
 
 
 def test_report_rejects_partial_date_column(client: TestClient) -> None:

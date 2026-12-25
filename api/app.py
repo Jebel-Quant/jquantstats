@@ -42,6 +42,8 @@ MAX_ROWS = 100_000  # max rows per parsed CSV
 MAX_COLUMNS = 1_000  # max columns per parsed CSV
 MAX_AUM = 1e15  # upper bound on the aum form field
 
+_DIFFERENT_DATES = "prices and positions must cover the same dates"
+
 # Cross-origin browser requests are denied unless origins are explicitly
 # allowed via the JQS_CORS_ORIGINS env var (comma-separated list).
 _cors_origins = [origin.strip() for origin in os.environ.get("JQS_CORS_ORIGINS", "").split(",") if origin.strip()]
@@ -82,12 +84,8 @@ def _require_api_key(request: Request) -> None:
         raise HTTPException(status_code=401, detail="invalid or missing API key")
 
 
-def _validate_date_alignment(prices_df: pl.DataFrame, positions_df: pl.DataFrame) -> None:
-    """Reject the request with 422 when prices and positions dates don't line up.
-
-    Portfolio construction validates row counts but aligns rows by position —
-    two frames with matching row counts but different dates would silently
-    produce nonsensical analytics.
+def _validate_date_columns(prices_df: pl.DataFrame, positions_df: pl.DataFrame) -> None:
+    """Reject the request with 422 when the uploads cannot cover the same dates.
 
     Args:
         prices_df: Parsed prices upload.
@@ -95,7 +93,7 @@ def _validate_date_alignment(prices_df: pl.DataFrame, positions_df: pl.DataFrame
 
     Raises:
         HTTPException: 422 when only one frame has a ``date`` column, or both
-            have one but the date values differ.
+            have one but their row counts differ.
 
     """
     has_prices_date = "date" in prices_df.columns
@@ -105,8 +103,26 @@ def _validate_date_alignment(prices_df: pl.DataFrame, positions_df: pl.DataFrame
             status_code=422,
             detail="prices and positions must both have a 'date' column, or neither",
         )
-    if has_prices_date and prices_df["date"].to_list() != positions_df["date"].to_list():
-        raise HTTPException(status_code=422, detail="prices and positions must cover the same dates")
+    if has_prices_date and prices_df.height != positions_df.height:
+        raise HTTPException(status_code=422, detail=_DIFFERENT_DATES)
+
+
+def _validate_same_dates(pf: Portfolio) -> None:
+    """Reject the request with 422 when prices and positions have different dates.
+
+    Portfolio construction aligns rows by position, so different dates would
+    silently produce nonsensical analytics. The check needs the portfolio
+    because the dates are parsed while it is built.
+
+    Args:
+        pf: The portfolio built from the uploads.
+
+    Raises:
+        HTTPException: 422 when the dates differ.
+
+    """
+    if "date" in pf.prices.columns and pf.prices["date"].to_list() != pf.cashposition["date"].to_list():
+        raise HTTPException(status_code=422, detail=_DIFFERENT_DATES)
 
 
 def _forget_expired_clients(now: float) -> None:
@@ -180,9 +196,9 @@ async def _read_csv(upload: UploadFile, label: str) -> pl.DataFrame:
         limit_mib = MAX_UPLOAD_BYTES // (1024 * 1024)
         raise HTTPException(status_code=413, detail=f"{label}: file exceeds {limit_mib} MiB limit")
     try:
-        # Dates left as text would lose the monthly heatmap and annualise every
-        # statistic with 252 periods per year, whatever the data's frequency.
-        frame = pl.read_csv(raw, try_parse_dates=True)
+        # Dates stay text here: Portfolio parses year-first dates and rejects
+        # the rest, while Polars would read 01/02/2023 as day-first unasked.
+        frame = pl.read_csv(raw)
     except Exception as exc:
         logger.warning("rejected %s upload: CSV parse failed: %s", label, exc)
         raise HTTPException(status_code=400, detail=f"{label}: file is not valid CSV") from exc
@@ -229,13 +245,14 @@ async def generate_report(
     _enforce_rate_limit(request)
     prices_df = await _read_csv(prices, "prices")
     positions_df = await _read_csv(positions, "positions")
-    _validate_date_alignment(prices_df, positions_df)
+    _validate_date_columns(prices_df, positions_df)
     try:
         pf = Portfolio.from_cash_position(
             prices=prices_df,
             cash_position=positions_df,
             aum=aum,
         )
+        _validate_same_dates(pf)
         return pf.report.to_html()
     except HTTPException:
         raise
