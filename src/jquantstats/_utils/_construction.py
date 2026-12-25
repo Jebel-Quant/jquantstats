@@ -18,6 +18,7 @@ import polars as pl
 from .._types import NativeFrame
 from ..exceptions import (
     BenchmarkAlignmentWarning,
+    InvalidDateColumnError,
     MissingDateColumnError,
     NullsInReturnsError,
 )
@@ -31,6 +32,73 @@ __all__ = [
 #: at construction so that ``data.index.columns[0]`` is the same string however
 #: the object was built.
 DATE_COLUMN = "date"
+
+# Year first, so the order of day and month is not in doubt.
+_YEAR_FIRST = r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}"
+
+
+def _is_text(dtype: pl.DataType) -> bool:
+    """Return whether *dtype* holds text, including categorical text."""
+    return isinstance(dtype, pl.String | pl.Categorical | pl.Enum)
+
+
+def _text_to_dates(series: pl.Series) -> pl.Series | None:
+    """Parse year-first text such as ``2023-12-31`` or ``2023/12/31 16:00``.
+
+    Args:
+        series: A text column.
+
+    Returns:
+        pl.Series | None: The column as ``Date``, or as ``Datetime`` when it
+        has times; ``None`` unless every non-null value parses.
+    """
+    text = series.cast(pl.String)
+    if text.null_count() == text.len() or not text.str.contains(_YEAR_FIRST).all():
+        return None
+    parsed = text.str.to_date(strict=False)
+    if parsed.null_count() > text.null_count():
+        try:
+            parsed = text.str.to_datetime(strict=False)
+        except pl.exceptions.ComputeError:  # no known date format fits
+            return None
+    return parsed if parsed.null_count() == text.null_count() else None
+
+
+def _looks_like_yyyymmdd(series: pl.Series) -> bool:
+    """Return whether every value of an integer column reads as a ``YYYYMMDD`` date from 1900 to 2100."""
+    values = series.drop_nulls()
+    if values.is_empty() or not values.is_between(19000101, 21001231).all():
+        return False
+    return values.cast(pl.String).str.to_date("%Y%m%d", strict=False).null_count() == 0
+
+
+def _parse_date_column(frame: pl.DataFrame, frame_name: str, column: str) -> pl.DataFrame:
+    """Make sure *column* holds real dates or plain row numbers.
+
+    Text left as it is would be treated as an undated index, and every
+    annualised statistic would then assume 252 periods per year.
+
+    Args:
+        frame: The frame holding the date column.
+        frame_name: Descriptive name used in the error message.
+        column: Name of the date column.
+
+    Returns:
+        pl.DataFrame: *frame*, with year-first text parsed into dates.
+
+    Raises:
+        InvalidDateColumnError: If the column holds any other text, or whole
+            numbers that look like ``YYYYMMDD`` dates.
+    """
+    series = frame[column]
+    if _is_text(series.dtype) and series.null_count() < series.len():
+        parsed = _text_to_dates(series)
+        if parsed is None:
+            raise InvalidDateColumnError(frame_name, column, str(series.drop_nulls()[0]))
+        return frame.with_columns(parsed.alias(column))
+    if series.dtype.is_integer() and _looks_like_yyyymmdd(series):
+        raise InvalidDateColumnError(frame_name, column, int(series.drop_nulls()[0]))
+    return frame
 
 
 def _to_polars(df: NativeFrame) -> pl.DataFrame:
@@ -211,10 +279,9 @@ def _canonicalise_date_column(frame: pl.DataFrame, frame_name: str, date_col: st
 
     When *date_col* is ``None`` the date column is auto-detected as the first
     temporal column of *frame*, matching what `Portfolio` does at construction.
-    An explicit *date_col* is used verbatim and need not be temporal, so an
-    integer or string index column can still be nominated by name — such a
-    column keeps its own name, since calling an integer axis ``'date'`` would
-    be a lie.
+    An explicit *date_col* may also name year-first text, which is parsed, or
+    plain row numbers. Row numbers keep their own column name, since calling
+    an integer axis ``'date'`` would be a lie.
 
     Args:
         frame: A returns, prices, benchmark or risk-free frame.
@@ -228,6 +295,8 @@ def _canonicalise_date_column(frame: pl.DataFrame, frame_name: str, date_col: st
     Raises:
         MissingDateColumnError: If *date_col* is not a column of *frame*, or —
             when auto-detecting — if *frame* has no temporal column at all.
+        InvalidDateColumnError: If *date_col* holds other text, or whole
+            numbers that look like dates.
     """
     if date_col is None:
         temporal = [name for name, dtype in frame.schema.items() if dtype.is_temporal()]
@@ -238,6 +307,7 @@ def _canonicalise_date_column(frame: pl.DataFrame, frame_name: str, date_col: st
         raise MissingDateColumnError(frame_name, column=date_col, available=list(frame.columns))
     else:
         source = date_col
+        frame = _parse_date_column(frame, frame_name, source)
 
     if source == DATE_COLUMN or not frame.schema[source].is_temporal():
         return frame, source

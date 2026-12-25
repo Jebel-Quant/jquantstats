@@ -20,6 +20,7 @@ from ._utils._construction import (
     _align_returns_benchmark,
     _apply_null_strategy,
     _canonicalise_date_column,
+    _parse_date_column,
     _prices_to_returns,
     _subtract_risk_free,
     _to_polars,
@@ -66,11 +67,13 @@ class Data(_ReshapeMixin):
         self._validate_row_counts()
 
     def _canonicalise_index(self) -> None:
-        """Rename the first temporal index column to ``'date'``.
+        """Parse a text index into dates and rename the first temporal column to ``'date'``.
 
         Canonicalise here rather than in the constructors alone, so a Data built
         by hand (or rebuilt by a reshape) carries the same index column name.
         """
+        if self.index.width:
+            object.__setattr__(self, "index", _parse_date_column(self.index, "index", self.index.columns[0]))
         temporal = [name for name, dtype in self.index.schema.items() if dtype.is_temporal()]
         if temporal and temporal[0] != DATE_COLUMN:
             object.__setattr__(self, "index", self.index.rename({temporal[0]: DATE_COLUMN}))
@@ -134,9 +137,12 @@ class Data(_ReshapeMixin):
             date_col (str | None): Name of the date column in the DataFrames.
                 Defaults to ``None``, which auto-detects the first temporal
                 column of each frame. Pass a name to nominate a column
-                explicitly — required for a non-temporal (e.g. integer) index,
-                which auto-detection will not find. Whichever column is used,
-                it is renamed to ``'date'`` on the resulting object.
+                explicitly — required for dates stored as text and for an
+                integer row index, which auto-detection will not find.
+                Year-first text (``2023-12-31``) is parsed; other text and
+                whole numbers that look like dates (``20231231``) raise
+                `InvalidDateColumnError`. A date column is renamed to
+                ``'date'`` on the resulting object.
             null_strategy ({"raise", "drop", "forward_fill"} | None): How to
                 handle ``null`` (missing) values in *returns* and *benchmark*.
                 Defaults to ``None`` (nulls propagate through calculations).

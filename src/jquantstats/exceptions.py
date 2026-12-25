@@ -99,6 +99,40 @@ class MissingDateColumnError(JQuantStatsError, ValueError):
         self.available = available
 
 
+class InvalidDateColumnError(JQuantStatsError, ValueError):
+    """Raised when a date column holds values that are not recognised as dates.
+
+    Year-first text such as ``2023-12-31`` is parsed. Other text is rejected,
+    because ``01/02/2023`` can be read in two ways, and so are whole numbers
+    that look like dates, such as ``20231231``: used as row numbers, they would
+    make every annualised statistic assume 252 periods per year.
+
+    Args:
+        frame_name: Descriptive name of the frame (e.g. ``"prices"``).
+        column: Name of the date column.
+        example: The first value of the column.
+
+    Examples:
+        >>> raise InvalidDateColumnError("prices", "date", 20231231)  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.InvalidDateColumnError: ...
+    """
+
+    def __init__(self, frame_name: str, column: str, example: str | int) -> None:
+        """Initialize with the frame, its date column and the first value."""
+        if isinstance(example, int):
+            problem = f"whole numbers that look like dates, such as {example}"
+            fix = f"pl.col({column!r}).cast(pl.String).str.to_date('%Y%m%d')"
+        else:
+            problem = f"text that is not a year-month-day date, such as {example!r}"
+            fix = f"pl.col({column!r}).str.to_date('%d/%m/%Y'), using the format of your dates"
+        super().__init__(f"Column {column!r} of DataFrame {frame_name!r} holds {problem}. Convert it first: {fix}.")
+        self.frame_name = frame_name
+        self.column = column
+        self.example = example
+
+
 class InvalidCashPositionTypeError(JQuantStatsError, TypeError):
     """Raised when ``cashposition`` is not a `polars.DataFrame`.
 

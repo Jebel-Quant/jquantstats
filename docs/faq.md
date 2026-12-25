@@ -100,6 +100,20 @@ Pass `date_col="…"` to nominate a column explicitly. A date-free
 and that index keeps its own name, since calling an integer axis `date` would
 be a lie.
 
+### Can my dates be text or whole numbers?
+
+Text works when the year comes first, as in `2023-12-31`. `Portfolio` finds such
+a column by itself; `Data` needs `date_col="…"`. Other text and whole numbers
+that look like dates raise `InvalidDateColumnError`, so convert them first:
+
+```python
+frame.with_columns(pl.col("date").str.to_date("%m/%d/%Y"))  # 12/31/2023
+frame.with_columns(pl.col("date").cast(pl.String).str.to_date("%Y%m%d"))  # 20231231
+```
+
+Plain row numbers (0, 1, 2, …) are accepted as an undated index. Annualised
+statistics then assume 252 periods per year.
+
 ### What is the difference between NaN and null?
 
 - **`null`** (Polars missing value) — "no observation". Rejected at

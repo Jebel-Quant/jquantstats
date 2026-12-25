@@ -113,6 +113,12 @@ was settled in 0.11: before then `Data.from_returns` defaulted to `Date` while
 thing to write against.  An index nominated with `date_col=` that is *not*
 temporal — an integer row index, say — keeps its own name.
 
+Dates stored as text are parsed when the year comes first (`2023-12-31`,
+`2023/12/31 16:00`).  Any other text in a date column, and whole numbers that
+look like dates (`20231231`), raise `InvalidDateColumnError` with the
+conversion to use: treated as row numbers, they would make every annualised
+statistic assume 252 periods per year.  Plain row numbers remain supported.
+
 **The plotting backend.**  `"plotly"` is the default and changing that default
 would be a breaking change, held for 1.0.  Two consequences follow from the
 selection being global, and neither will change before then:

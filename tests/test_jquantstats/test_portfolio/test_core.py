@@ -174,8 +174,8 @@ def test_first_temporal_column_wins(positions):
     assert pf.prices.columns == ["date", "settled", "A", "B"]
 
 
-def test_a_string_date_column_is_not_renamed(positions):
-    """Only genuinely temporal columns are normalised; unparsed strings are not."""
+def test_a_text_date_column_is_parsed_and_renamed(positions):
+    """Year-first text dates become the date axis, whatever the column is called."""
     prices = pl.DataFrame(
         {
             "Date": ["2020-01-01", "2020-01-02", "2020-01-03"],
@@ -183,9 +183,9 @@ def test_a_string_date_column_is_not_renamed(positions):
             "B": pl.Series([200.0, 180.0, 198.0], dtype=pl.Float64),
         }
     )
-    pf = Portfolio.from_cash_position(prices=prices, cash_position=positions.drop("date"), aum=1e5)
-    assert pf.prices.columns == ["Date", "A", "B"]
-    assert pf.data.index.columns == ["index"]
+    pf = Portfolio.from_cash_position(prices=prices, cash_position=positions, aum=1e5)
+    assert pf.prices.columns == ["date", "A", "B"]
+    assert pf.data.index["date"].dtype == pl.Date
 
 
 def test_undated_portfolio_still_uses_a_positional_index(int_portfolio):
