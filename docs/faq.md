@@ -94,6 +94,10 @@ error lists the columns that are missing or stored as text in one of them, for
 example because of a misspelled name. For an asset that you do not hold, add a
 position (or weight) of zero. Text columns such as labels may be in only one frame.
 
+If you pass an expression, it must cover every asset, as
+`pl.exclude("date")` or `pl.col("A", "B")` do. To give each asset its own rule, pass a frame such as
+`prices.select("date", pl.col("A") * 2, pl.col("B") * 3)`.
+
 ### `UnpricedAssetError: Asset … has no price at …`
 
 The profit of an asset needs a price in every row between its first and its

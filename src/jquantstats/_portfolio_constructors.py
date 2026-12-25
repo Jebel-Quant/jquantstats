@@ -22,6 +22,7 @@ from ._portfolio_dates import _asset_columns, _check_dates, _normalise_date_colu
 from ._price_gaps import _check_submitted_positions, _fill_portfolio_prices
 from ._rebalance import simulate_rebalancing
 from .exceptions import (
+    AssetMismatchError,
     NegativeCostBpsError,
     NonPositiveAumError,
     PositionExprColumnError,
@@ -48,11 +49,17 @@ def _evaluate_position_expr(prices: pl.DataFrame, expr: pl.Expr, param: str) -> 
         PositionExprColumnError: If the expression created columns that do
             not exist in *prices* — those would leave the original asset
             columns untouched, silently treating raw prices as positions.
+        AssetMismatchError: If the expression leaves out an asset, whose raw
+            prices would be treated as positions as well.
     """
     evaluated = prices.with_columns(expr)
     extra = [c for c in evaluated.columns if c not in prices.columns]
     if extra:
         raise PositionExprColumnError(param, extra)
+    written = prices.select(expr).columns
+    missing = [asset for asset in _asset_columns(prices) if asset not in written]
+    if missing:
+        raise AssetMismatchError(param, missing, [])
     return evaluated
 
 
