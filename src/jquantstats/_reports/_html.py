@@ -8,12 +8,15 @@ document.
 
 from __future__ import annotations
 
+import logging
 from html import escape
 from typing import Any
 
 import polars as pl
 
 from ._formatting import _fmt, _plotly_div, _table_html
+
+_logger = logging.getLogger(__name__)
 
 # ── Metrics-table section layout ───────────────────────────────────────────────
 
@@ -271,7 +274,8 @@ def _drawdowns_section_html(data: Any, assets: list[str]) -> str:
         assets: List of asset column names to render.
 
     Returns:
-        HTML string containing one table per asset.
+        HTML string containing one table per asset, or a notice if the details
+        cannot be computed; the error is then logged with its traceback.
 
     """
     stats = getattr(data, "stats", None)
@@ -282,6 +286,7 @@ def _drawdowns_section_html(data: Any, assets: list[str]) -> str:
     try:
         dd_dict: dict[str, pl.DataFrame] = stats.drawdown_details()
     except Exception:
+        _logger.exception("Drawdown details failed; the report shows a notice instead")
         return "<p>Drawdown details unavailable.</p>"
 
     for asset in assets:
@@ -321,12 +326,14 @@ def _try_plotly_div(fig: Any, include_cdn: bool = False) -> str:
         include_cdn: Include the Plotly JS CDN ``<script>`` tag. Defaults to False.
 
     Returns:
-        An HTML string, or an empty string if conversion fails.
+        An HTML string, or an empty string if conversion fails; the error is
+        then logged with its traceback.
 
     """
     try:
         return _plotly_div(fig, include_plotlyjs="cdn" if include_cdn else False)
     except Exception:
+        _logger.exception("Could not convert %s to a chart; the report omits it", type(fig).__name__)
         return ""
 
 

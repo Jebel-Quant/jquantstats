@@ -230,7 +230,7 @@ data = jqs.Data.from_returns(returns=returns_pl, benchmark=benchmark_pl)
 | `qs.stats.profit_ratio(r)` | `data.stats.profit_ratio()` | |
 | `qs.stats.payoff_ratio(r)` | `data.stats.payoff_ratio()` | |
 | `qs.stats.win_loss_ratio(r)` | `data.stats.payoff_ratio()` | `win_loss_ratio()` is deprecated in jquantstats; use `payoff_ratio()` |
-| `qs.stats.gain_to_pain_ratio(r)` | `data.stats.gain_to_pain_ratio()` | |
+| `qs.stats.gain_to_pain_ratio(r)` | `data.stats.gain_to_pain_ratio()` | `resolution="ME"` in QuantStats is `aggregate="ME"` here |
 | `qs.stats.risk_return_ratio(r)` | `data.stats.risk_return_ratio()` | |
 | `qs.stats.cpc_index(r)` | `data.stats.cpc_index()` | |
 | `qs.stats.common_sense_ratio(r)` | `data.stats.common_sense_ratio()` | |

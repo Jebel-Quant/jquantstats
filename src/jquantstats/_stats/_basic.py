@@ -212,11 +212,12 @@ class _BasicStatsMixin(_BasicCoreMixin):
 
 
         Returns NaN when:
-            ``float("nan")`` when the mean of non-negative returns is zero.
+            ``float("nan")`` when the mean of non-negative returns is zero, or
+            when there are no such returns.
         """
         positive_mean = _mean(series.filter(series >= 0))
-        if positive_mean == 0:
-            return float("nan")  # indeterminate: zero mean of positive returns
+        if positive_mean == 0 or math.isnan(positive_mean):
+            return float("nan")  # indeterminate: zero or undefined mean of positive returns
         quantile_val = cast(float, series.quantile(quantile, interpolation="linear"))
         return float(quantile_val / positive_mean)
 
@@ -236,36 +237,59 @@ class _BasicStatsMixin(_BasicCoreMixin):
 
 
         Returns NaN when:
-            ``float("nan")`` when the mean of negative returns is zero.
+            ``float("nan")`` when there are no negative returns.
         """
         negative_mean = self._mean_negative_expr(series)
-        if negative_mean == 0:  # pragma: no cover
-            return float("nan")  # indeterminate: zero mean of negative returns
+        if math.isnan(negative_mean):
+            return float("nan")  # indeterminate: no negative returns
         quantile_val = cast(float, series.quantile(quantile, interpolation="linear"))
         return float(quantile_val / negative_mean)
 
-    @columnwise_stat
-    def gain_to_pain_ratio(self, series: pl.Series) -> float:
+    def gain_to_pain_ratio(self, aggregate: str | None = None) -> dict[str, float]:
         """Calculate Jack Schwager's Gain-to-Pain Ratio.
 
         The ratio is calculated as total return / sum of losses (in absolute value).
 
         Args:
-            series (pl.Series): The series to calculate gain to pain ratio for.
+            aggregate (str | None): Calendar period to sum the returns over first:
+                ``"W"``, ``"ME"``, ``"QE"`` or ``"YE"``. Gains and losses within a
+                period then offset each other. Defaults to None (raw returns).
 
         Returns:
-            float: The gain to pain ratio value.
+            dict[str, float]: The gain to pain ratio per asset.
 
+        Raises:
+            ValueError: If *aggregate* is an unrecognised string.
 
         Returns NaN when:
-            ``float("nan")`` when there are no losses (the denominator is zero).
+            Entries are ``float("nan")`` when there are no losses (the denominator
+            is zero), or when *aggregate* is set and there is no temporal index.
         """
-        total_gain = series.sum()
-        total_pain = self._negative(series).abs().sum()
-        try:
-            return float(float(total_gain) / float(total_pain))
-        except ZeroDivisionError:
-            return float("nan")  # indeterminate: no losses (denominator is zero)
+        if aggregate is None:
+            return {col: self._gain_to_pain(series) for col, series in self._data.items()}
+
+        freq_map = {"W": "1w", "ME": "1mo", "QE": "3mo", "YE": "1y"}
+        if aggregate not in freq_map:
+            raise ValueError(f"aggregate must be one of {list(freq_map)}, got {aggregate!r}")  # noqa: TRY003
+
+        all_df = self.all
+        date_col = self._data.date_col[0] if self._data.date_col else None
+        if date_col is None or not all_df[date_col].dtype.is_temporal():
+            return {col: float("nan") for col, _ in self._data.items()}
+
+        period = all_df[date_col].dt.truncate(freq_map[aggregate])
+        return {
+            col: self._gain_to_pain(
+                pl.DataFrame({"period": period, "ret": series}).group_by("period").agg(pl.col("ret").sum())["ret"]
+            )
+            for col, series in self._data.items()
+        }
+
+    @staticmethod
+    def _gain_to_pain(series: pl.Series) -> float:
+        """Return the sum of *series* over the absolute sum of its losses, or NaN without losses."""
+        pain = float(_BasicCoreMixin._negative(series).abs().sum())
+        return float(series.sum()) / pain if pain else float("nan")
 
     @columnwise_stat
     def risk_return_ratio(self, series: pl.Series) -> float:
