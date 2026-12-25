@@ -52,7 +52,8 @@ rejected at construction time rather than producing NaN everywhere.
 `Portfolio` pairs prices and positions (or weights) row by row. If both frames
 have dates, these must be the same in every row. Join the frames on their dates
 first if they come from different sources. A frame without dates is paired by
-position. A date that occurs twice in the prices raises `DuplicateDateError`.
+position. A date that occurs twice in the prices raises `DuplicateDateError`,
+and dates that do not run from old to new raise `UnsortedDatesError`.
 
 ### `ValueError: No overlapping dates between returns and benchmark`
 

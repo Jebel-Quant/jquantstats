@@ -8,7 +8,7 @@ from __future__ import annotations
 import polars as pl
 
 from ._utils._construction import _is_text, _parse_date_column, _reject_duplicate_dates, _text_to_dates
-from .exceptions import DateMismatchError
+from .exceptions import DateMismatchError, UnsortedDatesError
 
 # The canonical name of the date column throughout the Portfolio internals. Every
 # _portfolio_* mixin tests for this exact name to decide whether it has a temporal
@@ -107,7 +107,7 @@ def _wall_clock(dates: pl.Series) -> pl.Series:
 
 
 def _check_dates(prices: pl.DataFrame, frame: pl.DataFrame, frame_name: str) -> None:
-    """Require unique dates that are the same in both frames.
+    """Require unique, ascending dates that are the same in both frames.
 
     A frame without a ``'date'`` column is paired with the other by position,
     so there is nothing to compare.
@@ -119,11 +119,17 @@ def _check_dates(prices: pl.DataFrame, frame: pl.DataFrame, frame_name: str) -> 
 
     Raises:
         DuplicateDateError: If a date of *prices* is repeated; missing dates do not count.
+        UnsortedDatesError: If the dates of *prices* are not in ascending order.
         DateMismatchError: If the dates differ in any row.
     """
     if _DATE_COLUMN not in prices.columns:
         return
-    _reject_duplicate_dates(prices.filter(pl.col(_DATE_COLUMN).is_not_null()), "prices", _DATE_COLUMN)
+    dated = prices.filter(pl.col(_DATE_COLUMN).is_not_null())
+    _reject_duplicate_dates(dated, "prices", _DATE_COLUMN)
+    dates = dated[_DATE_COLUMN]
+    descending = (dates < dates.shift(1)).fill_null(False).arg_true()
+    if not descending.is_empty():
+        raise UnsortedDatesError(dates[descending[0] - 1], dates[descending[0]])
     if _DATE_COLUMN not in frame.columns:
         return
     expected, actual = prices[_DATE_COLUMN], frame[_DATE_COLUMN]

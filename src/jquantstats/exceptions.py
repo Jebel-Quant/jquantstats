@@ -269,6 +269,30 @@ class DateMismatchError(JQuantStatsError, ValueError):
         self.row = row
 
 
+class UnsortedDatesError(JQuantStatsError, ValueError):
+    """Raised when the dates of ``prices`` do not run from old to new.
+
+    Args:
+        previous: The date before the one that is out of order.
+        current: The date that is out of order.
+
+    Examples:
+        >>> raise UnsortedDatesError("2024-01-02", "2024-01-01")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.UnsortedDatesError: ...
+    """
+
+    def __init__(self, previous: object, current: object) -> None:
+        """Initialize with the two dates that are out of order."""
+        super().__init__(
+            f"The dates of prices must be in ascending order, got {current} after {previous}. "
+            "Sort prices and positions by date first."
+        )
+        self.previous = previous
+        self.current = current
+
+
 class IntegerIndexBoundError(JQuantStatsError, TypeError):
     """Raised when a row-index bound is not an integer.
 
