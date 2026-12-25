@@ -286,16 +286,16 @@ def cell_horizon_header() -> None:
 
 
 @app.cell
-def cell_horizon_chart(data):
+def cell_horizon_chart(data) -> None:
     """Build horizon-sensitivity chart for Sharpe IQR."""
     _horizons = {"63-day (Qtr)": 63, "126-day (6mo)": 126, "252-day (1yr)": 252}
-    fig = go.Figure()
+    _fig = go.Figure()
 
     for _label, _period in _horizons.items():
         _mc = data.stats.montecarlo_sharpe(n=500, period=_period)
         for _asset in data.assets:
             _s = _mc[_asset]
-            fig.add_trace(
+            _fig.add_trace(
                 go.Box(
                     y=_s.to_list(),
                     name=f"{_asset} / {_label}",
@@ -303,19 +303,13 @@ def cell_horizon_chart(data):
                 )
             )
 
-    fig.update_layout(
+    _fig.update_layout(
         title="Sharpe Ratio Distribution by Horizon (500 paths each)",
         yaxis_title="Simulated Annualised Sharpe",
         xaxis_title="Asset / Horizon",
         height=480,
     )
-    return (fig,)
-
-
-@app.cell
-def cell_horizon_chart_show(fig) -> None:
-    """Display horizon sensitivity chart."""
-    fig
+    _fig
     return
 
 

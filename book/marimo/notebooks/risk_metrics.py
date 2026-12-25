@@ -126,17 +126,17 @@ def cell_tail_table(var_5, cvar_5, tail, serenity, data) -> None:
 
 
 @app.cell
-def cell_var_chart(data):
+def cell_var_chart(data) -> None:
     """Plot daily return distribution with VaR/CVaR annotations."""
     _var_5 = data.stats.value_at_risk(alpha=0.05)
     _cvar_5 = data.stats.conditional_value_at_risk(confidence=0.95)
 
-    fig_var = go.Figure()
+    _fig_var = go.Figure()
     _all_df = data.all
 
     for _asset in data.assets:
         _returns = _all_df[_asset].drop_nulls().cast(pl.Float64).to_list()
-        fig_var.add_trace(
+        _fig_var.add_trace(
             go.Histogram(
                 x=_returns,
                 name=_asset,
@@ -145,33 +145,27 @@ def cell_var_chart(data):
                 histnorm="probability",
             )
         )
-        fig_var.add_vline(
+        _fig_var.add_vline(
             x=_var_5[_asset],
             line_dash="dash",
             annotation_text=f"{_asset} VaR",
             annotation_position="top right",
         )
-        fig_var.add_vline(
+        _fig_var.add_vline(
             x=_cvar_5[_asset],
             line_dash="dot",
             annotation_text=f"{_asset} CVaR",
             annotation_position="top left",
         )
 
-    fig_var.update_layout(
+    _fig_var.update_layout(
         title="Daily Return Distribution with VaR (dashed) and CVaR (dotted) at 5%",
         xaxis_title="Daily Return",
         yaxis_title="Probability",
         barmode="overlay",
         height=440,
     )
-    return (fig_var,)
-
-
-@app.cell
-def cell_var_chart_show(fig_var) -> None:
-    """Display VaR chart."""
-    fig_var
+    _fig_var
     return
 
 
@@ -489,14 +483,14 @@ def cell_bench_table(greeks, up_cap, down_cap, ir, r2, data) -> None:
 
 
 @app.cell
-def cell_capture_chart(data, bench_series):
+def cell_capture_chart(data, bench_series) -> None:
     """Plot up vs down capture scatter."""
     _up_cap = data.stats.up_capture(benchmark=bench_series)
     _down_cap = data.stats.down_capture(benchmark=bench_series)
 
-    fig_cap = go.Figure()
+    _fig_cap = go.Figure()
     for _asset in data.assets:
-        fig_cap.add_trace(
+        _fig_cap.add_trace(
             go.Scatter(
                 x=[_down_cap[_asset]],
                 y=[_up_cap[_asset]],
@@ -511,7 +505,7 @@ def cell_capture_chart(data, bench_series):
     # Diagonal: up = down capture (neutral)
     lo = min(list(_down_cap.values()) + list(_up_cap.values())) * 0.9
     hi = max(list(_down_cap.values()) + list(_up_cap.values())) * 1.1
-    fig_cap.add_trace(
+    _fig_cap.add_trace(
         go.Scatter(
             x=[lo, hi],
             y=[lo, hi],
@@ -522,19 +516,13 @@ def cell_capture_chart(data, bench_series):
         )
     )
 
-    fig_cap.update_layout(
+    _fig_cap.update_layout(
         title="Up vs Down Capture vs SPY<br><sup>Above the diagonal = better relative performance</sup>",
         xaxis_title="Down Capture Ratio",
         yaxis_title="Up Capture Ratio",
         height=440,
     )
-    return (fig_cap,)
-
-
-@app.cell
-def cell_capture_chart_show(fig_cap) -> None:
-    """Display capture ratio chart."""
-    fig_cap
+    _fig_cap
     return
 
 
