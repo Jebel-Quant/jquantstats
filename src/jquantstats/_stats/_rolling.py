@@ -275,7 +275,7 @@ class _RollingStatsMixin:
         if not isinstance(actual_window, int) or actual_window <= 0:
             raise NonPositiveWindowError("rolling_period")
         if not isinstance(actual_periods, int | float):
-            raise TypeError
+            raise TypeError(f"periods_per_year must be a number, got {type(actual_periods).__name__}")  # noqa: TRY003
         factor = _annualization_factor(actual_periods) if annualize else 1.0
         return self.all.select(
             [pl.col(name) for name in self._data.date_col]

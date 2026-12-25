@@ -219,9 +219,9 @@ def test_lagged_performance_plot_traces_and_log_scale(pf):
 
 def test_lagged_performance_plot_type_validation_raises(pf):
     """Lags must be a list of ints; other types or contents should raise TypeError."""
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match=r"^lags must be a list of integers, got tuple$"):
         _ = pf.plots.lagged_performance_plot(lags=(0, 1, 2))
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match=r"^lags must be a list of integers, got \[0, '1', 2\] \(list of int, str\)$"):
         _ = pf.plots.lagged_performance_plot(lags=[0, "1", 2])
 
 
@@ -244,11 +244,15 @@ def test_smoothed_holdings_performance_plot_traces_and_log_scale(pf):
 
 def test_smoothed_holdings_performance_plot_type_validation_raises(pf):
     """Windows must be a list of non-negative ints; invalid inputs raise TypeError."""
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match=r"^windows must be a list of non-negative integers, got tuple$"):
         _ = pf.plots.smoothed_holdings_performance_plot(windows=(0, 1, 2))
-    with pytest.raises(TypeError):
+    with pytest.raises(
+        TypeError, match=r"^windows must be a list of non-negative integers, got \[0, -1, 2\] \(list of int\)$"
+    ):
         _ = pf.plots.smoothed_holdings_performance_plot(windows=[0, -1, 2])
-    with pytest.raises(TypeError):
+    with pytest.raises(
+        TypeError, match=r"^windows must be a list of non-negative integers, got \[0, '2'\] \(list of int, str\)$"
+    ):
         _ = pf.plots.smoothed_holdings_performance_plot(windows=[0, "2"])
 
 
@@ -279,9 +283,9 @@ def test_lead_lag_ir_plot_swaps_when_start_greater_than_end(pf):
 
 def test_lead_lag_ir_plot_type_validation_raises(pf):
     """Non-integer start/end should raise TypeError in lead_lag_ir_plot."""
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match=r"^start must be an integer, got float$"):
         _ = pf.plots.lead_lag_ir_plot(start=-10.0, end=10)
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match=r"^end must be an integer, got str$"):
         _ = pf.plots.lead_lag_ir_plot(start=-10, end="19")
 
 

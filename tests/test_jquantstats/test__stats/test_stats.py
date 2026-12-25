@@ -1547,7 +1547,7 @@ def test_rolling_sortino_invalid_window_raises(stats):
 
 def test_rolling_volatility_invalid_periods_type_raises(stats):
     """rolling_volatility raises TypeError for non-numeric periods_per_year."""
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match=r"^periods_per_year must be a number, got str$"):
         stats.rolling_volatility(rolling_period=5, periods_per_year="252")  # type: ignore[arg-type]
 
 
