@@ -192,40 +192,32 @@ class _SummaryStatsMixin:
 
         Returns NaN when:
             Cells are ``float("nan")`` when the underlying metric is unavailable
-            for the data (e.g. no temporal index or a zero denominator). Any
-            other error in a metric propagates.
+            for the data (e.g. no temporal index or a zero denominator).
+            Errors in a metric propagate.
         """
         assets = [col for col, _ in self._data.items()]
 
-        def _safe(fn: Any) -> dict[str, Any]:
-            """Call *fn()* and return its result; return NaN for each asset on a zero denominator."""
-            try:
-                result: dict[str, Any] = fn()
-            except ZeroDivisionError:
-                return dict.fromkeys(assets, float("nan"))
-            return result
-
         metrics: dict[str, dict[str, Any]] = {
-            "avg_return": _safe(self.avg_return),
-            "avg_win": _safe(self.avg_win),
-            "avg_loss": _safe(self.avg_loss),
-            "win_rate": _safe(self.win_rate),
-            "profit_factor": _safe(self.profit_factor),
-            "payoff_ratio": _safe(self.payoff_ratio),
-            "monthly_win_rate": _safe(self.monthly_win_rate),
-            "best": _safe(self.best),
-            "worst": _safe(self.worst),
-            "volatility": _safe(self.volatility),
-            "sharpe": _safe(self.sharpe),
-            "skew": _safe(self.skew),
-            "kurtosis": _safe(self.kurtosis),
-            "value_at_risk": _safe(self.value_at_risk),
-            "conditional_value_at_risk": _safe(self.conditional_value_at_risk),
-            "max_drawdown": _safe(self.max_drawdown),
-            "avg_drawdown": _safe(self.avg_drawdown),
-            "max_drawdown_duration": _safe(self.max_drawdown_duration),
-            "calmar": _safe(self.calmar),
-            "recovery_factor": _safe(self.recovery_factor),
+            "avg_return": self.avg_return(),
+            "avg_win": self.avg_win(),
+            "avg_loss": self.avg_loss(),
+            "win_rate": self.win_rate(),
+            "profit_factor": self.profit_factor(),
+            "payoff_ratio": self.payoff_ratio(),
+            "monthly_win_rate": self.monthly_win_rate(),
+            "best": self.best(),
+            "worst": self.worst(),
+            "volatility": self.volatility(),
+            "sharpe": self.sharpe(),
+            "skew": self.skew(),
+            "kurtosis": self.kurtosis(),
+            "value_at_risk": self.value_at_risk(),
+            "conditional_value_at_risk": self.conditional_value_at_risk(),
+            "max_drawdown": self.max_drawdown(),
+            "avg_drawdown": self.avg_drawdown(),
+            "max_drawdown_duration": self.max_drawdown_duration(),
+            "calmar": self.calmar(),
+            "recovery_factor": self.recovery_factor(),
         }
 
         rows: list[dict[str, Any]] = [
