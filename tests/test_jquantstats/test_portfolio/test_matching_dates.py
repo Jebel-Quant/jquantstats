@@ -102,3 +102,10 @@ def test_frames_without_dates_still_work() -> None:
     positions = numbers.with_columns(A=1.0)
     assert Portfolio.from_cash_position(prices=prices, cash_position=positions, aum=1e4).nav_accumulated.height == N
     assert Portfolio(prices=PRICES.select("A"), cashposition=positions, aum=1e4).nav_accumulated.height == N
+
+
+def test_realized_costs_without_dates_are_paired_by_row() -> None:
+    """There is nothing to compare then."""
+    costs = [0.0, 1.0, 0.0, 2.0, 0.0]
+    portfolios = [_from_costs(PRICES, _frame(costs, dates)) for dates in (DATES, None)]
+    assert portfolios[0].profit["profit"].to_list() == portfolios[1].profit["profit"].to_list()

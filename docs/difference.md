@@ -108,7 +108,9 @@ not just *that* it did.
 an asset → group mapping (sector, region, asset class). Against a benchmark it
 gives the Brinson-Fachler **allocation**, **selection** and **interaction**
 effects, with the uninvested remainder as an explicit `cash` group so the
-effects add up exactly to the active return even for a levered book.
+effects add up exactly to the active return even for a levered book. The
+benchmark weights may be given for some dates only, such as month ends; in
+between they drift with the prices.
 `group_attribution_summary()` links the periods (arithmetic for a fixed-notional
 book, Carino for a compounding one) and `plots.group_attribution_plot()` draws
 the result.

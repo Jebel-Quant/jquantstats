@@ -40,11 +40,14 @@ def test_one_date_out_of_order_is_named() -> None:
     assert (caught.value.previous, caught.value.current) == (DATES[2], DATES[1])
 
 
-@pytest.mark.parametrize("change", [pl.col("date").reverse(), pl.col("date").dt.offset_by("1y")])
-def test_benchmark_weights_with_other_dates_raise(change: pl.Expr) -> None:
-    """Weights are paired with the prices by row, so their dates must match."""
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [(pl.col("date").reverse(), UnsortedDatesError), (pl.col("date").dt.offset_by("1y"), DateMismatchError)],
+)
+def test_benchmark_weights_with_other_dates_raise(change: pl.Expr, error: type[ValueError]) -> None:
+    """Every date must be in the prices, and in ascending order."""
     portfolio = Portfolio(prices=PRICES, cashposition=POSITIONS, aum=1e4)
-    with pytest.raises(DateMismatchError, match="benchmark_weights and prices"):
+    with pytest.raises(error, match="benchmark_weights"):
         portfolio.group_attribution(GROUPS, benchmark_weights=WEIGHTS.with_columns(change))
 
 
