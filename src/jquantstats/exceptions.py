@@ -99,6 +99,29 @@ class MissingDateColumnError(JQuantStatsError, ValueError):
         self.available = available
 
 
+class DatesRequiredError(MissingDateColumnError):
+    """Raised when a method needs dates and the data has only row numbers.
+
+    Subclasses `MissingDateColumnError`, which some of these methods raised
+    before.
+
+    Args:
+        method: Name of the method that needs dates.
+
+    Examples:
+        >>> raise DatesRequiredError("monthly_returns")
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.DatesRequiredError: monthly_returns needs dates, but the data has none
+    """
+
+    def __init__(self, method: str) -> None:
+        """Initialize with the name of the method that needs dates."""
+        super().__init__(method)
+        self.args = (f"{method} needs dates, but the data has none",)
+        self.method = method
+
+
 class InvalidDateColumnError(JQuantStatsError, ValueError):
     """Raised when a date column holds values that are not recognised as dates.
 

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from ..._compounding import check_compoundable
-from ..._periods import period_return
+from ..._periods import period_return, require_dates
 from .._spec import Axis, BoxSeries, FigureSpec, HistogramSeries, HoverSpec, Panel
 from .._style import ticker_colors
 
@@ -132,9 +132,13 @@ def distribution_spec(data: DataLike, title: str, compounded: bool) -> FigureSpe
     Returns:
         FigureSpec: One side-by-side panel per asset, sharing a vertical scale.
 
+    Raises:
+        DatesRequiredError: If the data has no dates.
+
     """
     df = data.all
     date_col, tickers = _split_columns(df)
+    require_dates(df[date_col], "distribution")
     if compounded:
         check_compoundable(df, tickers)
     colors = ticker_colors(tickers)

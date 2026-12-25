@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, cast
 import polars as pl
 
 from ._compounding import check_compoundable
-from ._periods import aggregate_periods, period_interval, period_return
+from ._periods import aggregate_periods, period_interval, period_return, require_dates
 from ._truncate import resolve_bounds
 
 if TYPE_CHECKING:
@@ -85,9 +85,11 @@ class _ReshapeMixin:
 
         Raises:
             ValueError: If *every* is not a known frequency or a Polars interval.
+            DatesRequiredError: If the data has no dates.
 
         """
         interval = period_interval(every)
+        require_dates(self.index.to_series(0), "resample")
 
         def resample_frame(dframe: pl.DataFrame) -> pl.DataFrame:
             """Resample a single DataFrame to the target frequency using compound returns."""

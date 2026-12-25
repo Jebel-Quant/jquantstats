@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from .._compounding import check_compoundable
-from .._periods import frequency_interval
+from .._periods import frequency_interval, require_dates
 from ._core import _drawdown_series, _to_float, columnwise_stat
 from ._internals import _comp_return, _track_record
 
@@ -150,10 +150,8 @@ class _ReportingStatsMixin:
 
         Raises:
             ValueError: If *aggregate* is an unrecognised string.
-
-        Note:
-            Requires a temporal (Date / Datetime) index when *aggregate* is not
-            ``None``; falls back to the raw per-period mean otherwise.
+            DatesRequiredError: If *aggregate* is given and the data has no
+                dates.
 
         Returns NaN when:
             Entries are ``float("nan")`` when an asset has no non-null
@@ -178,9 +176,8 @@ class _ReportingStatsMixin:
         interval = frequency_interval(aggregate)
 
         all_df = self.all
-        date_col_name = self._data.date_col[0] if self._data.date_col else None
-        if date_col_name is None or not all_df[date_col_name].dtype.is_temporal():
-            return _raw_expected_returns()
+        date_col_name = self._data.date_col[0]
+        require_dates(all_df[date_col_name], "expected_return with an aggregate")
 
         agg_expr = ((1.0 + pl.col("ret")).product() - 1.0) if compounded else pl.col("ret").sum()
 

@@ -11,8 +11,7 @@ import polars as pl
 from jquantstats._protocol import DataLike
 
 from .._compounding import check_compoundable
-from .._periods import aggregate_periods, period_interval, period_return
-from ..exceptions import MissingDateColumnError
+from .._periods import aggregate_periods, period_interval, period_return, require_dates
 
 __all__ = ["DataUtils"]
 
@@ -45,13 +44,9 @@ class DataUtils:
         return list(self._data.returns.columns)
 
     def _require_temporal_index(self, method: str) -> str:
-        """Raise MissingDateColumnError if the index is not temporal, else return date col name."""
-        date_cols = self._data.date_col
-        if not date_cols:
-            raise MissingDateColumnError(method)  # pragma: no cover
-        date_col = date_cols[0]
-        if not self._data.index[date_col].dtype.is_temporal():
-            raise MissingDateColumnError(method)
+        """Raise DatesRequiredError if the index has no dates, else return the name of the date column."""
+        date_col = self._data.date_col[0]
+        require_dates(self._data.index[date_col], method)
         return date_col
 
     # ── public API ────────────────────────────────────────────────────────────
@@ -193,7 +188,7 @@ class DataUtils:
         """Aggregate returns by a calendar period.
 
         Requires a temporal (Date/Datetime) index; raises
-        `MissingDateColumnError` for integer-indexed data.
+        `DatesRequiredError` for integer-indexed data.
 
         Args:
             period: Aggregation period, as a Polars interval (``"1d"``,
@@ -212,6 +207,7 @@ class DataUtils:
 
         Raises:
             ValueError: If *period* is not one of these.
+            DatesRequiredError: If the data has no dates.
 
         """
         date_col = self._require_temporal_index("group_returns")

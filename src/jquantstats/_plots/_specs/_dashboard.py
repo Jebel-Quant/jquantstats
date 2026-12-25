@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from ..._compounding import check_compoundable
-from ..._periods import aggregate_periods, period_return
+from ..._periods import aggregate_periods, period_return, require_dates
 from .._spec import Axis, BarSeries, FigureSpec, HoverSpec, LineSeries, Panel, RefLine
 from .._style import hex_to_rgba, ticker_colors
 
@@ -78,9 +78,13 @@ def data_snapshot_spec(data: DataLike, log_scale: bool) -> FigureSpec:
     Returns:
         FigureSpec: Three stacked panels sharing an x-axis.
 
+    Raises:
+        DatesRequiredError: If the data has no dates.
+
     """
     returns = data.all
     date_col, tickers = _split_columns(returns)
+    require_dates(returns[date_col], "snapshot")
     check_compoundable(returns, tickers)
     colors = ticker_colors(tickers)
     light = {ticker: hex_to_rgba(colors[ticker], _LIGHT_ALPHA) for ticker in tickers}

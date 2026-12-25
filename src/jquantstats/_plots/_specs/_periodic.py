@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from ..._compounding import check_compoundable
-from ..._periods import aggregate_periods, period_return
+from ..._periods import aggregate_periods, period_return, require_dates
 from .._spec import Axis, BarSeries, FigureSpec, HeatmapGrid, HoverSpec, Panel
 from .._style import bar_colors, ticker_colors, yearly_bar_colors
 
@@ -117,9 +117,13 @@ def yearly_returns_spec(data: DataLike, title: str, compounded: bool) -> FigureS
     Returns:
         FigureSpec: One grouped bar series per asset, over a year axis.
 
+    Raises:
+        DatesRequiredError: If the data has no dates.
+
     """
     df = data.all
     date_col, tickers = _split_columns(df)
+    require_dates(df[date_col], "yearly_returns")
     if compounded:
         check_compoundable(df, tickers)
     colors = ticker_colors(tickers)
@@ -163,9 +167,13 @@ def monthly_returns_spec(data: DataLike, title: str, compounded: bool) -> Figure
     Returns:
         FigureSpec: One bar series per asset, coloured by sign.
 
+    Raises:
+        DatesRequiredError: If the data has no dates.
+
     """
     df = data.all
     date_col, tickers = _split_columns(df)
+    require_dates(df[date_col], "monthly_returns")
     if compounded:
         check_compoundable(df, tickers)
 
@@ -220,9 +228,13 @@ def monthly_heatmap_spec(data: DataLike, title: str, compounded: bool, asset: st
     Returns:
         FigureSpec: A single year-by-month grid.
 
+    Raises:
+        DatesRequiredError: If the data has no dates.
+
     """
     df = data.all
     date_col, tickers = _split_columns(df)
+    require_dates(df[date_col], "monthly_heatmap")
     col = asset if asset in tickers else tickers[0]
     if compounded:
         check_compoundable(df, [col])
