@@ -25,9 +25,10 @@ def _portfolio(prices: list[float | None], units: list[float | None], dated: boo
 
 def _traded(portfolio: Portfolio) -> list[float]:
     """Return the traded value per row, which costs and turnover have to agree on."""
-    costs = (portfolio.position_delta_costs["cost"] / 0.01).to_list()
-    assert (portfolio.turnover["turnover"] * 1000.0).to_list() == pytest.approx(costs)
-    return costs
+    units = portfolio.position_delta_costs["cost"] / 0.01
+    traded = (units * portfolio.prices["A"].abs()).fill_null(0.0).to_list()
+    assert (portfolio.turnover["turnover"] * 1000.0).to_list() == pytest.approx(traded)
+    return traded
 
 
 @pytest.mark.parametrize("empty", [0.0, None, math.nan])
@@ -74,6 +75,21 @@ def test_asset_that_starts_later() -> None:
 def test_negative_prices() -> None:
     """A trade at a negative price still costs money."""
     assert _traded(_portfolio([10.0, -10.0, -20.0], [1.0, 2.0, 4.0])) == pytest.approx([0, 10, 40])
+
+
+@pytest.mark.parametrize("price", [1.0, 100.0, 5000.0, -20.0])
+def test_cost_per_unit_does_not_depend_on_the_price(price: float) -> None:
+    """Ten shares at 0.01 cost 0.10 (issue #1165)."""
+    portfolio = _portfolio([price] * 3, [0.0, 10.0, 0.0])
+    assert portfolio.position_delta_costs["cost"].to_list() == pytest.approx([0.0, 0.1, 0.1])
+    assert portfolio.net_cost_nav["NAV_accumulated_net"].to_list() == pytest.approx([1000.0, 999.9, 999.8])
+
+
+def test_turnover_bps_replaces_a_cost_on_the_traded_value() -> None:
+    """Charging 100 bps equals the former cost of 0.01 per unit of traded value."""
+    portfolio = _portfolio([100.0, 110.0, 90.0], [5.0, 7.0, 3.0])
+    cost = portfolio.returns["returns"] - portfolio.cost_adjusted_returns(100.0)["returns"]
+    assert (cost * 1000.0).to_list() == pytest.approx([0.0, 2.2, 3.6])
 
 
 def test_whole_numbers() -> None:

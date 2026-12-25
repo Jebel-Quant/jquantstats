@@ -4,7 +4,7 @@ This module provides `CostModel`, a single abstraction that covers both
 cost models available in `Portfolio`:
 
 **Model A — position-delta** (``cost_per_unit``)
-    One-way cost per unit of traded notional (e.g. £0.01 per share).  Best for
+    One-way cost per unit traded (e.g. £0.01 per share).  Best for
     equity portfolios where cost scales with shares traded.
 
 **Model B — turnover-bps** (``cost_bps``)
@@ -52,7 +52,7 @@ class CostModel:
     Portfolio factory method instead of specifying the raw float parameters.
 
     Attributes:
-        cost_per_unit: One-way cost per unit of position change (Model A).
+        cost_per_unit: One-way cost per unit (share) traded (Model A).
             Defaults to 0.0.
         cost_bps: One-way cost in basis points of AUM turnover (Model B).
             Defaults to 0.0.
@@ -90,8 +90,8 @@ class CostModel:
         """Create a Model A (position-delta) cost model.
 
         Args:
-            cost: One-way cost per unit of position change.  Must be
-                non-negative.
+            cost: One-way cost per unit (share) traded, in the currency of
+                the prices.  Must be non-negative.
 
         Returns:
             A `CostModel` with ``cost_per_unit=cost`` and

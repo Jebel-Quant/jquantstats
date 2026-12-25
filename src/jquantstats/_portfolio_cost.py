@@ -8,7 +8,7 @@ import numpy as np
 import polars as pl
 
 from ._portfolio_base import _PortfolioMembers
-from ._portfolio_turnover import _traded_notional
+from ._portfolio_turnover import _traded_units
 from ._stats._core import _std_is_negligible
 from .exceptions import InvalidMaxBpsError, NegativeAnnualFeeError, NegativeCostBpsError
 
@@ -22,12 +22,12 @@ class PortfolioCostMixin(_PortfolioMembers):
 
         Computes the per-period cost as::
 
-            cost_t = sum_i( |u_{i,t} - u_{i,t-1}| * |p_{i,t}| ) * cost_per_unit
+            cost_t = sum_i( |u_{i,t} - u_{i,t-1}| ) * cost_per_unit
 
-        where ``u_{i,t}`` are the units held of asset *i* at time *t*,
-        ``p_{i,t}`` is its price and ``cost_per_unit`` is the one-way cost per
-        unit of traded notional.  These are the trades that `turnover` counts,
-        so a price move alone costs nothing.  A missing position counts as
+        where ``u_{i,t}`` are the units (shares) held of asset *i* at time
+        *t*, i.e. its cash position divided by its price, and
+        ``cost_per_unit`` is the one-way cost per unit traded.  These are the
+        trades that `turnover` counts, so a price move alone costs nothing.  A missing position counts as
         zero, and an asset that stops trading while it is held is never sold,
         so its exit costs nothing.
         The first row is always zero because there is no prior position to
@@ -42,14 +42,14 @@ class PortfolioCostMixin(_PortfolioMembers):
             >>> import polars as pl
             >>> from datetime import date
             >>> _d = [date(2020, 1, 1), date(2020, 1, 2), date(2020, 1, 3)]
-            >>> prices = pl.DataFrame({"date": _d, "A": [100.0, 110.0, 121.0]})
-            >>> pos = pl.DataFrame({"date": _d, "A": [1000.0, 1200.0, 900.0]})
-            >>> pf = Portfolio(prices=prices, cashposition=pos, aum=1e5, cost_per_unit=0.01)
+            >>> prices = pl.DataFrame({"date": _d, "A": [100.0, 110.0, 125.0]})
+            >>> units = pl.DataFrame({"date": _d, "A": [10.0, 20.0, 5.0]})
+            >>> pf = Portfolio.from_position(prices, units, aum=1e5, cost_per_unit=0.01)
             >>> [round(cost, 6) for cost in pf.position_delta_costs["cost"].to_list()]
-            [0.0, 1.0, 4.2]
+            [0.0, 0.1, 0.15]
         """
         units = self.units
-        traded = pl.select(_traded_notional(self.prices[a], units[a]).alias(a) for a in self.assets)
+        traded = pl.select(_traded_units(self.prices[a], units[a]).alias(a) for a in self.assets)
         cost = traded.select((pl.sum_horizontal(pl.all()) * self.cost_per_unit).alias("cost"))
         if "date" in self.cashposition.columns:
             return cost.insert_column(0, self.cashposition["date"])
@@ -62,7 +62,7 @@ class PortfolioCostMixin(_PortfolioMembers):
         Deducts `position_delta_costs` from daily portfolio profit and
         computes the running cumulative sum offset by AUM.  The result
         represents the realised NAV path a strategy would achieve after paying
-        ``cost_per_unit`` on every unit of position change.
+        ``cost_per_unit`` on every unit traded.
 
         When ``cost_per_unit`` is zero the result equals `nav_accumulated`.
 

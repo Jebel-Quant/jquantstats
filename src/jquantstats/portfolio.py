@@ -157,7 +157,7 @@ class Portfolio(
     Two independent cost models are provided. They are not interchangeable:
 
     **Model A — position-delta (stateful, set at construction):**
-        ``cost_per_unit: float``  — one-way cost per unit of position change (e.g. 0.01 per share).
+        ``cost_per_unit: float``  — one-way cost per unit traded (e.g. 0.01 per share).
         Used by ``.position_delta_costs`` and ``.net_cost_nav``.
         Best for: equity portfolios where cost scales with shares traded.
 
@@ -382,7 +382,7 @@ class Portfolio(
             cash_position: Cash exposure per asset over time, either as a
                 DataFrame or as a Polars expression evaluated against *prices*.
             aum: Assets under management used as the base NAV offset.
-            cost_per_unit: One-way trading cost per unit of position change.
+            cost_per_unit: One-way trading cost per unit (share) traded.
                 Defaults to 0.0 (no cost).  Ignored when *cost_model* is given.
             cost_bps: One-way trading cost in basis points of AUM turnover.
                 Defaults to 0.0 (no cost).  Ignored when *cost_model* is given.
