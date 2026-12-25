@@ -12,6 +12,7 @@ from . import _group_attribution as _ga
 from ._cache import cached_in_slot
 from ._portfolio_base import _PortfolioMembers
 from ._portfolio_dates import _check_dates, _normalise_date_column
+from ._price_gaps import _clear_unpriced_positions
 from .exceptions import RowCountMismatchError
 
 if TYPE_CHECKING:
@@ -98,7 +99,8 @@ class PortfolioAttributionMixin(_PortfolioMembers):
 
         Computes the time-average of each asset's cash position (ignoring
         nulls/NaNs) and builds a new Portfolio with those constant weights
-        applied across time. Prices and AUM are preserved.
+        applied across time, on every day with a price. Prices and AUM are
+        preserved.
 
         The result is cached after first access so repeated calls are O(1).
 
@@ -111,6 +113,7 @@ class PortfolioAttributionMixin(_PortfolioMembers):
         const_position = self.cashposition.with_columns(
             pl.col(col).drop_nulls().drop_nans().mean().alias(col) for col in self.assets
         )
+        const_position = _clear_unpriced_positions(self.prices, const_position)
         return type(self).from_cash_position(
             self.prices,
             const_position,

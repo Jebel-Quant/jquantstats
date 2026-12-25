@@ -606,11 +606,40 @@ class UnpricedAssetError(JQuantStatsError, ValueError):
         problem = "no price" if price is None else f"a price of {price}"
         super().__init__(
             f"Asset {asset!r} has {problem} at {when}, but the portfolio holds this asset, so its profit is "
-            "undefined. Clean the prices first. To carry the last price over missing ones, use "
-            f"prices.with_columns(pl.col({asset!r}).fill_nan(None).forward_fill())."
+            "undefined. Correct the price at its source, or drop this date from prices and positions. To carry the "
+            "last price over short gaps, pass max_gap to the from_... constructor."
         )
         self.asset = asset
         self.price = price
+        self.when = when
+
+
+class UnpricedPositionError(JQuantStatsError, ValueError):
+    """Raised when there is a position on a day without a price.
+
+    Args:
+        frame_name: Descriptive name of the position frame.
+        asset: Name of the asset.
+        position: The position on that day.
+        when: The date of the position, or its row number without dates.
+
+    Examples:
+        >>> raise UnpricedPositionError("position", "A", 10.0, "2024-01-03")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.UnpricedPositionError: ...
+    """
+
+    def __init__(self, frame_name: str, asset: str, position: float, when: object) -> None:
+        """Initialize with the frame, the asset, its position and the date."""
+        super().__init__(
+            f"'{frame_name}' has a position of {position:g} in {asset!r} at {when}, but there is no price. "
+            "Leave the position empty or set it to zero on days without a price. To carry the last price over "
+            "short gaps, pass max_gap to the from_... constructor."
+        )
+        self.frame_name = frame_name
+        self.asset = asset
+        self.position = position
         self.when = when
 
 
@@ -690,6 +719,34 @@ class MuSchemaError(JQuantStatsError, ValueError):
         self.missing = missing
 
 
+class UnusablePriceError(JQuantStatsError, ValueError):
+    """Raised when a price of zero or infinity leaves the next return undefined.
+
+    Args:
+        frame_name: Name of the price frame, ``"prices"`` or ``"benchmark"``.
+        asset: Name of the asset.
+        price: The price.
+        when: The date of that price.
+
+    Examples:
+        >>> raise UnusablePriceError("prices", "A", 0.0, "2024-01-03")
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.UnusablePriceError: Asset 'A' in 'prices' has a price of 0.0 at 2024-01-03, ...
+    """
+
+    def __init__(self, frame_name: str, asset: str, price: float, when: object) -> None:
+        """Initialize with the frame, the asset, its price and the date."""
+        super().__init__(
+            f"Asset {asset!r} in {frame_name!r} has a price of {price} at {when}, so its returns are undefined. "
+            "If the price is really missing, replace it with null and pass null_strategy."
+        )
+        self.frame_name = frame_name
+        self.asset = asset
+        self.price = price
+        self.when = when
+
+
 class NullsInReturnsError(JQuantStatsError, ValueError):
     """Raised when null values are detected in returns (or benchmark) data.
 
@@ -705,6 +762,8 @@ class NullsInReturnsError(JQuantStatsError, ValueError):
         frame_name: Descriptive name of the frame that contains nulls
             (e.g. ``"returns"`` or ``"benchmark"``).
         columns: Names of the columns that contain at least one null.
+        prices: Whether the frame holds prices, for which the message suggests
+            ``max_gap``.
 
     Examples:
         >>> raise NullsInReturnsError("returns", ["Asset1", "Asset2"])
@@ -713,12 +772,13 @@ class NullsInReturnsError(JQuantStatsError, ValueError):
         jquantstats.exceptions.NullsInReturnsError: ...
     """
 
-    def __init__(self, frame_name: str, columns: list[str]) -> None:
+    def __init__(self, frame_name: str, columns: list[str], *, prices: bool = False) -> None:
         """Initialize with the frame name and the columns that contain nulls."""
+        filling = "a larger max_gap" if prices else "null_strategy='forward_fill'"
         cols_str = ", ".join(f"'{c}'" for c in columns)
         super().__init__(
             f"DataFrame '{frame_name}' contains null values in column(s): {cols_str}. "
-            f"Pass null_strategy='drop' or null_strategy='forward_fill' to handle nulls "
+            f"Pass null_strategy='drop' or {filling} to handle nulls "
             f"automatically, or clean the data before construction."
         )
         self.frame_name = frame_name

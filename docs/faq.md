@@ -21,6 +21,11 @@ data = Data.from_returns(returns=df, null_strategy="drop")  # drop rows with any
 data = Data.from_returns(returns=df, null_strategy="forward_fill")  # interior forward-fill
 ```
 
+For `Data.from_prices` the strategies are `"raise"` and `"drop"`. It drops the
+date before it computes returns, so the price move across the gap is kept. To
+fill short gaps instead, see [`max_gap`](#how-are-missing-prices-handled). A
+price of zero or infinity raises `UnusablePriceError`.
+
 Or clean the frame yourself before construction. See
 [NaN vs null semantics](#what-is-the-difference-between-nan-and-null) below —
 they are *not* the same thing.
@@ -74,17 +79,33 @@ The profit of an asset needs a price in every row between its first and its
 last one. A missing price in between raises this error, and so does a price of
 zero or infinity, for every asset that the portfolio holds at any time. The error
 comes when the profit is first needed (`profit`, `stats`, `report`), not at
-construction. Prices may be missing before an asset starts trading and after it
-stops. Negative prices are accepted, as some futures have them.
+construction. Negative prices are accepted, as some futures have them.
 
-Clean the prices first. To carry the last price over a gap, so that the profit
-is booked when the price returns:
+Correct the price at its source, [fill short gaps](#how-are-missing-prices-handled),
+or drop the date from both frames, so that the next profit covers the whole gap:
 
 ```python
 import polars as pl
 
-prices = prices.with_columns(pl.col(assets).fill_nan(None).forward_fill())
+keep = prices["A"].is_not_null()
+prices, positions = prices.filter(keep), positions.filter(keep)
 ```
+
+### `UnpricedPositionError: … has a position … but there is no price`
+
+You submitted a position for a day on which the asset has no price. This also
+holds before its first price and after its last one. Leave the position empty or
+set it to zero on those days:
+
+```python
+import polars as pl
+
+positions = positions.with_columns(pl.when(prices["A"].is_not_null()).then(pl.col("A")).alias("A"))
+```
+
+If the price is missing within a short gap, you can
+[fill it](#how-are-missing-prices-handled) instead. `lag`, `smoothed_holding`,
+`tilt` and `timing` remove the positions that they would move to such a day.
 
 ### `InfinitePositionError: The position in … is infinite at …`
 
@@ -153,6 +174,31 @@ compound. A value that has gone below zero has no growth rate. Statistics that
 do not compound (`sharpe`, `volatility`, `avg_return`, …) still work, and
 `compounded=False` adds returns up instead where a method offers it. A return of
 exactly -100% is a total loss and is accepted.
+
+### How are missing prices handled?
+
+`max_gap` sets how many consecutive missing prices of an asset may be filled. It
+defaults to 0, so nothing is filled unless you ask for it. `Data.from_prices` and
+the `from_...` constructors of `Portfolio` have it:
+
+```python
+data = Data.from_prices(prices, max_gap=2)
+portfolio = Portfolio.from_position(prices, position, aum=1e6, max_gap=2)
+```
+
+- The last price is carried forward, so no future price is used. The return is
+  zero in the gap, and the move is booked when the price returns.
+- A gap counts rows, not calendar days. A date that is not in the table at all is
+  not a gap.
+- A gap longer than `max_gap` is not filled at all. In a portfolio that holds the
+  asset, it raises an error. `Data.from_prices` applies its `null_strategy`,
+  which leaves the returns next to the gap empty by default.
+- Prices missing before the first or after the last one are never filled.
+- `Portfolio.from_weights` may rebalance in a filled gap, and then trades at the
+  price that was carried forward.
+- `Portfolio.from_cash_position` fills the prices only. A cash position that is
+  missing in the gap still counts as zero, which loses the move across the gap.
+  If you computed it from the prices, use `from_position` instead.
 
 ### What is the difference between NaN and null?
 

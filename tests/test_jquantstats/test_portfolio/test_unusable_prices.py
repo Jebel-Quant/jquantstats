@@ -9,7 +9,7 @@ import polars as pl
 import pytest
 
 from jquantstats import Portfolio
-from jquantstats.exceptions import InfinitePositionError, UnpricedAssetError
+from jquantstats.exceptions import InfinitePositionError, UnpricedAssetError, UnpricedPositionError
 
 DATES = [date(2024, 1, 1) + timedelta(days=i) for i in range(5)]
 GOOD = [100.0, 110.0, 121.0, 133.1, 146.41]
@@ -33,19 +33,20 @@ def _nav(portfolio: Portfolio) -> float:
 @pytest.mark.parametrize("bad", [None, math.nan, 0.0, math.inf])
 def test_unusable_price_raises(bad: float | None) -> None:
     """The error names the asset and the date."""
-    portfolio = _portfolio([*GOOD[:2], bad, *GOOD[3:]])
+    missing = bad is None or math.isnan(bad)
+    portfolio = _portfolio([*GOOD[:2], bad, *GOOD[3:]], [1e3, 1e3, None if missing else 1e3, 1e3, 1e3])
     for request in (lambda: portfolio.profit, lambda: portfolio.stats, lambda: portfolio.report.to_html()):
         with pytest.raises(UnpricedAssetError, match=r"'A' has .* at 2024-01-03") as caught:
             request()
     assert caught.value.asset == "A"
     assert caught.value.when == DATES[2]
-    assert caught.value.price == (None if bad is None or math.isnan(bad) else bad)
+    assert caught.value.price == (None if missing else bad)
 
 
 def test_error_without_dates_names_the_row() -> None:
     """Without dates the row number is shown."""
     prices = pl.DataFrame({"A": [100.0, None, 120.0]})
-    portfolio = Portfolio(prices=prices, cashposition=pl.DataFrame({"A": [1000.0] * 3}), aum=1e4)
+    portfolio = Portfolio(prices=prices, cashposition=pl.DataFrame({"A": [1000.0, None, 1000.0]}), aum=1e4)
     with pytest.raises(UnpricedAssetError, match="has no price at row 1,"):
         _ = portfolio.profits
 
@@ -54,32 +55,29 @@ def test_error_without_dates_names_the_row() -> None:
 def test_units_do_not_hide_the_price(bad: float | None) -> None:
     """from_position multiplies by the bad price, which must not hide it."""
     prices = pl.DataFrame({"A": [100.0, bad, 120.0]})
-    portfolio = Portfolio.from_position(prices=prices, position=pl.DataFrame({"A": [10.0] * 3}), aum=1e4)
-    with pytest.raises(UnpricedAssetError):
-        _ = portfolio.profits
+    units = pl.DataFrame({"A": [10.0] * 3})
+    with pytest.raises((UnpricedAssetError, UnpricedPositionError)):
+        _ = Portfolio.from_position(prices=prices, position=units, aum=1e4).profits
 
 
-def test_filled_gap_gives_the_right_nav() -> None:
-    """The fix that the error suggests books the profit when the price returns."""
-    prices = pl.DataFrame({"A": [100.0, None, 120.0]}).with_columns(pl.col("A").forward_fill())
-    portfolio = Portfolio.from_position(prices=prices, position=pl.DataFrame({"A": [10.0] * 3}), aum=1e4)
+def test_dropping_the_date_gives_the_right_nav() -> None:
+    """The fix that the error suggests keeps the profit across the gap."""
+    prices = pl.DataFrame({"A": [100.0, None, 120.0]})
+    keep = prices["A"].is_not_null()
+    units = pl.DataFrame({"A": [10.0] * 3})
+    portfolio = Portfolio.from_position(prices=prices.filter(keep), position=units.filter(keep), aum=1e4)
     assert _nav(portfolio) == pytest.approx(10_200.0)
 
 
 def test_prices_may_start_late_and_end_early() -> None:
     """An asset that starts or stops trading is not a gap."""
-    assert _nav(_portfolio([None, 110.0, 121.0, 133.1, None])) == pytest.approx(10_200.0)
+    assert _nav(_portfolio([None, 110.0, 121.0, 133.1, None], [0.0, 1e3, 1e3, 1e3, None])) == pytest.approx(10_200.0)
 
 
 @pytest.mark.parametrize("positions", [[0.0] * 5, [None] * 5, [math.nan] * 5])
 def test_asset_that_is_never_held_needs_no_prices(positions: list[float | None]) -> None:
     """Without a position the prices do not matter."""
     assert _nav(_portfolio([100.0, None, 0.0, math.inf, 100.0], positions)) == 1e4
-
-
-def test_held_asset_without_any_price() -> None:
-    """An asset that does not trade in the whole period has no profit."""
-    assert _nav(_portfolio([None] * 5)) == 1e4
 
 
 def test_missing_positions_count_as_zero() -> None:

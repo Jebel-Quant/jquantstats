@@ -19,6 +19,7 @@ from ._cost_model import CostModel
 from ._portfolio_assets import _check_assets
 from ._portfolio_base import _PortfolioMembers
 from ._portfolio_dates import _asset_columns, _check_dates, _normalise_date_column
+from ._price_gaps import _check_submitted_positions, _fill_portfolio_prices
 from ._rebalance import simulate_rebalancing
 from .exceptions import (
     NegativeCostBpsError,
@@ -193,6 +194,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         cost_bps: float = 0.0,
         cost_model: CostModel | None = None,
         annual_fee: float = 0.0,
+        max_gap: int = 0,
     ) -> Self:
         """Create a Portfolio from per-asset risk positions.
 
@@ -228,6 +230,11 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             annual_fee: Flat annual management fee as a fraction of AUM
                 (e.g. 0.0085 for 85 bps p.a.).  Defaults to 0.0 (no fee).
                 Used as the default by `deduct_management_fee`.
+            max_gap: The longest gap in the prices of an asset to fill, as the
+                number of consecutive missing prices.  The last price is
+                carried forward.  A longer gap is not filled at all, nor are
+                missing prices before the first or after the last one.
+                Defaults to 0, which fills nothing.
 
         Returns:
             A Portfolio instance whose cash positions are risk_position
@@ -239,9 +246,14 @@ class PortfolioConstructorMixin(_PortfolioMembers):
                 if *vol_cap* is provided but is not positive and finite.
             PositionExprColumnError: If *risk_position* is an expression that
                 creates columns not present in *prices*.
+            RowCountMismatchError: If *prices* and *risk_position* differ in length.
             AssetMismatchError: If *prices* and *risk_position* have different
                 assets.
+            DateMismatchError: If both have dates and these differ.
+            UnpricedPositionError: If there is a position on a day without a
+                price.
         """
+        prices = _fill_portfolio_prices(prices, max_gap)
         if isinstance(risk_position, pl.Expr):
             risk_position = _evaluate_position_expr(prices, risk_position, "risk_position")
         if cost_model is not None:
@@ -250,6 +262,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         assets = _asset_columns(prices)
 
         _check_assets(prices, risk_position, "risk_position")
+        _check_submitted_positions(prices, risk_position, "risk_position")
         _validate_vol_cap(vol_cap)
         _validate_vola(vola, assets)
 
@@ -286,6 +299,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         cost_bps: float = 0.0,
         cost_model: CostModel | None = None,
         annual_fee: float = 0.0,
+        max_gap: int = 0,
     ) -> Self:
         """Create a Portfolio from share/unit positions.
 
@@ -310,6 +324,11 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             annual_fee: Flat annual management fee as a fraction of AUM
                 (e.g. 0.0085 for 85 bps p.a.).  Defaults to 0.0 (no fee).
                 Used as the default by `deduct_management_fee`.
+            max_gap: The longest gap in the prices of an asset to fill, as the
+                number of consecutive missing prices.  The last price is
+                carried forward.  A longer gap is not filled at all, nor are
+                missing prices before the first or after the last one.
+                Defaults to 0, which fills nothing.
 
         Returns:
             A Portfolio instance whose cash positions equal *position* x *prices*.
@@ -317,8 +336,12 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         Raises:
             PositionExprColumnError: If *position* is an expression that
                 creates columns not present in *prices*.
+            RowCountMismatchError: If *prices* and *position* differ in length.
             AssetMismatchError: If *prices* and *position* have different
                 assets.
+            DateMismatchError: If both have dates and these differ.
+            UnpricedPositionError: If there is a position on a day without a
+                price.
 
         Examples:
             >>> import polars as pl
@@ -329,10 +352,12 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             >>> pf.cashposition["A"].to_list()
             [1000.0, 1100.0, 1050.0]
         """
+        prices = _fill_portfolio_prices(prices, max_gap)
         if isinstance(position, pl.DataFrame):
             _check_assets(prices, position, "position")
         if isinstance(position, pl.Expr):
             position = _evaluate_position_expr(prices, position, "position")
+        _check_submitted_positions(prices, position, "position")
         assets = _asset_columns(prices)
         cash_position = position.with_columns((pl.col(asset) * prices[asset]).alias(asset) for asset in assets)
         return cls.from_cash_position(
@@ -354,6 +379,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         cost_bps: float = 0.0,
         compounding: bool = True,
         annual_fee: float = 0.0,
+        max_gap: int = 0,
     ) -> Self:
         """Create a Portfolio that rebalances to target weights on sparse dates.
 
@@ -397,6 +423,12 @@ class PortfolioConstructorMixin(_PortfolioMembers):
                 `returns` are measured against *aum*.
             annual_fee: Flat annual management fee as a fraction of AUM, used
                 as the default by `deduct_management_fee`.  Defaults to 0.0.
+            max_gap: The longest gap in the prices of an asset to fill, as the
+                number of consecutive missing prices.  The last price is
+                carried forward, and a rebalancing
+                in the gap trades at that price.  A longer gap is not filled at all, nor are
+                missing prices before the first or after the last one.
+                Defaults to 0, which fills nothing.
 
         Returns:
             A Portfolio whose cash positions are the simulated units times
@@ -426,6 +458,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             >>> [round(w, 2) for w in pf.weights["A"].to_list()]  # drifted on row 1
             [0.5, 0.55, 0.5]
         """
+        prices = _fill_portfolio_prices(prices, max_gap)
         if isinstance(weights, pl.Expr):
             weights = _evaluate_position_expr(prices, weights, "weights")
         _validate_aum(aum)
