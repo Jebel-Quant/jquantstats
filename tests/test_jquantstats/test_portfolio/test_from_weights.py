@@ -18,6 +18,7 @@ import pytest
 
 from jquantstats import Portfolio
 from jquantstats.exceptions import (
+    AssetMismatchError,
     NegativeCostBpsError,
     PositionExprColumnError,
     RebalancePriceError,
@@ -132,10 +133,10 @@ def test_cash_until_first_rebalancing() -> None:
     assert pf.nav_accumulated["NAV_accumulated"].to_list() == [1500.0, 1500.0, 1500.0, 1800.0]
 
 
-def test_null_and_missing_weights_on_a_rebalancing_row_mean_zero() -> None:
-    """A null inside a rebalancing row, or an absent asset column, is a zero target."""
+def test_null_weights_on_a_rebalancing_row_mean_zero() -> None:
+    """A null inside a rebalancing row, or a column without any weight, is a zero target."""
     prices = pl.DataFrame({"A": [100.0, 100.0], "B": [50.0, 50.0], "C": [10.0, 10.0]})
-    weights = pl.DataFrame({"A": [0.5, 1.0], "B": [0.5, None]})
+    weights = pl.DataFrame({"A": [0.5, 1.0], "B": [0.5, None], "C": [None, None]})
     pf = Portfolio.from_weights(prices, weights, aum=1000.0)
     assert pf.units.to_dict(as_series=False) == {"A": [5.0, 10.0], "B": [10.0, 0.0], "C": [0.0, 0.0]}
 
@@ -281,6 +282,14 @@ def test_rejects_unknown_weight_columns() -> None:
     """A weight with no price column cannot be traded."""
     with pytest.raises(WeightsColumnError, match="'Z'"):
         Portfolio.from_weights(pl.DataFrame({"A": [1.0]}), pl.DataFrame({"A": [1.0], "Z": [0.0]}), aum=1.0)
+
+
+@pytest.mark.parametrize("weights", [{"A": [1.0]}, {"A": [1.0], "B": ["0.5"]}], ids=["missing", "text"])
+def test_rejects_assets_without_weights(weights: dict[str, list]) -> None:
+    """Every asset needs a numeric column, so a misspelled name is not a zero weight."""
+    prices = pl.DataFrame({"A": [1.0], "B": [1.0]})
+    with pytest.raises(AssetMismatchError, match=r"weights has no numeric column for \['B'\]"):
+        Portfolio.from_weights(prices, pl.DataFrame(weights), aum=1.0)
 
 
 def test_rejects_expression_creating_columns() -> None:

@@ -415,6 +415,8 @@ class Portfolio(
                 creates columns not present in *prices* (e.g. via ``.alias``);
                 such expressions leave the original asset columns untouched,
                 silently treating raw prices as positions.
+            AssetMismatchError: If *prices* and *cash_position* have different
+                assets, or an expression does not cover every asset.
             UnpricedPositionError: If there is a position on a day without a
                 price.
         """
