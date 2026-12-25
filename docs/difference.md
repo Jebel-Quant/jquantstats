@@ -114,7 +114,7 @@ book, Carino for a compounding one) and `plots.group_attribution_plot()` draws
 the result.
 
 ### Position smoothing & correlations
-`smoothed_holding(n)` (rolling-average holdings) and `correlation()` across
+`smoothed_holding(n)` (rolling average of the units held) and `correlation()` across
 assets round out the position-aware toolkit.
 
 ---

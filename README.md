@@ -185,7 +185,7 @@ Two independent cost models, never accidentally combined:
 >>> pf_w = Portfolio.from_weights(prices=prices, weights=weights, aum=1_000_000, cost_bps=5.0)
 >>> paid = pf_w.realized_costs  # costs actually paid, already inside NAV and returns
 
->>> # Smooth noisy positions with a rolling mean
+>>> # Smooth noisy positions with a rolling mean of the units
 >>> pf_smooth = pf.smoothed_holding(n=5)
 ```
 
