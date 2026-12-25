@@ -353,11 +353,11 @@ def test_to_html_dateless_portfolio_omits_date_range(dateless_portfolio):
     assert "\u2192" not in html  # → (the date-range arrow)
 
 
-# ── _try_div exception handler ────────────────────────────────────────────────
+# ── chart exception handler ───────────────────────────────────────────────────
 
 
 def test_to_html_chart_unavailable_on_plot_error(multi_year_portfolio):
-    """_try_div catches plot exceptions and embeds a notice (lines 413-414)."""
+    """A chart that fails is replaced by a notice."""
     with patch.object(PortfolioPlots, "snapshot", side_effect=RuntimeError("boom")):
         html = multi_year_portfolio.report.to_html()
     assert 'class="chart-unavailable"' in html
