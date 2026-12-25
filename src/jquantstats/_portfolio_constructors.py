@@ -19,7 +19,13 @@ from ._cost_model import CostModel
 from ._portfolio_base import _PortfolioMembers
 from ._portfolio_dates import _check_dates, _normalise_date_column
 from ._rebalance import simulate_rebalancing
-from .exceptions import NegativeCostBpsError, PositionExprColumnError, RowCountMismatchError, WeightsColumnError
+from .exceptions import (
+    NegativeCostBpsError,
+    NonPositiveAumError,
+    PositionExprColumnError,
+    RowCountMismatchError,
+    WeightsColumnError,
+)
 
 
 def _evaluate_position_expr(prices: pl.DataFrame, expr: pl.Expr, param: str) -> pl.DataFrame:
@@ -46,6 +52,19 @@ def _evaluate_position_expr(prices: pl.DataFrame, expr: pl.Expr, param: str) -> 
     if extra:
         raise PositionExprColumnError(param, extra)
     return evaluated
+
+
+def _validate_aum(aum: float) -> None:
+    """Require a capital that is a finite, positive number.
+
+    Args:
+        aum: Assets under management.
+
+    Raises:
+        NonPositiveAumError: If *aum* is NaN, infinite, zero or negative.
+    """
+    if not math.isfinite(aum) or aum <= 0.0:
+        raise NonPositiveAumError(aum)
 
 
 def _validate_cost_bps(cost_bps: float) -> float:
@@ -110,10 +129,10 @@ def _validate_vol_cap(vol_cap: float | None) -> None:
         vol_cap: Candidate lower bound for the EWMA volatility estimate.
 
     Raises:
-        ValueError: If *vol_cap* is provided but not strictly positive.
+        ValueError: If *vol_cap* is provided but is not finite and strictly positive.
     """
-    if vol_cap is not None and vol_cap <= 0:
-        raise ValueError(f"vol_cap must be a positive number when provided, got {vol_cap!r}")  # noqa: TRY003
+    if vol_cap is not None and not (math.isfinite(vol_cap) and vol_cap > 0):
+        raise ValueError(f"vol_cap must be a positive, finite number when provided, got {vol_cap!r}")  # noqa: TRY003
 
 
 def _validate_vola(vola: int | dict[str, int], assets: list[str]) -> None:
@@ -216,7 +235,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         Raises:
             ValueError: If any span value in *vola* is ≤ 0, or if a key in a
                 *vola* dict does not match any numeric column in *prices*, or
-                if *vol_cap* is provided but is not positive.
+                if *vol_cap* is provided but is not positive and finite.
             PositionExprColumnError: If *risk_position* is an expression that
                 creates columns not present in *prices*.
         """
@@ -386,6 +405,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             RebalancePriceError: If an asset that is held or targeted has no
                 finite, positive price on a rebalancing row.
             NegativeCostBpsError: If *cost_bps* is negative.
+            NonPositiveAumError: If *aum* is not a finite, positive number.
 
         Examples:
             >>> import polars as pl
@@ -400,6 +420,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         """
         if isinstance(weights, pl.Expr):
             weights = _evaluate_position_expr(prices, weights, "weights")
+        _validate_aum(aum)
         cost_bps = _validate_cost_bps(cost_bps)
         assets = [col for col, dtype in prices.schema.items() if dtype.is_numeric()]
         target = _weights_matrix(prices, weights, assets)

@@ -27,17 +27,16 @@ Public API is unchanged:
 """
 
 import dataclasses
-import math
 from datetime import date, datetime
 from typing import Self, cast
 
 import polars as pl
 
 from ._cache import cached_in_slot
-from ._cost_model import CostModel
+from ._cost_model import CostModel, _validate_cost
 from ._plots import PortfolioPlots
 from ._portfolio_attribution import PortfolioAttributionMixin
-from ._portfolio_constructors import PortfolioConstructorMixin, _evaluate_position_expr
+from ._portfolio_constructors import PortfolioConstructorMixin, _evaluate_position_expr, _validate_aum
 from ._portfolio_cost import PortfolioCostMixin
 from ._portfolio_dates import _DATE_COLUMN, _check_dates, _normalise_date_column
 from ._portfolio_nav import PortfolioNavMixin
@@ -53,7 +52,6 @@ from .exceptions import (
     InvalidCashPositionTypeError,
     InvalidPricesTypeError,
     MissingReturnsColumnError,
-    NonPositiveAumError,
     RowCountMismatchError,
     UncleanSeriesError,
 )
@@ -281,6 +279,7 @@ class Portfolio(
             raise InvalidPricesTypeError(type(self.prices).__name__)
         if not isinstance(self.cashposition, pl.DataFrame):
             raise InvalidCashPositionTypeError(type(self.cashposition).__name__)
+        _validate_cost("cost_per_unit", self.cost_per_unit)
         # Canonicalise the date axis before anything downstream looks for it; the
         # mixins match ``'date'`` by name, so this must happen on every
         # construction path, including a direct ``Portfolio(...)`` call.
@@ -292,8 +291,7 @@ class Portfolio(
             object.__setattr__(self, "realized_costs", _normalise_date_column(self.realized_costs, "realized_costs"))
             if self.realized_costs.shape[0] != self.prices.shape[0]:
                 raise RowCountMismatchError(self.prices.shape[0], self.realized_costs.shape[0], "realized_costs")
-        if not math.isfinite(self.aum) or self.aum <= 0.0:
-            raise NonPositiveAumError(self.aum)
+        _validate_aum(self.aum)
         _check_dates(self.prices, self.cashposition, "cashposition")
         if self.realized_costs is not None:
             _check_dates(self.prices, self.realized_costs, "realized_costs")
