@@ -68,6 +68,20 @@ def _require_positive(n: int, period: int) -> None:
         raise ValueError("period must be a positive integer")  # noqa: TRY003
 
 
+def _path(returns: np.ndarray, length: int) -> np.ndarray:
+    """Compound returns to a path that starts at 1.0.
+
+    Args:
+        returns: Returns after the start.
+        length: Maximum number of points, including the start.
+
+    Returns:
+        np.ndarray: The path.
+
+    """
+    return np.cumprod(np.concatenate(([1.0], 1.0 + returns)))[:length]
+
+
 def montecarlo_spec(
     data: DataLike,
     n: int,
@@ -102,25 +116,22 @@ def montecarlo_spec(
     colors = ticker_colors(tickers)
 
     sample_len = min(period, df.height)
-    dates = df[date_col].tail(sample_len).to_list()
     steps = sample_len - 1  # every path starts at 1.0
     paths = data.stats._simulate_distribution(n=n, period=steps, seed=seed) if steps else {}
 
     lines = []
     for ticker in tickers:
-        trailing = (
-            df[ticker].tail(sample_len - 1).fill_null(0.0).cast(pl.Float64).to_numpy()
-            if sample_len > 1
-            else np.array([], dtype=np.float64)
-        )
+        # A stream that starts later or ends earlier is drawn on its own dates.
+        observed = df.select(date_col, pl.col(ticker).cast(pl.Float64)).drop_nulls(ticker).tail(sample_len)
+        dates = observed[date_col].to_list()
 
         for i in range(n):
-            draws = paths[ticker][i] if steps else trailing
+            draws = paths[ticker][i] if steps else np.array([], dtype=np.float64)
             lines.append(
                 LineSeries(
                     name=f"{ticker} Sim",
                     x=dates,
-                    y=np.cumprod(np.concatenate(([1.0], 1.0 + draws))),
+                    y=_path(draws, len(dates)),
                     color=hex_to_rgba(colors[ticker], alpha=_SIM_ALPHA),
                     width=_SIM_WIDTH,
                     # One legend entry for the whole bundle, not n of them.
@@ -140,7 +151,7 @@ def montecarlo_spec(
             LineSeries(
                 name=f"{ticker} Observed",
                 x=dates,
-                y=np.cumprod(np.concatenate(([1.0], 1.0 + trailing))),
+                y=_path(observed[ticker].to_numpy()[1:], len(dates)),
                 color=colors[ticker],
                 width=_OBSERVED_WIDTH,
                 legend_group=f"{ticker}_obs",
@@ -248,7 +259,7 @@ def montecarlo_distribution_spec(
                 ),
             )
         )
-        history = df[ticker].tail(period).cast(pl.Float64).drop_nulls().drop_nans().to_numpy()
+        history = df[ticker].cast(pl.Float64).drop_nulls().drop_nans().tail(period).to_numpy()
         observed = _metric_value(history, metric_key, data._periods_per_year)
         if math.isfinite(observed):
             ref_lines.append(

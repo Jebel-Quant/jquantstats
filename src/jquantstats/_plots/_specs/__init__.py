@@ -27,7 +27,6 @@ from ._montecarlo import montecarlo_spec as montecarlo_spec
 from ._periodic import daily_returns_spec as daily_returns_spec
 from ._periodic import monthly_heatmap_spec as monthly_heatmap_spec
 from ._periodic import monthly_returns_spec as monthly_returns_spec
-from ._periodic import period_agg_exprs as period_agg_exprs
 from ._periodic import yearly_returns_spec as yearly_returns_spec
 from ._rolling import annual_sharpe_spec as annual_sharpe_spec
 from ._rolling import portfolio_rolling_sharpe_spec as portfolio_rolling_sharpe_spec
@@ -60,7 +59,6 @@ __all__ = [
     "monthly_heatmap_spec",
     "monthly_returns_heatmap_spec",
     "monthly_returns_spec",
-    "period_agg_exprs",
     "portfolio_rolling_sharpe_spec",
     "portfolio_rolling_volatility_spec",
     "portfolio_snapshot_spec",
