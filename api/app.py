@@ -159,7 +159,9 @@ async def _read_csv(upload: UploadFile, label: str) -> pl.DataFrame:
         limit_mib = MAX_UPLOAD_BYTES // (1024 * 1024)
         raise HTTPException(status_code=413, detail=f"{label}: file exceeds {limit_mib} MiB limit")
     try:
-        frame = pl.read_csv(raw)
+        # Dates left as text would lose the monthly heatmap and annualise every
+        # statistic with 252 periods per year, whatever the data's frequency.
+        frame = pl.read_csv(raw, try_parse_dates=True)
     except Exception as exc:
         logger.warning("rejected %s upload: CSV parse failed: %s", label, exc)
         raise HTTPException(status_code=400, detail=f"{label}: file is not valid CSV") from exc

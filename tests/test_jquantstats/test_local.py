@@ -10,6 +10,7 @@ import math
 import random
 from datetime import date, timedelta
 
+import polars as pl
 import pytest
 
 pytest.importorskip("fastapi", reason="fastapi not installed (pip install jquantstats[api])")
@@ -18,6 +19,8 @@ from fastapi import HTTPException, UploadFile
 from starlette.testclient import TestClient
 
 from api.app import app
+from jquantstats import Portfolio
+from jquantstats._reports._portfolio import _stats_table_html
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -134,6 +137,24 @@ def test_report_html_is_non_empty(client: TestClient, csv_files: dict[str, bytes
         },
     )
     assert len(response.text) > 1_000
+
+
+@pytest.mark.parametrize("date_format", ["%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%d/%m/%Y"])
+def test_report_uses_the_dates_in_the_upload(client: TestClient, date_format: str) -> None:
+    """Weekly data gets every chart, and the same statistics as the library gives for real dates."""
+    days = [date(2021, 1, 4) + timedelta(weeks=i) for i in range(120)]
+    prices = pl.DataFrame({"date": days, "A": _simulate_prices(120, start=100.0, daily_vol=0.02, seed_offset=0)})
+    positions = pl.DataFrame({"date": days, "A": [500_000.0] * 120})
+    as_text = pl.col("date").cast(pl.Datetime).dt.strftime(date_format)
+    files = {
+        name: (f"{name}.csv", frame.with_columns(as_text).write_csv(), "text/csv")
+        for name, frame in (("prices", prices), ("positions", positions))
+    }
+    response = client.post("/report", files=files)
+    assert response.status_code == 200
+    assert '<p class="chart-unavailable">' not in response.text
+    expected = Portfolio.from_cash_position(prices=prices, cash_position=positions, aum=AUM)
+    assert _stats_table_html(expected.stats.summary()) in response.text
 
 
 def test_report_accepts_custom_aum(client: TestClient, csv_files: dict[str, bytes]) -> None:
