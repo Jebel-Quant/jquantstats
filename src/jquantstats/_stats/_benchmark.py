@@ -176,6 +176,10 @@ class _BenchmarkStatsMixin:
         ratio, which divides by total volatility, the Treynor ratio divides by
         beta — making it most meaningful for well-diversified portfolios.
 
+        QuantStats divides the *total* compounded return by beta instead, so
+        its value grows with the length of the sample. The two agree only over
+        exactly one year of data.
+
         Args:
             series (pl.Series): The returns series for one asset.
             periods (int | float, optional): Periods per year for CAGR
