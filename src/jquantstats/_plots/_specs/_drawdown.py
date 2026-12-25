@@ -147,7 +147,12 @@ def drawdowns_periods_spec(data: DataLike, n: int, title: str, asset: str | None
     Returns:
         FigureSpec: The equity curve, with one band per episode.
 
+    Raises:
+        ValueError: If *n* is less than 1.
+
     """
+    if n < 1:
+        raise ValueError(f"n must be at least 1, got {n}")  # noqa: TRY003
     df = data.all
     date_col, tickers = _split_columns(df)
     col = asset if asset in tickers else tickers[0]
