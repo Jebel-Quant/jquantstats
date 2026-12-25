@@ -60,10 +60,10 @@ class _SummaryStatsMixin:
         def worst(self) -> dict[str, float | None]:
             """Defined on _BasicStatsMixin."""
 
-        def volatility(self) -> dict[str, float]:
+        def volatility(self, *, periods: float | None = None) -> dict[str, float]:
             """Defined on _BasicStatsMixin."""
 
-        def sharpe(self) -> dict[str, float]:
+        def sharpe(self, *, periods: float | None = None) -> dict[str, float]:
             """Defined on _RiskStatsMixin."""
 
         def skew(self) -> dict[str, int | float | None]:
@@ -90,7 +90,7 @@ class _SummaryStatsMixin:
         def max_drawdown_duration(self) -> dict[str, float | int | None]:
             """Defined on _ReportingStatsMixin."""
 
-        def calmar(self) -> dict[str, float]:
+        def calmar(self, *, periods: float | None = None) -> dict[str, float]:
             """Defined on _ReportingStatsMixin."""
 
         def recovery_factor(self) -> dict[str, float]:
@@ -101,7 +101,8 @@ class _SummaryStatsMixin:
 
         Groups the data by calendar year using the date index, computes a
         full `summary` for each year, and stacks the results with an
-        additional ``year`` column.
+        additional ``year`` column.  Every year is annualised with the number of
+        periods per year of the whole data set, so the years are comparable.
 
         Returns:
             pl.DataFrame: Columns ``year``, ``metric``, one per asset, sorted
@@ -139,7 +140,8 @@ class _SummaryStatsMixin:
         sub_returns = sub_all.select(self._data.returns.columns)
         sub_benchmark = sub_all.select(self._data.benchmark.columns) if self._data.benchmark is not None else None
         sub_data = data_factory(returns=sub_returns, index=sub_all.select(index_cols), benchmark=sub_benchmark)
-        summary: pl.DataFrame = cast(Any, type(self))(sub_data).summary()
+        # A short period says little about the frequency, so use that of all data.
+        summary: pl.DataFrame = cast(Any, type(self))(sub_data)._summary_table(self._data._periods_per_year)
         return summary.with_columns(pl.lit(label).alias("year"))
 
     @staticmethod
@@ -195,6 +197,17 @@ class _SummaryStatsMixin:
             for the data (e.g. no temporal index or a zero denominator).
             Errors in a metric propagate.
         """
+        return self._summary_table(self._data._periods_per_year)
+
+    def _summary_table(self, periods: float) -> pl.DataFrame:
+        """Build the `summary` table.
+
+        Args:
+            periods: Periods per year for the annualised metrics.
+
+        Returns:
+            pl.DataFrame: One row per metric and one column per asset.
+        """
         assets = [col for col, _ in self._data.items()]
 
         metrics: dict[str, dict[str, Any]] = {
@@ -207,8 +220,8 @@ class _SummaryStatsMixin:
             "monthly_win_rate": self.monthly_win_rate(),
             "best": self.best(),
             "worst": self.worst(),
-            "volatility": self.volatility(),
-            "sharpe": self.sharpe(),
+            "volatility": self.volatility(periods=periods),
+            "sharpe": self.sharpe(periods=periods),
             "skew": self.skew(),
             "kurtosis": self.kurtosis(),
             "value_at_risk": self.value_at_risk(),
@@ -216,7 +229,7 @@ class _SummaryStatsMixin:
             "max_drawdown": self.max_drawdown(),
             "avg_drawdown": self.avg_drawdown(),
             "max_drawdown_duration": self.max_drawdown_duration(),
-            "calmar": self.calmar(),
+            "calmar": self.calmar(periods=periods),
             "recovery_factor": self.recovery_factor(),
         }
 
