@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 from .._plots._backend import plot_backend
 from ..exceptions import JQuantStatsError, MissingDateColumnError
-from ._formatting import _env, _fmt, _is_finite, _plotly_div, _table_html
+from ._formatting import _are_midnights, _date_text, _env, _fmt, _is_finite, _plotly_div, _table_html
 
 _logger = logging.getLogger(__name__)
 
@@ -220,7 +220,8 @@ def _period_info(prices: pl.DataFrame) -> tuple[str, str]:
     if "date" not in prices.columns:
         return periods, ""
     dates = prices["date"]
-    start_date, end_date = str(dates.min()), str(dates.max())
+    midnights = _are_midnights(dates)
+    start_date, end_date = _date_text(dates.min(), midnights), _date_text(dates.max(), midnights)
     return f"{start_date} → {end_date} &nbsp;|&nbsp; {periods}", end_date
 
 
