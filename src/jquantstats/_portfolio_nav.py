@@ -8,6 +8,7 @@ import polars as pl
 
 from ._cache import cached_in_slot
 from ._portfolio_base import _PortfolioMembers
+from ._portfolio_dates import _asset_columns
 from .exceptions import InfinitePositionError, MissingDateColumnError, NoAssetColumnsError, UnpricedAssetError
 
 
@@ -96,7 +97,7 @@ class PortfolioNavMixin(_PortfolioMembers):
             >>> pf.profits.columns
             ['A']
         """
-        assets = [c for c in self.prices.columns if self.prices[c].dtype.is_numeric()]
+        assets = _asset_columns(self.prices)
         for asset in assets:
             _check_profit_inputs(self.prices, self.cashposition, asset)
 
@@ -131,7 +132,7 @@ class PortfolioNavMixin(_PortfolioMembers):
             NoAssetColumnsError: If the profits frame has no numeric asset columns.
         """
         df_profits = self.profits
-        assets = [c for c in df_profits.columns if df_profits[c].dtype.is_numeric()]
+        assets = _asset_columns(df_profits)
 
         if not assets:
             raise NoAssetColumnsError("profits")
@@ -207,7 +208,7 @@ class PortfolioNavMixin(_PortfolioMembers):
             MissingDateColumnError: If the portfolio data has no ``'date'``
                 column.
         """
-        if "date" not in self.prices.columns:
+        if "date" not in self.prices.columns or not self.prices["date"].dtype.is_temporal():
             raise MissingDateColumnError("monthly")
         daily = self.returns.select(["date", "returns", "profit", "NAV_accumulated"])
         monthly = (

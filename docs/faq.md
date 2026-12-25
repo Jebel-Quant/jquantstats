@@ -125,7 +125,10 @@ frame.with_columns(pl.col("date").cast(pl.String).str.to_date("%Y%m%d"))  # 2023
 ```
 
 Plain row numbers (0, 1, 2, …) are accepted as an undated index. Annualised
-statistics then assume 252 periods per year.
+statistics then assume 252 periods per year. In a `Portfolio` the column must be
+called `date`, in any capitalisation. A whole-number column with another name,
+such as `index` or `row`, is an asset, so drop it or rename it to `date`. In
+`Data`, name the column with `date_col="…"`.
 
 ### Why do I get `CapitalLostError`?
 

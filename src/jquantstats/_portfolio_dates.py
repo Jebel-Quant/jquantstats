@@ -69,9 +69,25 @@ def _normalise_date_column(frame: pl.DataFrame, frame_name: str) -> pl.DataFrame
     if column is None:
         return frame
     frame = _parse_date_column(frame, frame_name, column)
-    if column == _DATE_COLUMN or not frame.schema[column].is_temporal():
+    dtype = frame.schema[column]
+    if column == _DATE_COLUMN or not (dtype.is_temporal() or dtype.is_numeric()):
         return frame
     return frame.rename({column: _DATE_COLUMN})
+
+
+def _asset_columns(frame: pl.DataFrame) -> list[str]:
+    """Return the numeric columns of *frame* that are assets.
+
+    A numeric date column holds row numbers, which are not an asset.
+
+    Args:
+        frame: A price or cash-position frame, with or without dates.
+
+    Returns:
+        The asset names in column order.
+    """
+    date_column = _find_date_column(frame)
+    return [name for name, dtype in frame.schema.items() if dtype.is_numeric() and name != date_column]
 
 
 def _wall_clock(dates: pl.Series) -> pl.Series:
