@@ -177,7 +177,8 @@ class _RiskStatsMixin:
 
         Args:
             series (pl.Series): The series to calculate Sharpe ratio for.
-            periods (int, optional): Number of periods per year. Defaults to 252.
+            periods (int, optional): Number of periods per year. Defaults to
+                None, which infers the number from the data.
 
         Returns:
             float: The Sharpe ratio value.
@@ -425,7 +426,8 @@ class _RiskStatsMixin:
 
         Args:
             series (pl.Series): The series to calculate Sortino ratio for.
-            periods (int, optional): Number of periods per year. Defaults to 252.
+            periods (int, optional): Number of periods per year. Defaults to
+                None, which infers the number from the data.
 
         Returns:
             float: The Sortino ratio value.
@@ -697,7 +699,8 @@ class _RiskStatsMixin:
         See: https://archive.is/wip/2rwFW.
 
         Args:
-            periods (int, optional): Number of periods per year. Defaults to 252.
+            periods (int, optional): Number of periods per year. Defaults to
+                None, which infers the number from the data.
 
         Returns:
             dict[str, float]: Dictionary mapping asset names to adjusted Sortino ratios.

@@ -198,7 +198,8 @@ class _BasicCoreMixin:
 
         Args:
             series (pl.Series): The series to calculate volatility for.
-            periods (int, optional): Number of periods per year. Defaults to 252.
+            periods (int, optional): Number of periods per year. Defaults to
+                None, which infers the number from the data.
             annualize (bool, optional): Whether to annualize the result. Defaults to True.
 
         Returns:

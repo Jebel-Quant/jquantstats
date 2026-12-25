@@ -131,7 +131,8 @@ class _BenchmarkStatsMixin:
 
         Args:
             series (pl.Series): The series to calculate greeks for.
-            periods_per_year (int, optional): Number of periods per year. Defaults to 252.
+            periods_per_year (int, optional): Number of periods per year. Defaults to
+                None, which infers the number from the data.
             benchmark (str, optional): The benchmark column name. Defaults to None.
 
         Returns:
