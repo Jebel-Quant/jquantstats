@@ -11,6 +11,7 @@ import polars as pl
 from . import _group_attribution as _ga
 from ._cache import cached_in_slot
 from ._portfolio_base import _PortfolioMembers
+from ._portfolio_dates import _check_dates, _normalise_date_column
 from .exceptions import RowCountMismatchError
 
 if TYPE_CHECKING:
@@ -30,25 +31,28 @@ def _held(frame: pl.DataFrame, assets: list[str]) -> np.ndarray:
     return frame.select(pl.col(a).cast(pl.Float64).shift(1).fill_null(0.0) for a in assets).to_numpy()
 
 
-def _benchmark_holdings(weights: pl.DataFrame, assets: list[str], height: int) -> np.ndarray:
+def _benchmark_holdings(weights: pl.DataFrame, assets: list[str], prices: pl.DataFrame) -> np.ndarray:
     """Validate benchmark weights and return what the benchmark held over each period.
 
     Args:
-        weights: Benchmark weights per asset; a date column is ignored, and
-            assets without a column get zero weight.
+        weights: Benchmark weights per asset; assets without a column get zero
+            weight. A date column must match the dates of *prices*.
         assets: The portfolio's assets.
-        height: The number of rows expected.
+        prices: The portfolio's prices, which the weights are paired with by row.
 
     Returns:
         The lagged weights, as from `_held`.
 
     Raises:
-        RowCountMismatchError: If *weights* does not have *height* rows.
+        RowCountMismatchError: If *weights* and *prices* differ in length.
+        DateMismatchError: If both have dates and these differ.
         ValueError: If *weights* has columns that are not assets.
     """
-    if weights.height != height:
-        raise RowCountMismatchError(height, weights.height, "benchmark_weights")
-    columns = [c for c, dtype in weights.schema.items() if not dtype.is_temporal()]
+    if weights.height != prices.height:
+        raise RowCountMismatchError(prices.height, weights.height, "benchmark_weights")
+    weights = _normalise_date_column(weights, "benchmark_weights")
+    _check_dates(prices, weights, "benchmark_weights")
+    columns = [c for c, dtype in weights.schema.items() if c != "date" and not dtype.is_temporal()]
     unknown = [c for c in columns if c not in assets]
     if unknown:
         raise ValueError(f"benchmark_weights has columns that are not portfolio assets: {unknown}")  # noqa: TRY003
@@ -187,13 +191,12 @@ class PortfolioAttributionMixin(_PortfolioMembers):
                 or *benchmark_weights* has columns that are not assets.
             RowCountMismatchError: If *benchmark_weights* and ``prices`` differ
                 in height.
+            DateMismatchError: If both have dates and these differ.
         """
         assets = self.assets
         labels, membership = _ga.resolve_groups(assets, groups)
 
-        bench = (
-            None if benchmark_weights is None else _benchmark_holdings(benchmark_weights, assets, self.prices.height)
-        )
+        bench = None if benchmark_weights is None else _benchmark_holdings(benchmark_weights, assets, self.prices)
 
         returns = self.prices.select(pl.col(a).pct_change().fill_null(0.0).fill_nan(0.0) for a in assets).to_numpy()
         returns[~np.isfinite(returns)] = 0.0
@@ -236,7 +239,8 @@ class PortfolioAttributionMixin(_PortfolioMembers):
                 does not hold are ignored. ``"cash"`` is reserved.
             benchmark_weights: Benchmark weight per asset and row, aligned with
                 ``prices``. Columns must be portfolio assets; assets missing
-                from it get zero weight. A date column is allowed and ignored.
+                from it get zero weight. If it has dates, these must be the
+                same as in ``prices``.
 
         Returns:
             pl.DataFrame: One row per period and group (cash last), with the
@@ -250,6 +254,7 @@ class PortfolioAttributionMixin(_PortfolioMembers):
                 or *benchmark_weights* has columns that are not assets.
             RowCountMismatchError: If *benchmark_weights* and ``prices`` differ
                 in height.
+            DateMismatchError: If both have dates and these differ.
 
         Note:
             Within a long/short group whose net weight is close to zero the
