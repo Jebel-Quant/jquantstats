@@ -10,6 +10,7 @@ import polars as pl
 import pytest
 
 from jquantstats import Portfolio
+from jquantstats.exceptions import UnpricedAssetError
 
 from ..tolerances import TOL_FLOAT64
 
@@ -235,8 +236,8 @@ def test_sharpe_zero_std_returns_nan():
     assert math.isnan(result)
 
 
-def test_compute_daily_profits_replaces_nonfinite_with_zero():
-    """_compute_daily_profits_portfolio should replace non-finite profit values with 0.0."""
+def test_profits_reject_a_zero_price():
+    """The profit after a zero price is undefined, so it is an error (issue #1136)."""
     prices = pl.DataFrame(
         {
             "date": pl.date_range(start=date(2020, 1, 1), end=date(2020, 1, 2), interval="1d", eager=True).cast(
@@ -248,8 +249,8 @@ def test_compute_daily_profits_replaces_nonfinite_with_zero():
     positions = pl.DataFrame({"date": prices["date"], "A": pl.Series([1.0, 1.0], dtype=pl.Float64)})
 
     pf = Portfolio(prices=prices, cashposition=positions, aum=1e5)
-    profits = pf.profits
-    assert np.allclose(profits["A"].to_numpy(), np.array([0.0, 0.0]))
+    with pytest.raises(UnpricedAssetError, match="has a price of 0"):
+        _ = pf.profits
 
 
 def test_compute_daily_profits_no_numeric_columns():

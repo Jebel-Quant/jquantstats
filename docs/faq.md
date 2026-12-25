@@ -53,22 +53,28 @@ Returns and benchmark are joined on dates (inner join). If the two frames
 share no dates, there is nothing to compare. Check that both use the same
 date column type (`pl.Date` vs `pl.Datetime` mismatches are a common cause).
 
-### `UncleanSeriesError: series … contains null/non-finite values`
+### `UnpricedAssetError: Asset … has no price at …`
 
-A derived portfolio series (e.g. `profit`) picked up NaN/inf. The usual
-culprits are gaps, zeros, or negative values in the **prices** frame —
-`pct_change` on a zero price produces infinity. This surfaces lazily (at
-report/stats time, not construction), so check your inputs upfront:
+The profit of an asset needs a price in every row between its first and its
+last one. A missing price in between raises this error, and so does a price of
+zero or infinity, for every asset that the portfolio holds at any time. The error
+comes when the profit is first needed (`profit`, `stats`, `report`), not at
+construction. Prices may be missing before an asset starts trading and after it
+stops. Negative prices are accepted, as some futures have them.
+
+Clean the prices first. To carry the last price over a gap, so that the profit
+is booked when the price returns:
 
 ```python
 import polars as pl
 
-# zero or negative prices are the usual culprit
-bad = pf.prices.filter(pl.any_horizontal(pl.col(a) <= 0 for a in pf.assets))
-
-# or trigger the validation early instead of at report time
-_ = pf.profit  # raises UncleanSeriesError now rather than later
+prices = prices.with_columns(pl.col(assets).fill_nan(None).forward_fill())
 ```
+
+### `InfinitePositionError: The position in … is infinite at …`
+
+`from_risk_position` divides by the volatility of the asset, which is zero while
+its price does not move. Pass `vol_cap` to set a lower bound for it.
 
 ### `ValueError: annual_breakdown requires a date column` (and friends)
 

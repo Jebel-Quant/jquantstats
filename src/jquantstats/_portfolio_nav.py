@@ -8,7 +8,47 @@ import polars as pl
 
 from ._cache import cached_in_slot
 from ._portfolio_base import _PortfolioMembers
-from .exceptions import MissingDateColumnError, NoAssetColumnsError
+from .exceptions import InfinitePositionError, MissingDateColumnError, NoAssetColumnsError, UnpricedAssetError
+
+
+def _check_profit_inputs(prices: pl.DataFrame, positions: pl.DataFrame, asset: str) -> None:
+    """Require everything that is needed to compute the profit of *asset*.
+
+    An asset that is never held needs no prices. One that is held needs a price
+    in every row between its first and its last one. Prices may be missing
+    before and after that, for an asset that starts or stops trading. Missing
+    positions count as zero.
+
+    Args:
+        prices: Price frame.
+        positions: Cash-position frame.
+        asset: Name of the asset.
+
+    Raises:
+        InfinitePositionError: If a position is infinite.
+        UnpricedAssetError: If a price is missing in between, zero or infinite.
+    """
+
+    def when(row: int) -> object:
+        """Return the date of *row*, or the row number without dates."""
+        return prices["date"][row] if "date" in prices.columns else f"row {row}"
+
+    position = positions[asset].cast(pl.Float64).fill_nan(None)
+    if not (position != 0.0).any():
+        return
+
+    price = prices[asset].cast(pl.Float64).fill_nan(None)
+    traded = price.is_not_null().cum_sum() > 0
+    trades_later = price.is_not_null().reverse().cum_sum().reverse() > 0
+    usable = (price.is_finite() & (price != 0.0)).fill_null(False)
+    unusable = (traded & trades_later & ~usable).arg_true()
+    if not unusable.is_empty():
+        raise UnpricedAssetError(asset, price[unusable[0]], when(unusable[0]))
+
+    # Checked last: an infinite price also makes the position of from_position infinite.
+    infinite = position.is_infinite().arg_true()
+    if not infinite.is_empty():
+        raise InfinitePositionError(asset, when(infinite[0]))
 
 
 class PortfolioNavMixin(_PortfolioMembers):
@@ -42,6 +82,11 @@ class PortfolioNavMixin(_PortfolioMembers):
             incorrect results because each thread stores the same deterministic
             value.
 
+        Raises:
+            UnpricedAssetError: If an asset that is held at any time has a zero
+                or infinite price, or a missing one between two known prices.
+            InfinitePositionError: If a position is infinite.
+
         Examples:
             >>> from jquantstats.portfolio import Portfolio
             >>> import polars as pl
@@ -52,6 +97,8 @@ class PortfolioNavMixin(_PortfolioMembers):
             ['A']
         """
         assets = [c for c in self.prices.columns if self.prices[c].dtype.is_numeric()]
+        for asset in assets:
+            _check_profit_inputs(self.prices, self.cashposition, asset)
 
         result = self.prices.with_columns(
             (self.prices[asset].pct_change().fill_null(0.0) * self.cashposition[asset].shift(n=1).fill_null(0.0)).alias(
