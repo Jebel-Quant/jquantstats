@@ -33,7 +33,7 @@ class _RollingPlotsMixin:
     def rolling_sharpe(
         self,
         rolling_period: int = ...,
-        periods_per_year: int = ...,
+        periods_per_year: int | float | None = ...,
         title: str = ...,
         *,
         backend: Literal["plotly"] | None = ...,
@@ -43,7 +43,7 @@ class _RollingPlotsMixin:
     def rolling_sharpe(
         self,
         rolling_period: int = ...,
-        periods_per_year: int = ...,
+        periods_per_year: int | float | None = ...,
         title: str = ...,
         *,
         backend: Literal["matplotlib"],
@@ -52,7 +52,7 @@ class _RollingPlotsMixin:
     def rolling_sharpe(
         self,
         rolling_period: int = 126,
-        periods_per_year: int = 252,
+        periods_per_year: int | float | None = None,
         title: str = "Rolling Sharpe Ratio",
         *,
         backend: Backend | None = None,
@@ -65,7 +65,8 @@ class _RollingPlotsMixin:
 
         Args:
             rolling_period: Trailing window size. Defaults to 126 (6 months).
-            periods_per_year: Annualisation factor. Defaults to 252.
+            periods_per_year: Annualisation factor. Defaults to the value
+                inferred from the dates.
             title: Chart title. Defaults to ``"Rolling Sharpe Ratio"``.
             backend: Renderer to use. Defaults to the ambient selection.
 
@@ -80,7 +81,7 @@ class _RollingPlotsMixin:
     def rolling_sortino(
         self,
         rolling_period: int = ...,
-        periods_per_year: int = ...,
+        periods_per_year: int | float | None = ...,
         title: str = ...,
         *,
         backend: Literal["plotly"] | None = ...,
@@ -90,7 +91,7 @@ class _RollingPlotsMixin:
     def rolling_sortino(
         self,
         rolling_period: int = ...,
-        periods_per_year: int = ...,
+        periods_per_year: int | float | None = ...,
         title: str = ...,
         *,
         backend: Literal["matplotlib"],
@@ -99,7 +100,7 @@ class _RollingPlotsMixin:
     def rolling_sortino(
         self,
         rolling_period: int = 126,
-        periods_per_year: int = 252,
+        periods_per_year: int | float | None = None,
         title: str = "Rolling Sortino Ratio",
         *,
         backend: Backend | None = None,
@@ -111,7 +112,8 @@ class _RollingPlotsMixin:
 
         Args:
             rolling_period: Trailing window size. Defaults to 126 (6 months).
-            periods_per_year: Annualisation factor. Defaults to 252.
+            periods_per_year: Annualisation factor. Defaults to the value
+                inferred from the dates.
             title: Chart title. Defaults to ``"Rolling Sortino Ratio"``.
             backend: Renderer to use. Defaults to the ambient selection.
 
@@ -126,7 +128,7 @@ class _RollingPlotsMixin:
     def rolling_volatility(
         self,
         rolling_period: int = ...,
-        periods_per_year: int = ...,
+        periods_per_year: int | float | None = ...,
         title: str = ...,
         *,
         backend: Literal["plotly"] | None = ...,
@@ -136,7 +138,7 @@ class _RollingPlotsMixin:
     def rolling_volatility(
         self,
         rolling_period: int = ...,
-        periods_per_year: int = ...,
+        periods_per_year: int | float | None = ...,
         title: str = ...,
         *,
         backend: Literal["matplotlib"],
@@ -145,7 +147,7 @@ class _RollingPlotsMixin:
     def rolling_volatility(
         self,
         rolling_period: int = 126,
-        periods_per_year: int = 252,
+        periods_per_year: int | float | None = None,
         title: str = "Rolling Volatility",
         *,
         backend: Backend | None = None,
@@ -157,7 +159,8 @@ class _RollingPlotsMixin:
 
         Args:
             rolling_period: Trailing window size. Defaults to 126 (6 months).
-            periods_per_year: Annualisation factor. Defaults to 252.
+            periods_per_year: Annualisation factor. Defaults to the value
+                inferred from the dates.
             title: Chart title. Defaults to ``"Rolling Volatility"``.
             backend: Renderer to use. Defaults to the ambient selection.
 
