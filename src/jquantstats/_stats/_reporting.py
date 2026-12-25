@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from .._compounding import check_compoundable
+from .._periods import frequency_interval
 from ._core import _drawdown_series, _to_float, columnwise_stat
 from ._internals import _comp_return, _track_record
 
@@ -137,9 +138,10 @@ class _ReportingStatsMixin:
 
         Args:
             aggregate (str | None): Period to aggregate to before computing the
-                mean. Accepted values: ``'weekly'``, ``'monthly'``,
-                ``'quarterly'``, ``'annual'`` / ``'yearly'``. Defaults to
-                ``None`` (raw per-period mean).
+                mean: ``'weekly'``, ``'monthly'``, ``'quarterly'``,
+                ``'yearly'`` / ``'annual'``, or the same as ``'W'``, ``'ME'``,
+                ``'QE'``, ``'YE'`` or ``'1w'``, ``'1mo'``, ``'3mo'``, ``'1y'``.
+                Defaults to ``None`` (raw per-period mean).
             compounded (bool): Compound returns within each period when
                 *aggregate* is set. Defaults to ``True``.
 
@@ -157,13 +159,6 @@ class _ReportingStatsMixin:
             Entries are ``float("nan")`` when an asset has no non-null
             observations.
         """
-        _freq_map: dict[str, str] = {
-            "weekly": "1w",
-            "monthly": "1mo",
-            "quarterly": "3mo",
-            "annual": "1y",
-            "yearly": "1y",
-        }
 
         def _geomean(s: pl.Series) -> float:
             """Per-period geometric mean: (product(1 + r))^(1/n) - 1."""
@@ -180,15 +175,13 @@ class _ReportingStatsMixin:
         if aggregate is None:
             return _raw_expected_returns()
 
-        if aggregate.lower() not in _freq_map:
-            raise ValueError(f"aggregate must be one of {list(_freq_map)}, got {aggregate!r}")  # noqa: TRY003
+        interval = frequency_interval(aggregate)
 
         all_df = self.all
         date_col_name = self._data.date_col[0] if self._data.date_col else None
         if date_col_name is None or not all_df[date_col_name].dtype.is_temporal():
             return _raw_expected_returns()
 
-        trunc = _freq_map[aggregate.lower()]
         agg_expr = ((1.0 + pl.col("ret")).product() - 1.0) if compounded else pl.col("ret").sum()
 
         result: dict[str, float] = {}
@@ -198,7 +191,7 @@ class _ReportingStatsMixin:
             df = (
                 pl.DataFrame({"date": all_df[date_col_name], "ret": series})
                 .drop_nulls()
-                .with_columns(pl.col("date").dt.truncate(trunc).alias("period"))
+                .with_columns(pl.col("date").dt.truncate(interval).alias("period"))
             )
             period_rets = df.group_by("period").agg(agg_expr.alias("ret"))["ret"]
             result[col] = _geomean(period_rets.alias(col))

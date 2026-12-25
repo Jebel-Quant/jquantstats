@@ -11,20 +11,10 @@ import polars as pl
 from jquantstats._protocol import DataLike
 
 from .._compounding import check_compoundable
-from .._periods import aggregate_periods, period_return
+from .._periods import aggregate_periods, period_interval, period_return
 from ..exceptions import MissingDateColumnError
 
 __all__ = ["DataUtils"]
-
-# Maps human-readable aliases to Polars every-string format.
-_PERIOD_ALIASES: dict[str, str] = {
-    "daily": "1d",
-    "weekly": "1w",
-    "monthly": "1mo",
-    "quarterly": "1q",
-    "annual": "1y",
-    "yearly": "1y",
-}
 
 
 class DataUtils:
@@ -205,14 +195,13 @@ class DataUtils:
         Requires a temporal (Date/Datetime) index; raises
         `MissingDateColumnError` for integer-indexed data.
 
-        Human-readable aliases are accepted alongside native Polars interval
-        strings (``"1mo"``, ``"1q"``, ``"1y"``, ``"1w"``, ``"1d"``):
-
-        ``"daily"``, ``"weekly"``, ``"monthly"``, ``"quarterly"``,
-        ``"annual"`` / ``"yearly"``.
-
         Args:
-            period: Aggregation period.  Defaults to ``"1mo"`` (monthly).
+            period: Aggregation period, as a Polars interval (``"1d"``,
+                ``"1w"``, ``"1mo"``, ``"3mo"``, ``"1y"``, or any other such as
+                ``"2w"``), a word (``"daily"``, ``"weekly"``, ``"monthly"``,
+                ``"quarterly"``, ``"yearly"`` / ``"annual"``) or a
+                pandas-style name (``"W"``, ``"ME"``, ``"QE"``, ``"YE"``).
+                Defaults to ``"1mo"`` (monthly).
             compounded: When ``True`` (default) compound the returns
                 ``prod(1 + r) - 1``; when ``False`` sum them.
 
@@ -221,15 +210,18 @@ class DataUtils:
             period is dated with its last date in the data, and is empty for an
             asset without any return in it.
 
+        Raises:
+            ValueError: If *period* is not one of these.
+
         """
         date_col = self._require_temporal_index("group_returns")
-        polars_period = _PERIOD_ALIASES.get(period, period)
+        interval = period_interval(period)
         asset_cols = self._asset_cols()
 
         if compounded:
             check_compoundable(self._combined(), asset_cols)
         totals = [period_return(c, compounded=compounded) for c in asset_cols]
-        return aggregate_periods(self._combined().sort(date_col), date_col, polars_period, totals)
+        return aggregate_periods(self._combined().sort(date_col), date_col, interval, totals)
 
     def aggregate_returns(self, period: str = "1mo", compounded: bool = True) -> pl.DataFrame:
         """Alias for `group_returns`.

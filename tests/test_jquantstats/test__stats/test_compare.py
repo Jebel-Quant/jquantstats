@@ -20,10 +20,10 @@ def data() -> Data:
     return Data.from_returns(asset, benchmark=market)
 
 
-@pytest.mark.parametrize("aggregate", ["M", "Y", "A", "D", "monthly", "me", ""])
+@pytest.mark.parametrize("aggregate", ["M", "Y", "A", "D", "me", ""])
 def test_unknown_frequency(data: Data, aggregate: str) -> None:
     """The error lists the valid values, instead of returning daily rows."""
-    with pytest.raises(ValueError, match=r"one of \['W', 'ME', 'QE', 'YE'\], got"):
+    with pytest.raises(ValueError, match=r"one of \['W', 'ME', 'QE', 'YE', 'weekly', .*\], got"):
         data.stats.compare(aggregate=aggregate)
 
 

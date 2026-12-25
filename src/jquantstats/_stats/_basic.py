@@ -15,6 +15,7 @@ from typing import cast
 import numpy as np
 import polars as pl
 
+from .._periods import frequency_interval
 from ._basic_core import _BasicCoreMixin
 from ._core import _mean, _std_is_negligible, columnwise_stat
 from ._internals import _track_record
@@ -260,8 +261,10 @@ class _BasicStatsMixin(_BasicCoreMixin):
 
         Args:
             aggregate (str | None): Calendar period to sum the returns over first:
-                ``"W"``, ``"ME"``, ``"QE"`` or ``"YE"``. Gains and losses within a
-                period then offset each other. Defaults to None (raw returns).
+                ``"W"``, ``"ME"``, ``"QE"`` or ``"YE"``, the words ``"weekly"``,
+                ``"monthly"``, ``"quarterly"``, ``"yearly"`` / ``"annual"``, or
+                ``"1w"``, ``"1mo"``, ``"3mo"``, ``"1y"``. Gains and losses within
+                a period then offset each other. Defaults to None (raw returns).
 
         Returns:
             dict[str, float]: The gain to pain ratio per asset.
@@ -276,16 +279,14 @@ class _BasicStatsMixin(_BasicCoreMixin):
         if aggregate is None:
             return {col: self._gain_to_pain(series) for col, series in self._data.items()}
 
-        freq_map = {"W": "1w", "ME": "1mo", "QE": "3mo", "YE": "1y"}
-        if aggregate not in freq_map:
-            raise ValueError(f"aggregate must be one of {list(freq_map)}, got {aggregate!r}")  # noqa: TRY003
+        interval = frequency_interval(aggregate)
 
         all_df = self.all
         date_col = self._data.date_col[0] if self._data.date_col else None
         if date_col is None or not all_df[date_col].dtype.is_temporal():
             return {col: float("nan") for col, _ in self._data.items()}
 
-        period = all_df[date_col].dt.truncate(freq_map[aggregate])
+        period = all_df[date_col].dt.truncate(interval)
         return {
             col: self._gain_to_pain(
                 pl.DataFrame({"period": period, "ret": series}).group_by("period").agg(pl.col("ret").sum())["ret"]
