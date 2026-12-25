@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import polars as pl
 
+from ..exceptions import DuplicateDateError
 from ._internals import _annualization_factor
 
 if TYPE_CHECKING:
@@ -109,6 +110,7 @@ class _FactorStatsMixin:
             ValueError: If *factors* has no numeric columns or several temporal
                 ones, if one side has dates and the other does not, or if
                 positional alignment is needed and the heights differ.
+            DuplicateDateError: If a date occurs more than once in *factors*.
         """
         factor_date, names = _factor_columns(factors)
         renamed = factors.select(pl.col(n).cast(pl.Float64).alias(_FACTOR_PREFIX + n) for n in names)
@@ -117,7 +119,11 @@ class _FactorStatsMixin:
         date_col = index.columns[0]
         data_has_dates = index[date_col].dtype.is_temporal()
         if factor_date is not None and data_has_dates:
-            keyed = renamed.with_columns(factors[factor_date].cast(index[date_col].dtype).alias(date_col))
+            dates = factors[factor_date].cast(index[date_col].dtype).alias(date_col)
+            repeated = dates.filter(dates.is_duplicated() & dates.is_not_null())
+            if not repeated.is_empty():
+                raise DuplicateDateError("factors", factor_date, repeated[0])
+            keyed = renamed.with_columns(dates)
             return self.all.join(keyed, on=date_col, how="inner", maintain_order="left"), names
         if factor_date is not None or data_has_dates:
             side = "returns" if factor_date is None else "factors"
@@ -161,6 +167,7 @@ class _FactorStatsMixin:
 
         Raises:
             ValueError: If *factors* cannot be aligned with the returns.
+            DuplicateDateError: If a date occurs more than once in *factors*.
 
         Examples:
             >>> import polars as pl
