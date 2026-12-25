@@ -28,6 +28,7 @@ class _ReportingStatsMixin:
 
     Cross-mixin dependencies:
         - _BasicStatsMixin: exposure
+        - _DrawdownMixin: drawdown_details
     """
 
     _data: Data
@@ -40,6 +41,9 @@ class _ReportingStatsMixin:
 
         def exposure(self) -> dict[str, float]:
             """Defined on _BasicStatsMixin."""
+
+        def drawdown_details(self) -> dict[str, pl.DataFrame]:
+            """Defined on _DrawdownMixin."""
 
     @property
     def periods_per_year(self) -> float:
@@ -252,52 +256,20 @@ class _ReportingStatsMixin:
         return abs(total_return) / max_dd
 
     def max_drawdown_duration(self) -> dict[str, float | int | None]:
-        """Maximum drawdown duration in calendar days (or periods) per asset.
+        """Duration of the longest drawdown per asset, in calendar days (or periods).
 
-        When the index is a temporal column (``Date`` / ``Datetime``) the
-        duration is expressed as calendar days spanned by the longest
-        underwater run, measured from a peak that starts at the initial
-        capital of 1.0.  For integer-indexed data each row counts as one
-        period.
+        This is the largest ``duration`` in `drawdown_details`: the days from
+        the first day below the peak to the recovery, or to the last day of the
+        drawdown inclusive if it has not recovered.  For integer-indexed data
+        each row counts as one period.
 
         Returns:
             dict[str, float | int | None]: Asset → max drawdown duration.
             Returns 0 when there are no underwater periods.
+
         """
-        all_df = self.all
-        date_col_name = self._data.date_col[0] if self._data.date_col else None
-        has_date = date_col_name is not None and all_df[date_col_name].dtype.is_temporal()
-        result: dict[str, float | int | None] = {}
-        for col, series in self._data.items():
-            nav = 1.0 + series.cast(pl.Float64).cum_sum()
-            hwm = nav.cum_max().clip(lower_bound=1.0)
-            in_dd = nav < hwm
-
-            if not in_dd.any():
-                result[col] = 0
-                continue
-
-            if has_date and date_col_name is not None:
-                frame = pl.DataFrame({"date": all_df[date_col_name], "in_dd": in_dd})
-            else:
-                frame = pl.DataFrame({"date": pl.Series(list(range(len(series))), dtype=pl.Int64), "in_dd": in_dd})
-
-            frame = frame.with_columns(pl.col("in_dd").rle_id().alias("run_id"))
-            dd_runs = (
-                frame.filter(pl.col("in_dd"))
-                .group_by("run_id")
-                .agg([pl.col("date").min().alias("start"), pl.col("date").max().alias("end")])
-            )
-
-            if has_date:
-                dd_runs = dd_runs.with_columns(
-                    ((pl.col("end") - pl.col("start")).dt.total_days() + 1).alias("duration")
-                )
-            else:
-                dd_runs = dd_runs.with_columns((pl.col("end") - pl.col("start") + 1).alias("duration"))
-
-            result[col] = int(_to_float(dd_runs["duration"].max()))
-        return result
+        details = self.drawdown_details()
+        return {col: int(_to_float(periods["duration"].max())) for col, periods in details.items()}
 
     def monthly_win_rate(self) -> dict[str, float]:
         """Fraction of calendar months with a positive compounded return per asset.

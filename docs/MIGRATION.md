@@ -312,7 +312,7 @@ These methods have **no QuantStats equivalent** and are unique to jquantstats.
 | `data.stats.factor_regression(factors)` | Multi-factor OLS: annualised alpha, a beta per factor, t-stats and R² |
 | `data.stats.hhi_positive()` | Herfindahl-Hirschman concentration index for positive returns |
 | `data.stats.hhi_negative()` | Herfindahl-Hirschman concentration index for negative returns |
-| `data.stats.max_drawdown_duration()` | Duration of the maximum drawdown in periods |
+| `data.stats.max_drawdown_duration()` | Duration of the longest drawdown in calendar days |
 | `data.stats.min_track_record_length()` | Observations needed for the Sharpe ratio to be significant (Bailey & López de Prado, 2012) |
 | `data.stats.monthly_win_rate()` | Win rate computed on monthly aggregated returns |
 | `data.stats.periods_per_year` | Inferred annualisation factor (property) |
