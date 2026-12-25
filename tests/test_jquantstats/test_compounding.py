@@ -130,7 +130,10 @@ def test_summing_instead_of_compounding_still_works(broken: Data) -> None:
     assert broken.stats.monthly_returns(compounded=False)["A"].height == 1
     assert broken.stats.distribution(compounded=False)["A"]
     assert broken.stats.compare(aggregate="ME", compounded=False)["A"].height > 0
-    assert math.isfinite(broken.stats.cagr(compounded=False)["A"])
+    # The returns add up to a loss above 100%, which has no growth rate either (issue #1177).
+    assert broken.returns["A"].sum() < -1.0
+    assert math.isnan(broken.stats.cagr(compounded=False)["A"])
+    assert math.isfinite(_data(-0.5).stats.cagr(compounded=False)["A"])
     assert broken.utils.group_returns(compounded=False).height > 0
     assert broken.plots.montecarlo_distribution(n=5, metric="sharpe").data
     for name in ("distribution", "earnings", "monthly_heatmap", "monthly_returns", "yearly_returns"):

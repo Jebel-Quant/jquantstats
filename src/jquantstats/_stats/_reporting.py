@@ -97,7 +97,8 @@ class _ReportingStatsMixin:
             float: CAGR of excess returns.
 
         Returns NaN when:
-            ``float("nan")`` when the series is empty.
+            ``float("nan")`` when the series is empty, or when returns that are
+            added up (``compounded=False``) lose more than 100%.
         """
         raw_periods = periods or self._data._periods_per_year
         n = len(series)
@@ -111,7 +112,9 @@ class _ReportingStatsMixin:
         else:
             total = _to_float(excess.sum())
         years = n / raw_periods
-        return float(abs(1.0 + total) ** (1.0 / years) - 1.0)
+        if total < -1.0:
+            return float("nan")  # added-up losses above 100% have no growth rate
+        return float((1.0 + total) ** (1.0 / years) - 1.0)
 
     def expected_return(
         self,
@@ -235,9 +238,10 @@ class _ReportingStatsMixin:
     def recovery_factor(self, series: pl.Series) -> float:
         """Recovery factor (total return divided by maximum drawdown).
 
-        Matches the quantstats convention: total return is the simple sum of
-        returns, not compounded.  Returns ``nan`` when the maximum drawdown
-        is zero.
+        As in QuantStats, the total return is the simple sum of returns, not
+        compounded.  Unlike QuantStats, which takes the absolute value, the
+        factor is negative for a strategy that lost money.  Returns ``nan``
+        when the maximum drawdown is zero.
 
         Args:
             series (pl.Series): Series of additive daily returns.
@@ -249,7 +253,7 @@ class _ReportingStatsMixin:
         if max_dd <= 0:
             return float("nan")
         total_return = _to_float(series.sum())
-        return abs(total_return) / max_dd
+        return total_return / max_dd
 
     def max_drawdown_duration(self) -> dict[str, float | int | None]:
         """Maximum drawdown duration in calendar days (or periods) per asset.
