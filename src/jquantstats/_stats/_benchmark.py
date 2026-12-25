@@ -24,6 +24,39 @@ from ._internals import _comp_return
 if TYPE_CHECKING:
     from ..data import Data
 
+
+def _varies(values: np.ndarray) -> bool:
+    """Return whether *values* differ by more than rounding noise.
+
+    Args:
+        values: Returns of the benchmark.
+
+    Examples:
+        >>> _varies(np.array([0.01, 0.02])), _varies(np.full(400, 0.001)), _varies(np.array([0.01]))
+        (True, False, False)
+    """
+    return len(values) > 1 and not _std_is_negligible(float(np.std(values, ddof=1)), float(np.mean(values)))
+
+
+def _beta(strategy: np.ndarray, benchmark: np.ndarray) -> float:
+    """Return the slope of *strategy* on *benchmark*, NaN if the benchmark is constant.
+
+    Args:
+        strategy: Returns of the strategy.
+        benchmark: Returns of the benchmark on the same dates.
+
+    Examples:
+        >>> market = np.array([0.01, -0.02, 0.03])
+        >>> round(_beta(2.0 * market, market), 10), _beta(market, np.full(3, 0.001))
+        (2.0, nan)
+    """
+    if not _varies(benchmark):
+        return float("nan")
+    # 2x2 covariance matrix: [[var_strategy, cov], [cov, var_benchmark]]
+    cov_matrix = np.cov(strategy, benchmark)
+    return float(cov_matrix[0, 1] / cov_matrix[1, 1])
+
+
 # ── Benchmark & factor mixin ─────────────────────────────────────────────────
 
 
@@ -48,7 +81,8 @@ class _BenchmarkStatsMixin:
             benchmark (str, optional): The benchmark column name. Defaults to None.
 
         Returns:
-            float: The R-squared value.
+            float: The R-squared value, ``float("nan")`` when either series is
+                constant or there are fewer than two common observations.
 
         Raises:
             AttributeError: If no benchmark data is available.
@@ -69,6 +103,8 @@ class _BenchmarkStatsMixin:
         strategy_np = matrix[:, 0]
         benchmark_np = matrix[:, 1]
 
+        if not (_varies(strategy_np) and _varies(benchmark_np)):
+            return float("nan")
         corr_matrix = np.corrcoef(strategy_np, benchmark_np)
         r = corr_matrix[0, 1]
         return float(r**2)
@@ -140,8 +176,8 @@ class _BenchmarkStatsMixin:
 
 
         Returns NaN when:
-            Both alpha and beta are ``float("nan")`` when the benchmark variance
-            is zero.
+            Both alpha and beta are ``float("nan")`` when the benchmark is
+            constant, or when there are fewer than two common observations.
 
         Raises:
             NoBenchmarkError: If the data has no benchmark.
@@ -162,13 +198,7 @@ class _BenchmarkStatsMixin:
         strategy_np = matrix[:, 0]
         benchmark_np = matrix[:, 1]
 
-        # 2x2 covariance matrix: [[var_strategy, cov], [cov, var_benchmark]]
-        cov_matrix = np.cov(strategy_np, benchmark_np)
-
-        cov = cov_matrix[0, 1]
-        var_benchmark = cov_matrix[1, 1]
-
-        beta = float(cov / var_benchmark) if var_benchmark != 0 else float("nan")
+        beta = _beta(strategy_np, benchmark_np)
         alpha = float(np.mean(strategy_np) - beta * np.mean(benchmark_np))
 
         return {"alpha": float(alpha * ppy), "beta": beta}
@@ -205,7 +235,7 @@ class _BenchmarkStatsMixin:
             AttributeError: If no benchmark data is attached.
 
         Returns NaN when:
-            ``float("nan")`` when the benchmark variance or beta is zero, the
+            ``float("nan")`` when the benchmark is constant, beta is zero, the
             series is empty, or the compounded NAV is non-positive.
         """
         if self._data.benchmark is None:
@@ -222,12 +252,8 @@ class _BenchmarkStatsMixin:
         strategy_np = matrix[:, 0]
         benchmark_np = matrix[:, 1]
 
-        cov_matrix = np.cov(strategy_np, benchmark_np)
-        var_benchmark = cov_matrix[1, 1]
-        if var_benchmark == 0:
-            return float("nan")
-        beta = float(cov_matrix[0, 1] / var_benchmark)
-        if beta == 0:
+        beta = _beta(strategy_np, benchmark_np)
+        if np.isnan(beta) or beta == 0:
             return float("nan")
 
         n = len(series)

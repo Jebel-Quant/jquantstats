@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
+from jquantstats._windows import undefined_if_constant
 from jquantstats.exceptions import NoBenchmarkError
 
 from .._spec import Axis, BarSeries, Dash, FigureSpec, HoverSpec, LineSeries, Panel, RefLine, TickFormat
@@ -86,14 +87,16 @@ def rolling_beta_expr(asset: str, bench_col: str, window: int) -> pl.Expr:
         window: Trailing window size in rows.
 
     Returns:
-        pl.Expr: An expression aliased ``beta``.
+        pl.Expr: An expression aliased ``beta``, NaN for windows with a
+        constant benchmark.
 
     """
     mean_x = pl.col(asset).rolling_mean(window_size=window)
     mean_y = pl.col(bench_col).rolling_mean(window_size=window)
     mean_xy = (pl.col(asset) * pl.col(bench_col)).rolling_mean(window_size=window)
     mean_y2 = (pl.col(bench_col) ** 2).rolling_mean(window_size=window)
-    return ((mean_xy - mean_x * mean_y) / (mean_y2 - mean_y**2)).alias("beta")
+    beta = (mean_xy - mean_x * mean_y) / (mean_y2 - mean_y**2)
+    return undefined_if_constant(beta, bench_col, window).alias("beta")
 
 
 def _metric_lines(
@@ -147,10 +150,12 @@ def rolling_sharpe_spec(data: DataLike, rolling_period: int, periods_per_year: f
 
     rolling = df.with_columns(
         [
-            (
+            undefined_if_constant(
                 pl.col(t).rolling_mean(window_size=rolling_period)
                 / pl.col(t).rolling_std(window_size=rolling_period)
-                * scale
+                * scale,
+                t,
+                rolling_period,
             ).alias(t)
             for t in tickers
         ]

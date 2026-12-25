@@ -9,6 +9,7 @@ import numpy as np
 import polars as pl
 
 from .._compounding import check_compoundable
+from .._windows import undefined_if_constant
 from ..exceptions import NoBenchmarkError, NonPositiveWindowError
 from ._core import _to_float
 from ._drawdown import _DrawdownMixin
@@ -168,7 +169,7 @@ class _RollingStatsMixin:
 
         Returns:
             pl.DataFrame: Date column(s) plus one annualised rolling Sharpe
-            column per asset.
+            column per asset, NaN for windows with constant returns.
 
         Raises:
             ValueError: If rolling_period is not a positive integer.
@@ -182,10 +183,12 @@ class _RollingStatsMixin:
         return self.all.select(
             [pl.col(name) for name in self._data.date_col]
             + [
-                (
+                undefined_if_constant(
                     pl.col(col).rolling_mean(window_size=actual_window)
                     / pl.col(col).rolling_std(window_size=actual_window)
-                    * scale
+                    * scale,
+                    col,
+                    actual_window,
                 ).alias(col)
                 for col, _ in self._data.items()
             ]
@@ -213,7 +216,8 @@ class _RollingStatsMixin:
 
         Returns:
             pl.DataFrame: Date column(s) followed by ``{asset}_alpha`` and
-                ``{asset}_beta`` columns for every asset.
+                ``{asset}_beta`` columns for every asset, NaN for windows
+                with a constant benchmark.
 
         Raises:
             AttributeError: If no benchmark data is attached.
@@ -239,10 +243,11 @@ class _RollingStatsMixin:
             bench_var = mean_y2 - mean_y**2
             bench_cov = mean_xy - mean_x * mean_y
 
-            # beta = cov(asset, bench) / var(bench); NaN when var(bench) = 0
-            beta_expr = (bench_cov / bench_var).alias(f"{col}_beta")
+            # beta = cov(asset, bench) / var(bench); NaN when the benchmark is constant
+            beta = undefined_if_constant(bench_cov / bench_var, bench_col, w)
+            beta_expr = beta.alias(f"{col}_beta")
             # alpha (per period) = mean(asset) - beta * mean(bench), annualised
-            alpha_expr = ((mean_x - (bench_cov / bench_var) * mean_y) * ppy).alias(f"{col}_alpha")
+            alpha_expr = ((mean_x - beta * mean_y) * ppy).alias(f"{col}_alpha")
 
             exprs.extend([beta_expr, alpha_expr])
 
