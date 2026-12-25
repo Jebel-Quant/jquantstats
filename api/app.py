@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 
 from jquantstats import Portfolio
-from jquantstats.exceptions import JQuantStatsError
+from jquantstats.exceptions import InvalidDateColumnError, JQuantStatsError
 
 logger = logging.getLogger("jquantstats.api")
 
@@ -239,6 +239,10 @@ async def generate_report(
         return pf.report.to_html()
     except HTTPException:
         raise
+    except InvalidDateColumnError as exc:
+        logger.warning("report build failed: %s", exc)
+        detail = "the date column is not recognised as dates; use YYYY-MM-DD"
+        raise HTTPException(status_code=400, detail=detail) from exc
     except _BAD_DATA_ERRORS as exc:
         logger.warning("report build failed: %s", exc, exc_info=True)
         raise HTTPException(status_code=400, detail="failed to build a report from the uploaded data") from exc

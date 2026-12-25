@@ -45,6 +45,7 @@ from ._portfolio_units import PortfolioUnitsMixin
 from ._reports import Report
 from ._stats import Stats as Stats
 from ._utils import PortfolioUtils as PortfolioUtils
+from ._utils._construction import _is_text, _parse_date_column, _text_to_dates
 from .data import Data as Data
 from .exceptions import (
     InvalidCashPositionTypeError,
@@ -76,34 +77,61 @@ _CACHE_SLOTS = (
 _DATE_COLUMN = "date"
 
 
-def _normalise_date_column(frame: pl.DataFrame) -> pl.DataFrame:
-    """Rename *frame*'s temporal column to ``'date'``.
-
-    The Portfolio internals identify the date axis by name, so a frame whose
-    dates live under any other label (``'Date'``, ``'timestamp'``, …) would be
-    treated as having no temporal axis at all — silently falling back to a
-    positional index and a default ``periods_per_year``.  Renaming here makes
-    that impossible.
-
-    A frame that already has a ``'date'`` column is returned untouched, so this is
-    idempotent and cheap on the internal rebuild paths (`lag`, `truncate`,
-    `smoothed_holding`) where the input is already canonical.  When several
-    temporal columns are present the first one wins, matching the
-    leading-date-column convention used throughout.
+def _find_date_column(frame: pl.DataFrame) -> str | None:
+    """Return the column of *frame* that holds its dates.
 
     Args:
         frame: A price or cash-position frame, with or without dates.
 
     Returns:
-        *frame* with its date column named ``'date'``, or *frame* unchanged
-        when it already has one or has no temporal column to rename.
+        ``'date'`` if there is such a column; otherwise the first temporal
+        column, a column called ``'Date'`` in any capitalisation, or the first
+        text column holding year-first dates, in that order. ``None`` if there
+        is none.
     """
     if _DATE_COLUMN in frame.columns:
+        return _DATE_COLUMN
+    schema = frame.schema
+    candidates = (
+        *(name for name, dtype in schema.items() if dtype.is_temporal()),
+        *(name for name in frame.columns if name.lower() == _DATE_COLUMN),
+        *(name for name, dtype in schema.items() if _is_text(dtype) and _text_to_dates(frame[name]) is not None),
+    )
+    return candidates[0] if candidates else None
+
+
+def _normalise_date_column(frame: pl.DataFrame, frame_name: str) -> pl.DataFrame:
+    """Parse *frame*'s date column and rename it to ``'date'``.
+
+    The Portfolio internals identify the date axis by name and type, so dates
+    under any other label (``'Date'``, ``'timestamp'``, …) or stored as text
+    would be treated as having no temporal axis at all — silently falling back
+    to a positional index and a default ``periods_per_year``.  Normalising
+    here makes that impossible.
+
+    A frame whose ``'date'`` column is already temporal is returned untouched,
+    so this is idempotent and cheap on the internal rebuild paths (`lag`,
+    `truncate`, `smoothed_holding`) where the input is already canonical.
+
+    Args:
+        frame: A price or cash-position frame, with or without dates.
+        frame_name: Descriptive name used in the error message.
+
+    Returns:
+        *frame* with its date column named ``'date'``, or *frame* unchanged
+        when it has no dates.
+
+    Raises:
+        InvalidDateColumnError: If the date column holds text that is not in
+            year-month-day order, or whole numbers that look like dates.
+    """
+    column = _find_date_column(frame)
+    if column is None:
         return frame
-    temporal = [name for name, dtype in frame.schema.items() if dtype.is_temporal()]
-    if not temporal:
+    frame = _parse_date_column(frame, frame_name, column)
+    if column == _DATE_COLUMN or not frame.schema[column].is_temporal():
         return frame
-    return frame.rename({temporal[0]: _DATE_COLUMN})
+    return frame.rename({column: _DATE_COLUMN})
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -299,7 +327,7 @@ class Portfolio(
         """
         if "returns" not in ret.columns:
             raise MissingReturnsColumnError(ret.columns)
-        ret = _normalise_date_column(ret)
+        ret = _normalise_date_column(ret, "returns")
         returns_only = ret.select("returns")
         if _DATE_COLUMN in ret.columns:
             return Data(returns=returns_only, index=ret.select(_DATE_COLUMN))
@@ -314,12 +342,12 @@ class Portfolio(
         # Canonicalise the date axis before anything downstream looks for it; the
         # mixins match ``'date'`` by name, so this must happen on every
         # construction path, including a direct ``Portfolio(...)`` call.
-        object.__setattr__(self, "prices", _normalise_date_column(self.prices))
-        object.__setattr__(self, "cashposition", _normalise_date_column(self.cashposition))
+        object.__setattr__(self, "prices", _normalise_date_column(self.prices, "prices"))
+        object.__setattr__(self, "cashposition", _normalise_date_column(self.cashposition, "cashposition"))
         if self.cashposition.shape[0] != self.prices.shape[0]:
             raise RowCountMismatchError(self.prices.shape[0], self.cashposition.shape[0])
         if self.realized_costs is not None:
-            object.__setattr__(self, "realized_costs", _normalise_date_column(self.realized_costs))
+            object.__setattr__(self, "realized_costs", _normalise_date_column(self.realized_costs, "realized_costs"))
             if self.realized_costs.shape[0] != self.prices.shape[0]:
                 raise RowCountMismatchError(self.prices.shape[0], self.realized_costs.shape[0], "realized_costs")
         if self.aum <= 0.0:

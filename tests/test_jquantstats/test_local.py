@@ -159,6 +159,22 @@ def test_report_uses_the_dates_in_the_upload(client: TestClient, date_format: st
     assert _stats_table_html(expected.stats.summary()) in response.text
 
 
+@pytest.mark.parametrize("date_format", ["%m/%d/%Y", "%d %b %Y", "%Y%m%d"])
+def test_report_rejects_dates_it_does_not_recognise(client: TestClient, date_format: str) -> None:
+    """Unrecognised dates give a 400 that says what to change, not a report based on row numbers."""
+    days = [date(2021, 1, 4) + timedelta(weeks=i) for i in range(30)]
+    text = [day.strftime(date_format) for day in days]
+    prices = pl.DataFrame({"date": text, "A": _simulate_prices(30, start=100.0, daily_vol=0.02, seed_offset=0)})
+    positions = pl.DataFrame({"date": text, "A": [500_000.0] * 30})
+    files = {
+        name: (f"{name}.csv", frame.write_csv(), "text/csv")
+        for name, frame in (("prices", prices), ("positions", positions))
+    }
+    response = client.post("/report", files=files)
+    assert response.status_code == 400
+    assert response.json()["detail"] == "the date column is not recognised as dates; use YYYY-MM-DD"
+
+
 def test_report_accepts_custom_aum(client: TestClient, csv_files: dict[str, bytes]) -> None:
     """POST /report accepts an aum form field instead of the hardcoded default."""
     response = client.post(
