@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
+from ..._compounding import check_compoundable
 from .._spec import Axis, Dash, FigureSpec, HoverSpec, LineSeries, Panel, TickFormat
 from .._style import ticker_colors
 
@@ -96,6 +97,7 @@ def cumulative_returns_spec(data: DataLike, title: str, log_scale: bool) -> Figu
     """
     df = data.all
     date_col, tickers = _split_columns(df)
+    check_compoundable(df, tickers)
     prices = df.with_columns([(1.0 + pl.col(t)).cum_prod().alias(t) for t in tickers])
 
     panel = Panel(
@@ -132,6 +134,7 @@ def compare_spec(data: DataLike, title: str, figsize: tuple[int, int] | None) ->
     date_col, _ = _split_columns(df)
     assets = list(data.returns.columns)
     benchmarks = list(benchmark_df.columns)
+    check_compoundable(df, assets + benchmarks)
 
     colors = ticker_colors(assets + benchmarks)
     prices = df.with_columns([(1.0 + pl.col(col)).cum_prod().alias(col) for col in assets + benchmarks])
@@ -160,6 +163,7 @@ def log_returns_spec(data: DataLike, title: str, figsize: tuple[int, int] | None
     """
     df = data.all
     date_col, tickers = _split_columns(df)
+    check_compoundable(df, tickers)
     log_prices = df.with_columns([(1.0 + pl.col(t)).cum_prod().log(math.e).alias(t) for t in tickers])
 
     panel = Panel(
@@ -184,6 +188,8 @@ def earnings_spec(data: DataLike, start_balance: float, title: str, compounded: 
     """
     df = data.all
     date_col, tickers = _split_columns(df)
+    if compounded:
+        check_compoundable(df, tickers)
 
     if compounded:
         equity = df.with_columns([(start_balance * (1.0 + pl.col(t)).cum_prod()).alias(t) for t in tickers])

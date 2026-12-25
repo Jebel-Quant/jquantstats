@@ -688,6 +688,33 @@ class UnknownPlotBackendError(JQuantStatsError, ValueError):
         self.supported = supported
 
 
+class ReturnBelowMinusOneError(JQuantStatsError, ValueError):
+    """Raised when returns below -100% would have to be compounded.
+
+    Statistics that do not compound, such as the mean or the volatility, stay
+    available.
+
+    Args:
+        column: Name of the return column.
+        value: Its lowest return.
+
+    Examples:
+        >>> raise ReturnBelowMinusOneError("A", -1.5)  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.ReturnBelowMinusOneError: ...
+    """
+
+    def __init__(self, column: str, value: float) -> None:
+        """Initialize with the return column and its lowest return."""
+        super().__init__(
+            f"Column {column!r} has a return of {value:.2%} (after any risk-free rate). Returns below -100% cannot be "
+            "compounded, so growth rates and drawdowns are undefined."
+        )
+        self.column = column
+        self.value = value
+
+
 class MissingBackendError(JQuantStatsError, ImportError):
     """Raised when a plotting backend is selected but its library is not installed.
 

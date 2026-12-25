@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
+from .._compounding import check_compoundable
 from ._core import _drawdown_series, _to_float, columnwise_stat
 from ._internals import _comp_return
 
@@ -103,7 +104,12 @@ class _ReportingStatsMixin:
         if n == 0:
             return float("nan")  # pragma: no cover
         excess = series.cast(pl.Float64) - rf / raw_periods
-        total = _comp_return(excess) if compounded else _to_float(excess.sum())
+        if compounded:
+            check_compoundable(series)
+            # A total loss stays a total loss after the risk-free rate.
+            total = _comp_return(excess.clip(lower_bound=-1.0))
+        else:
+            total = _to_float(excess.sum())
         years = n / raw_periods
         return float(abs(1.0 + total) ** (1.0 / years) - 1.0)
 
@@ -153,6 +159,7 @@ class _ReportingStatsMixin:
             n = s.count()
             if n == 0:
                 return float("nan")
+            check_compoundable(s)
             return float(_to_float((1.0 + s.cast(pl.Float64)).product()) ** (1.0 / n) - 1.0)
 
         def _raw_expected_returns() -> dict[str, float]:
@@ -175,13 +182,15 @@ class _ReportingStatsMixin:
 
         result: dict[str, float] = {}
         for col, series in self._data.items():
+            if compounded:
+                check_compoundable(series)
             df = (
                 pl.DataFrame({"date": all_df[date_col_name], "ret": series})
                 .drop_nulls()
                 .with_columns(pl.col("date").dt.truncate(trunc).alias("period"))
             )
             period_rets = df.group_by("period").agg(agg_expr.alias("ret"))["ret"]
-            result[col] = _geomean(period_rets)
+            result[col] = _geomean(period_rets.alias(col))
         return result
 
     def rar(self, periods: int | float | None = None) -> dict[str, float]:
@@ -309,7 +318,8 @@ class _ReportingStatsMixin:
             return {col: float("nan") for col, _ in self._data.items()}
 
         result: dict[str, float] = {}
-        for col, _ in self._data.items():
+        for col, series in self._data.items():
+            check_compoundable(series)
             df = (
                 all_df.select([date_col_name, col])
                 .drop_nulls()

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
+from ..._compounding import check_compoundable
 from .._spec import Axis, BoxSeries, FigureSpec, HistogramSeries, HoverSpec, Panel
 from .._style import ticker_colors
 
@@ -131,6 +132,8 @@ def distribution_spec(data: DataLike, title: str, compounded: bool) -> FigureSpe
     """
     df = data.all
     date_col, tickers = _split_columns(df)
+    if compounded:
+        check_compoundable(df, tickers)
     colors = ticker_colors(tickers)
 
     panels = tuple(

@@ -12,6 +12,7 @@ import numpy as np
 import polars as pl
 from scipy.stats import norm
 
+from .._compounding import check_compoundable
 from ._core import _drawdown_series, _mean, columnwise_stat
 from ._internals import _annualization_factor, _comp_return
 
@@ -179,6 +180,7 @@ class _BasicCoreMixin:
         n = clean.len()
         if n == 0:
             return float("nan")  # indeterminate: no observations
+        check_compoundable(clean)
         compound = float((1.0 + clean).product())
         if compound <= 0:
             return float("nan")  # indeterminate: non-positive compound return

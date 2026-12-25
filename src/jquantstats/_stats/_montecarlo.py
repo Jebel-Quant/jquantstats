@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import polars as pl
 
+from .._compounding import check_compoundable
 from ..exceptions import NonPositivePeriodsPerYearError, NonPositiveWindowError
 
 if TYPE_CHECKING:
@@ -128,6 +129,7 @@ class _MonteCarloStatsMixin:
             Entries are NaN for assets with no usable (non-null, non-NaN)
             observations.
         """
+        check_compoundable(self._data.all, self._data.assets)
         paths = self._simulate_distribution(n=n, period=period, seed=seed)
         result = {col: np.prod(1.0 + arr, axis=1) - 1.0 for col, arr in paths.items()}
         return pl.DataFrame(result)
@@ -194,6 +196,7 @@ class _MonteCarloStatsMixin:
             Entries are NaN for assets with no usable (non-null, non-NaN)
             observations.
         """
+        check_compoundable(self._data.all, self._data.assets)
         paths = self._simulate_distribution(n=n, period=period, seed=seed)
         result: dict[str, np.ndarray] = {}
         for col, arr in paths.items():
@@ -235,6 +238,7 @@ class _MonteCarloStatsMixin:
         if ppy <= 0:
             raise NonPositivePeriodsPerYearError
         years = period / ppy
+        check_compoundable(self._data.all, self._data.assets)
         paths = self._simulate_distribution(n=n, period=period, seed=seed)
         result: dict[str, np.ndarray] = {}
         for col, arr in paths.items():

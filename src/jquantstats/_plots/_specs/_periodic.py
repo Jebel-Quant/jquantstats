@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
+from ..._compounding import check_compoundable
 from .._spec import Axis, BarSeries, FigureSpec, HeatmapGrid, HoverSpec, Panel
 from .._style import bar_colors, ticker_colors, yearly_bar_colors
 
@@ -135,6 +136,8 @@ def yearly_returns_spec(data: DataLike, title: str, compounded: bool) -> FigureS
     """
     df = data.all
     date_col, tickers = _split_columns(df)
+    if compounded:
+        check_compoundable(df, tickers)
     colors = ticker_colors(tickers)
 
     yearly = (
@@ -179,6 +182,8 @@ def monthly_returns_spec(data: DataLike, title: str, compounded: bool) -> Figure
     """
     df = data.all
     date_col, tickers = _split_columns(df)
+    if compounded:
+        check_compoundable(df, tickers)
 
     monthly = df.group_by_dynamic(index_column=date_col, every="1mo", period="1mo", closed="right", label="right").agg(
         period_agg_exprs(tickers, compounded)
@@ -236,6 +241,8 @@ def monthly_heatmap_spec(data: DataLike, title: str, compounded: bool, asset: st
     df = data.all
     date_col, tickers = _split_columns(df)
     col = asset if asset in tickers else tickers[0]
+    if compounded:
+        check_compoundable(df, [col])
 
     agg = ((1.0 + pl.col(col)).product() - 1.0) if compounded else pl.col(col).sum()
     monthly = (

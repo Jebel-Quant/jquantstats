@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, cast
 
 import polars as pl
 
+from .._compounding import check_compoundable
 from ..exceptions import NoBenchmarkError
 
 if TYPE_CHECKING:
@@ -71,6 +72,8 @@ class _PeriodicReportingMixin:
 
         result: dict[str, pl.DataFrame] = {}
         for col, series in self._data.items():
+            if compounded:
+                check_compoundable(series)
             df = pl.DataFrame({"date": all_df[date_col_name], "ret": series}).drop_nulls()
             df = df.with_columns(
                 [
@@ -151,6 +154,8 @@ class _PeriodicReportingMixin:
 
         result: dict[str, dict[str, dict[str, list[float]]]] = {}
         for col, series in self._data.items():
+            if compounded:
+                check_compoundable(series)
             df = pl.DataFrame({"date": all_df[date_col_name], "ret": series}).drop_nulls()
             df = df.with_columns(
                 [
@@ -221,6 +226,8 @@ class _PeriodicReportingMixin:
             )
 
             if aggregate is not None and aggregate in _freq_map:
+                if compounded:
+                    check_compoundable(all_df, [col, bench_col])
                 trunc = _freq_map[aggregate]
                 df = df.with_columns(pl.col(date_col_name).dt.truncate(trunc).alias("period"))
                 ret_agg = _agg_series(df.drop_nulls(subset=["ret"]), "period", "ret")
