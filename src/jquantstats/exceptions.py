@@ -508,6 +508,58 @@ class UncleanSeriesError(JQuantStatsError, ValueError):
         self.reason = reason
 
 
+class UnpricedAssetError(JQuantStatsError, ValueError):
+    """Raised when the P&L of an asset cannot be computed because of its price.
+
+    Args:
+        asset: Name of the asset.
+        price: The unusable price: ``None`` if it is missing, else zero or infinite.
+        when: The date of that price, or its row number without dates.
+
+    Examples:
+        >>> raise UnpricedAssetError("A", None, "2024-01-03")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.UnpricedAssetError: ...
+    """
+
+    def __init__(self, asset: str, price: float | None, when: object) -> None:
+        """Initialize with the asset, its unusable price and the date."""
+        problem = "no price" if price is None else f"a price of {price}"
+        super().__init__(
+            f"Asset {asset!r} has {problem} at {when}, but the portfolio holds this asset, so its profit is "
+            "undefined. Clean the prices first. To carry the last price over missing ones, use "
+            f"prices.with_columns(pl.col({asset!r}).fill_nan(None).forward_fill())."
+        )
+        self.asset = asset
+        self.price = price
+        self.when = when
+
+
+class InfinitePositionError(JQuantStatsError, ValueError):
+    """Raised when a position is infinite, so that its P&L is undefined.
+
+    Args:
+        asset: Name of the asset.
+        when: The date of the position, or its row number without dates.
+
+    Examples:
+        >>> raise InfinitePositionError("A", "2024-01-03")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.InfinitePositionError: ...
+    """
+
+    def __init__(self, asset: str, when: object) -> None:
+        """Initialize with the asset and the date."""
+        super().__init__(
+            f"The position in {asset!r} is infinite at {when}. In from_risk_position this happens when the price does "
+            "not move, because its volatility is zero; vol_cap sets a lower bound."
+        )
+        self.asset = asset
+        self.when = when
+
+
 class MissingReturnsColumnError(JQuantStatsError, ValueError):
     """Raised when a frame handed to the returns bridge has no ``'returns'`` column.
 
