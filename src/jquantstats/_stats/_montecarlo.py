@@ -163,7 +163,7 @@ class _MonteCarloStatsMixin:
             has no usable observations.
         """
         ppy = self._data._periods_per_year if periods_per_year is None else periods_per_year
-        if ppy <= 0:
+        if not (ppy > 0 and math.isfinite(ppy)):
             raise NonPositivePeriodsPerYearError
         scale = math.sqrt(ppy)
         paths = self._simulate_distribution(n=n, period=period, seed=seed)
@@ -235,7 +235,7 @@ class _MonteCarloStatsMixin:
             or the asset has no usable observations.
         """
         ppy = self._data._periods_per_year if periods_per_year is None else periods_per_year
-        if ppy <= 0:
+        if not (ppy > 0 and math.isfinite(ppy)):
             raise NonPositivePeriodsPerYearError
         years = period / ppy
         check_compoundable(self._data.all, self._data.assets)

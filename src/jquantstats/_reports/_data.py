@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from jquantstats._protocol import DataLike
 
 from .._compounding import check_compoundable
+from .._periods import resolve_periods
 from .._plots._backend import plot_backend
 from ._formatting import _are_midnights, _date_text, _env
 from ._html import (
@@ -101,10 +102,11 @@ class Reports:
 
         Raises:
             ReturnBelowMinusOneError: If any return is below -100%.
+            ValueError: If *periods_per_year* is not positive and finite.
 
         """
         s = self._data.stats
-        ppy = float(self._data._periods_per_year if periods_per_year is None else periods_per_year)
+        ppy = float(resolve_periods(periods_per_year, self._data._periods_per_year, "periods_per_year"))
         excess = _excess_stats(self._data, rf, ppy)
         is_full = mode.lower() == "full"
 

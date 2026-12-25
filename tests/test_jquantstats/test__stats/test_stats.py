@@ -223,7 +223,7 @@ def test_mad_invalid_periods_type(stats):
     Verifies:
         A TypeError is raised when periods is not an int or float.
     """
-    with pytest.raises(TypeError, match="Expected int or float for periods"):
+    with pytest.raises(TypeError, match=r"^periods must be a number, got str$"):
         stats.mad(periods="invalid")
 
 

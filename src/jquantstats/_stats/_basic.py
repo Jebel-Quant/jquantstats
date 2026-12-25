@@ -15,7 +15,7 @@ from typing import cast
 import numpy as np
 import polars as pl
 
-from .._periods import frequency_interval
+from .._periods import frequency_interval, require_fraction
 from ._basic_core import _BasicCoreMixin
 from ._core import _mean, _std_is_negligible, columnwise_stat
 from ._internals import _track_record
@@ -138,6 +138,7 @@ class _BasicStatsMixin(_BasicCoreMixin):
             ``float("nan")`` when either quantile is missing or the lower quantile
             is zero.
         """
+        require_fraction("cutoff", cutoff)
         upper = cast(float, series.quantile(cutoff, interpolation="linear"))
         lower = cast(float, series.quantile(1 - cutoff, interpolation="linear"))
         if upper is None or lower is None or lower == 0:
@@ -185,6 +186,7 @@ class _BasicStatsMixin(_BasicCoreMixin):
                 returns above the quantile. Empty for an asset without returns.
 
         """
+        require_fraction("quantile", quantile)
         result = {}
         for col, series in self._data.items():
             threshold = series.quantile(quantile, interpolation="linear")
@@ -203,6 +205,7 @@ class _BasicStatsMixin(_BasicCoreMixin):
                 returns below the quantile. Empty for an asset without returns.
 
         """
+        require_fraction("quantile", quantile)
         result = {}
         for col, series in self._data.items():
             threshold = series.quantile(quantile, interpolation="linear")
@@ -229,6 +232,7 @@ class _BasicStatsMixin(_BasicCoreMixin):
             ``float("nan")`` when the mean of non-negative returns is zero, or
             when there are no such returns.
         """
+        require_fraction("quantile", quantile)
         positive_mean = _mean(series.filter(series >= 0))
         if positive_mean == 0 or math.isnan(positive_mean):
             return float("nan")  # indeterminate: zero or undefined mean of positive returns
@@ -253,6 +257,7 @@ class _BasicStatsMixin(_BasicCoreMixin):
         Returns NaN when:
             ``float("nan")`` when there are no negative returns.
         """
+        require_fraction("quantile", quantile)
         negative_mean = self._mean_negative_expr(series)
         if math.isnan(negative_mean):
             return float("nan")  # indeterminate: no negative returns

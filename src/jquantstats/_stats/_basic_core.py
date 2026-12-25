@@ -13,6 +13,7 @@ import polars as pl
 from scipy.stats import norm
 
 from .._compounding import check_compoundable
+from .._periods import require_fraction, resolve_periods
 from ._core import _drawdown_series, _mean, columnwise_stat
 from ._internals import _annualization_factor, _comp_return, _track_record
 
@@ -176,6 +177,7 @@ class _BasicCoreMixin:
             ``float("nan")`` when the series has no non-null observations or the
             compounded return ``product(1 + r)`` is non-positive.
         """
+        raw_periods = resolve_periods(periods, self._data._periods_per_year)
         clean = series.drop_nulls().cast(pl.Float64)
         n = clean.len()
         if n == 0:
@@ -184,7 +186,7 @@ class _BasicCoreMixin:
         compound = float((1.0 + clean).product())
         if compound <= 0:
             return float("nan")  # indeterminate: non-positive compound return
-        exponent = (periods or self._data._periods_per_year) / n if annualize else (1.0 / n)
+        exponent = raw_periods / n if annualize else (1.0 / n)
         return float(compound**exponent) - 1.0
 
     # ── Volatility & risk ─────────────────────────────────────────────────────
@@ -206,11 +208,7 @@ class _BasicCoreMixin:
             float: The volatility value.
 
         """
-        raw_periods = periods or self._data._periods_per_year
-
-        # Ensure it's numeric
-        if not isinstance(raw_periods, int | float):
-            raise TypeError(f"Expected int or float for periods, got {type(raw_periods).__name__}")  # noqa: TRY003
+        raw_periods = resolve_periods(periods, self._data._periods_per_year)
 
         factor = _annualization_factor(raw_periods) if annualize else 1.0
         std_val = cast(float, series.std())
@@ -234,10 +232,7 @@ class _BasicCoreMixin:
         Returns:
             float: The MAD value.
         """
-        raw_periods = periods or self._data._periods_per_year
-
-        if not isinstance(raw_periods, int | float):
-            raise TypeError(f"Expected int or float for periods, got {type(raw_periods).__name__}")  # noqa: TRY003
+        raw_periods = resolve_periods(periods, self._data._periods_per_year)
 
         factor = _annualization_factor(raw_periods) if annualize else 1.0
         mean_val = _mean(series)
@@ -334,6 +329,7 @@ class _BasicCoreMixin:
             float: The value at risk.
 
         """
+        require_fraction("alpha", alpha)
         mean_val = _mean(series)
         std_val = cast(float, series.std())
         mu = mean_val
@@ -415,9 +411,11 @@ class _BasicCoreMixin:
                 f"(got confidence={confidence!r}, alpha={alpha!r}); alpha = 1 - confidence"
             )
         if confidence is not None:
+            require_fraction("confidence", confidence)
             alpha = 1.0 - confidence
         elif alpha is None:
             alpha = 0.05
+        require_fraction("alpha", alpha)
 
         return self._conditional_value_at_risk_impl(sigma=sigma, alpha=alpha, method=method)
 
