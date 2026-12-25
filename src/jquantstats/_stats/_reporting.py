@@ -245,7 +245,8 @@ class _ReportingStatsMixin:
 
         When the index is a temporal column (``Date`` / ``Datetime``) the
         duration is expressed as calendar days spanned by the longest
-        underwater run.  For integer-indexed data each row counts as one
+        underwater run, measured from a peak that starts at the initial
+        capital of 1.0.  For integer-indexed data each row counts as one
         period.
 
         Returns:
@@ -258,7 +259,7 @@ class _ReportingStatsMixin:
         result: dict[str, float | int | None] = {}
         for col, series in self._data.items():
             nav = 1.0 + series.cast(pl.Float64).cum_sum()
-            hwm = nav.cum_max()
+            hwm = nav.cum_max().clip(lower_bound=1.0)
             in_dd = nav < hwm
 
             if not in_dd.any():

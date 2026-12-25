@@ -175,7 +175,8 @@ class _MonteCarloStatsMixin:
         result: dict[str, np.ndarray] = {}
         for col, arr in paths.items():
             nav = np.cumprod(1.0 + arr, axis=1)
-            hwm = np.maximum.accumulate(nav, axis=1)
+            # The peak starts at the initial capital, so a first-day loss counts.
+            hwm = np.maximum(np.maximum.accumulate(nav, axis=1), 1.0)
             result[col] = np.min(nav / hwm - 1.0, axis=1)
         return pl.DataFrame(result)
 

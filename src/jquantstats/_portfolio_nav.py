@@ -202,9 +202,11 @@ class PortfolioNavMixin(_PortfolioMembers):
 
         The resulting DataFrame preserves the ``'date'`` column and adds a
         ``'highwater'`` column computed as the cumulative maximum of
-        ``'NAV_accumulated'``.
+        ``'NAV_accumulated'``, starting from the initial capital ``aum``.
         """
-        return self.returns.with_columns(pl.col("NAV_accumulated").cum_max().alias("highwater"))
+        return self.returns.with_columns(
+            pl.col("NAV_accumulated").cum_max().clip(lower_bound=self.aum).alias("highwater")
+        )
 
     @property
     def drawdown(self) -> pl.DataFrame:

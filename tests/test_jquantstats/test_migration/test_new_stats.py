@@ -73,18 +73,13 @@ def test_expected_return_no_aggregate(stats, aapl):
 
 # ── drawdown_details ──────────────────────────────────────────────────────────
 #
-# qs.stats.drawdown_details takes a pre-computed drawdown series and includes a
-# 1-period "drawdown" on the very first day of data when the initial return is
-# negative (because the drawdown series is non-zero there).  jquantstats uses
-# `nav < hwm` (strict) which is always False on day 1, so that 1-day stub is
-# absent.  Tests below strip that row from the qs result before comparing.
+# Both libraries measure from the initial capital, so a loss on the first day
+# opens a drawdown period on that day.  The AAPL fixture starts with one.
 
 
 def _qs_details(aapl):
-    """Return qs drawdown details, dropping any 1-day stub on the first data date."""
-    df = qs.stats.drawdown_details(qs.stats.to_drawdown_series(aapl))
-    first_date = str(aapl.index[0].date())
-    return df[df["start"] != first_date].reset_index(drop=True)
+    """Return quantstats' drawdown details."""
+    return qs.stats.drawdown_details(qs.stats.to_drawdown_series(aapl))
 
 
 def test_drawdown_details_period_count(stats, aapl):

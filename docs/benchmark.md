@@ -52,7 +52,8 @@ drawdown series.  jquantstats provides equivalent — and richer —
 functionality through two methods:
 
 - **`data.stats.drawdown()`** — returns a `pl.DataFrame` with the per-period
-  drawdown from the running high-water mark, one column per asset.
+  drawdown from the running high-water mark, one column per asset. As in
+  QuantStats, the mark starts at the initial capital, so a first-day loss counts.
 - **`data.stats.drawdown_details()`** — returns a full episode table
   (start date, end date, max drawdown, duration) for every drawdown period.
 
