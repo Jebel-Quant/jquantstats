@@ -79,8 +79,9 @@ Every date of the positions (or weights) must also be in the prices. The reverse
 is not needed: positions may skip dates, so monthly positions fit daily prices.
 
 - Cash, unit and risk positions keep their last value until the next row. Before
-  the first row nothing is held. An empty value in an existing row still counts
-  as zero. To close a position, add a row with zero.
+  the first row nothing is held. To close a position, set it to zero.
+- An empty value in an existing row keeps the last units in `from_position`. For
+  cash and risk positions it counts as zero.
 - `from_weights` does not rebalance on a skipped date.
 
 Nothing is held on days without a price: there every position is empty, also one

@@ -317,8 +317,9 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             prices: Price levels per asset over time.  A temporal column is
                 normalised to ``'date'`` at construction, whatever it was named.
             position: Number of units held per asset over time.  May have
-                fewer dates than *prices*: a date without a row keeps the last
-                units.  Non-numeric columns (e.g. ``'date'``) are passed
+                fewer dates than *prices*.  The last units are carried forward
+                over a date without a row and over an empty value; use zero to
+                close a position.  Non-numeric columns (e.g. ``'date'``) are passed
                 through unchanged.
             aum: Assets under management used as the base NAV offset.
             cost_per_unit: One-way trading cost per unit (share) traded.
@@ -364,7 +365,8 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             position = _evaluate_position_expr(prices, position, "position")
         position = _align_to_prices(prices, position, "position")
         assets = _asset_columns(prices)
-        cash_position = position.with_columns((pl.col(asset) * prices[asset]).alias(asset) for asset in assets)
+        units = position.with_columns(pl.col(asset).cast(pl.Float64).fill_nan(None).forward_fill() for asset in assets)
+        cash_position = units.with_columns((pl.col(asset) * prices[asset]).alias(asset) for asset in assets)
         return cls.from_cash_position(
             prices=prices,
             cash_position=cash_position,

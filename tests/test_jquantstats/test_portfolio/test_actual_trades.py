@@ -32,9 +32,20 @@ def _traded(portfolio: Portfolio) -> list[float]:
 
 
 @pytest.mark.parametrize("empty", [0.0, None, math.nan])
-def test_empty_positions_are_zero(empty: float | None) -> None:
+def test_empty_cash_positions_are_zero(empty: float | None) -> None:
     """Every entry and exit is a trade."""
-    assert _traded(_portfolio(FLAT, [empty, 5.0, 5.0, empty, 5.0])) == pytest.approx([0, 500, 0, 500, 500])
+    portfolio = Portfolio.from_cash_position(
+        prices=pl.DataFrame({"A": FLAT}),
+        cash_position=pl.DataFrame({"A": pl.Series([empty, 500.0, 500.0, empty, 500.0], dtype=pl.Float64)}),
+        aum=1000.0,
+        cost_per_unit=0.01,
+    )
+    assert _traded(portfolio) == pytest.approx([0, 500, 0, 500, 500])
+
+
+def test_empty_units_are_not_a_trade() -> None:
+    """They carry the last units forward, so only the zero is a sale."""
+    assert _traded(_portfolio(FLAT, [None, 5.0, None, 0.0, None])) == pytest.approx([0, 500, 0, 500, 0])
 
 
 @pytest.mark.parametrize("dated", [True, False])
@@ -58,13 +69,13 @@ def test_price_gap_is_not_a_round_trip() -> None:
 
 def test_sale_in_a_gap_is_charged_when_the_price_returns() -> None:
     """Without a price the sale cannot be valued earlier."""
-    assert _traded(_portfolio([100.0, None, 120.0], [5.0, None, None])) == pytest.approx([0, 0, 600])
+    assert _traded(_portfolio([100.0, None, 120.0], [5.0, 0.0, 0.0])) == pytest.approx([0, 0, 600])
 
 
 def test_asset_that_stops_trading_is_not_sold() -> None:
     """Without a price there is no trade, unless the position is closed before."""
     assert _traded(_portfolio([100.0, 100.0, None, None], [5.0, 5.0, None, None])) == pytest.approx([0, 0, 0, 0])
-    assert _traded(_portfolio([100.0, 100.0, None, None], [5.0, None, None, None])) == pytest.approx([0, 500, 0, 0])
+    assert _traded(_portfolio([100.0, 100.0, None, None], [5.0, 0.0, None, None])) == pytest.approx([0, 500, 0, 0])
 
 
 def test_asset_that_starts_later() -> None:

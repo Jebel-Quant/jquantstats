@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 
@@ -21,6 +22,7 @@ PRICES = pl.DataFrame(
     {"date": DATES, "A": [100.0, 110.0, 105.0, 120.0, 118.0, 125.0], "B": [50.0, 51.0, 49.0, 52.0, 53.0, 50.0]}
 )
 SPARSE = pl.DataFrame({"date": [DATES[1], DATES[4]], "A": [0.5, 0.2], "B": [0.3, None]})
+# B has an empty value in the second row, which is zero for cash and risk positions, but keeps units.
 KEPT = pl.DataFrame({"date": DATES, "A": [None, 0.5, 0.5, 0.5, 0.2, 0.2], "B": [None, 0.3, 0.3, 0.3, None, None]})
 EMPTY = pl.DataFrame({"date": DATES, "A": [None, 0.5, None, None, 0.2, None], "B": [None, 0.3, None, None, None, None]})
 
@@ -44,11 +46,31 @@ every_builder = pytest.mark.parametrize("build", ALL.values(), ids=ALL.keys())
 
 @every_position
 def test_positions_are_kept_until_the_next_row(build: Callable[..., Portfolio]) -> None:
-    """Skipped dates repeat the last row, and an empty value in a row stays empty."""
-    sparse, full = build(PRICES, SPARSE), build(PRICES, KEPT)
+    """Skipped dates repeat the last row, including its empty values."""
+    kept = KEPT.with_columns(pl.col("B").forward_fill()) if build is POSITIONS["position"] else KEPT
+    sparse, full = build(PRICES, SPARSE), build(PRICES, kept)
     pt.assert_frame_equal(sparse.cashposition, full.cashposition)
     pt.assert_frame_equal(sparse.nav_accumulated, full.nav_accumulated)
     assert sparse.profit["profit"].abs().sum() > 0
+
+
+@pytest.mark.parametrize("empty", [None, math.nan])
+@pytest.mark.parametrize("dates", [True, False])
+def test_empty_units_are_carried_forward(empty: float | None, dates: bool) -> None:
+    """Only a zero closes a position, and nothing is held before the first units."""
+    position = pl.DataFrame({"date": DATES, "A": [empty, 5.0, empty, empty, 0.0, empty], "B": [2.0] + [empty] * 5})
+    prices = PRICES.with_columns(B=pl.Series([50.0, 51.0, None, 52.0, 53.0, 50.0]))
+    if not dates:
+        prices, position = prices.drop("date"), position.drop("date")
+    units = Portfolio.from_position(prices, position, aum=1e4).units
+    assert units["A"].to_list() == [None, 5.0, 5.0, 5.0, 0.0, 0.0]
+    assert units["B"].to_list() == [2.0, 2.0, None, 2.0, 2.0, 2.0]
+
+
+def test_whole_units_are_accepted() -> None:
+    """Units may be integers."""
+    position = pl.DataFrame({"date": DATES[:2], "A": [1, None], "B": [2, 3]})
+    assert Portfolio.from_position(PRICES, position, aum=1e4).units["A"].to_list() == [1.0] * 6
 
 
 def test_units_are_kept_not_the_cash_amount() -> None:
