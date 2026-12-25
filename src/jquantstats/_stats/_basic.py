@@ -16,7 +16,7 @@ import numpy as np
 import polars as pl
 
 from ._basic_core import _BasicCoreMixin
-from ._core import _mean, columnwise_stat
+from ._core import _mean, _std_is_negligible, columnwise_stat
 
 
 class _BasicStatsMixin(_BasicCoreMixin):
@@ -303,10 +303,16 @@ class _BasicStatsMixin(_BasicCoreMixin):
         Returns:
             float: The risk return ratio value.
 
+
+        Returns NaN when:
+            ``float("nan")`` when the standard deviation is missing (fewer than two
+            observations) or numerically negligible.
         """
         mean_val = _mean(series)
-        std_val = cast(float, series.std())
-        return mean_val / (std_val if std_val is not None else 1.0)
+        std_val = cast(float | None, series.std())
+        if _std_is_negligible(std_val, mean_val):
+            return float("nan")
+        return mean_val / cast(float, std_val)
 
     def kelly_criterion(self) -> dict[str, float]:
         """Calculate the optimal capital allocation per column.
