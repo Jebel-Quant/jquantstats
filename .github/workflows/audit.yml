@@ -1,0 +1,43 @@
+# Workflow: Dependency vulnerability audit
+#
+# Purpose: Run `make audit`, which checks every dependency locked in uv.lock
+#          for known CVEs. Dependabot only proposes version bumps; this job
+#          fails when a locked version has a published advisory that local.mk
+#          does not accept.
+#
+# Trigger: Weekly schedule (new advisories appear without any change here),
+#          changes to the lockfile or to the audit itself, and manual dispatch.
+
+name: "AUDIT"
+
+permissions:
+  contents: read
+
+on:
+  schedule:
+    - cron: "0 8 * * 1"  # Every Monday at 08:00 UTC
+  push:
+    branches: [main]
+    paths:
+      - "uv.lock"
+      - "local.mk"
+      - ".github/workflows/audit.yml"
+  pull_request:
+    paths:
+      - "uv.lock"
+      - "local.mk"
+      - ".github/workflows/audit.yml"
+  workflow_dispatch:
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+
+      - name: Audit the locked dependencies
+        run: make audit
