@@ -145,7 +145,9 @@ async def _read_csv(upload: UploadFile, label: str) -> pl.DataFrame:
             400 if the content is not valid CSV.
 
     """
-    raw = await upload.read()
+    # One byte past the limit is enough to detect an oversized file without
+    # loading all of it into memory.
+    raw = await upload.read(MAX_UPLOAD_BYTES + 1)
     if len(raw) > MAX_UPLOAD_BYTES:
         limit_mib = MAX_UPLOAD_BYTES // (1024 * 1024)
         raise HTTPException(status_code=413, detail=f"{label}: file exceeds {limit_mib} MiB limit")
