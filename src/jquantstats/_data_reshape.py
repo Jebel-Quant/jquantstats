@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, cast
 import polars as pl
 
 from ._compounding import check_compoundable
+from ._periods import aggregate_periods
 from ._truncate import resolve_bounds
 
 if TYPE_CHECKING:
@@ -70,6 +71,10 @@ class _ReshapeMixin:
     def resample(self, every: str = "1mo") -> Data:
         """Resample returns and benchmark to a different frequency.
 
+        Periods follow the calendar: with ``'1mo'`` the first day of a month
+        belongs to that month. Each period is dated with its last date in the
+        data.
+
         Args:
             every (str): Resampling frequency (e.g., ``'1mo'``, ``'1y'``).
                 Defaults to ``'1mo'``.
@@ -82,17 +87,8 @@ class _ReshapeMixin:
         def resample_frame(dframe: pl.DataFrame) -> pl.DataFrame:
             """Resample a single DataFrame to the target frequency using compound returns."""
             check_compoundable(dframe)
-            dframe = self.index.hstack(dframe)  # Add the date column for resampling
-
-            return dframe.group_by_dynamic(
-                index_column=self.index.columns[0], every=every, period=every, closed="right", label="right"
-            ).agg(
-                [
-                    ((pl.col(col) + 1.0).product() - 1.0).alias(col)
-                    for col in dframe.columns
-                    if col != self.index.columns[0]
-                ]
-            )
+            compounded = [((pl.col(col) + 1.0).product() - 1.0).alias(col) for col in dframe.columns]
+            return aggregate_periods(self.index.hstack(dframe), self.index.columns[0], every, compounded)
 
         resampled_returns = resample_frame(self.returns)
         resampled_benchmark = resample_frame(self.benchmark) if self.benchmark is not None else None

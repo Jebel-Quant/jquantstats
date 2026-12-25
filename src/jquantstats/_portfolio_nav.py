@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from ._cache import cached_in_slot
+from ._periods import aggregate_periods
 from ._portfolio_base import _PortfolioMembers
 from ._portfolio_dates import _asset_columns
 from ._price_gaps import _row_label
@@ -192,7 +193,7 @@ class PortfolioNavMixin(_PortfolioMembers):
         the compounded monthly return: prod(1 + r_d) - 1. The resulting frame
         includes:
 
-        - ``date``: month-end label as a Polars Date (end of the grouping window)
+        - ``date``: last date of the month in the data
         - ``returns``: compounded monthly return
         - ``NAV_accumulated``: last NAV within the month
         - ``profit``: summed profit within the month
@@ -208,19 +209,15 @@ class PortfolioNavMixin(_PortfolioMembers):
             raise MissingDateColumnError("monthly")
         daily = self.returns.select(["date", "returns", "profit", "NAV_accumulated"])
         monthly = (
-            daily.group_by_dynamic(
+            aggregate_periods(
+                daily,
                 "date",
-                every="1mo",
-                period="1mo",
-                label="left",
-                closed="right",
-            )
-            .agg(
+                "1mo",
                 [
-                    pl.col("profit").sum().alias("profit"),
-                    pl.col("NAV_accumulated").last().alias("NAV_accumulated"),
+                    pl.col("profit").sum(),
+                    pl.col("NAV_accumulated").last(),
                     (pl.col("returns") + 1.0).product().alias("gross"),
-                ]
+                ],
             )
             .with_columns((pl.col("gross") - 1.0).alias("returns"))
             .select(["date", "returns", "NAV_accumulated", "profit"])
