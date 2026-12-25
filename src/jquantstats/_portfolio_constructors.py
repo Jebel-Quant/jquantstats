@@ -17,7 +17,7 @@ import polars as pl
 
 from ._cost_model import CostModel
 from ._portfolio_base import _PortfolioMembers
-from ._portfolio_dates import _check_dates, _normalise_date_column
+from ._portfolio_dates import _asset_columns, _check_dates, _normalise_date_column
 from ._rebalance import simulate_rebalancing
 from .exceptions import (
     NegativeCostBpsError,
@@ -111,7 +111,7 @@ def _weights_matrix(prices: pl.DataFrame, weights: pl.DataFrame, assets: list[st
     if weights.height != prices.height:
         raise RowCountMismatchError(prices.height, weights.height, "weights")
     _check_dates(_normalise_date_column(prices, "prices"), _normalise_date_column(weights, "weights"), "weights")
-    numeric = [c for c, dtype in weights.schema.items() if dtype.is_numeric()]
+    numeric = _asset_columns(weights)
     unknown = [c for c in numeric if c not in assets]
     if unknown:
         raise WeightsColumnError(unknown)
@@ -244,7 +244,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         if cost_model is not None:
             cost_per_unit = cost_model.cost_per_unit
             cost_bps = cost_model.cost_bps
-        assets = [col for col, dtype in prices.schema.items() if dtype.is_numeric()]
+        assets = _asset_columns(prices)
 
         _validate_vol_cap(vol_cap)
         _validate_vola(vola, assets)
@@ -325,7 +325,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         """
         if isinstance(position, pl.Expr):
             position = _evaluate_position_expr(prices, position, "position")
-        assets = [col for col, dtype in prices.schema.items() if dtype.is_numeric()]
+        assets = _asset_columns(prices)
         cash_position = position.with_columns((pl.col(asset) * prices[asset]).alias(asset) for asset in assets)
         return cls.from_cash_position(
             prices=prices,
@@ -422,7 +422,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             weights = _evaluate_position_expr(prices, weights, "weights")
         _validate_aum(aum)
         cost_bps = _validate_cost_bps(cost_bps)
-        assets = [col for col, dtype in prices.schema.items() if dtype.is_numeric()]
+        assets = _asset_columns(prices)
         target = _weights_matrix(prices, weights, assets)
         price_matrix = prices.select(pl.col(a).cast(pl.Float64) for a in assets).fill_nan(None).to_numpy().astype(float)
 

@@ -38,7 +38,7 @@ from ._plots import PortfolioPlots
 from ._portfolio_attribution import PortfolioAttributionMixin
 from ._portfolio_constructors import PortfolioConstructorMixin, _evaluate_position_expr, _validate_aum
 from ._portfolio_cost import PortfolioCostMixin
-from ._portfolio_dates import _DATE_COLUMN, _check_dates, _normalise_date_column
+from ._portfolio_dates import _DATE_COLUMN, _asset_columns, _check_dates, _normalise_date_column
 from ._portfolio_nav import PortfolioNavMixin
 from ._portfolio_transform import PortfolioTransformMixin
 from ._portfolio_turnover import PortfolioTurnoverMixin
@@ -444,10 +444,10 @@ class Portfolio(
         """List the asset column names from prices (numeric columns).
 
         Returns:
-            list[str]: Names of numeric columns in prices; typically excludes
-            ``'date'``.
+            list[str]: Names of the numeric columns in prices, without the
+            date column, which may hold row numbers.
         """
-        return [c for c in self.prices.columns if self.prices[c].dtype.is_numeric()]
+        return _asset_columns(self.prices)
 
     # ── Lazy composition accessors ─────────────────────────────────────────────
 

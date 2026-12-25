@@ -13,9 +13,9 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING, Self, cast
 
 import polars as pl
-import polars.selectors as cs
 
 from ._portfolio_base import _PortfolioMembers
+from ._portfolio_dates import _asset_columns
 
 if TYPE_CHECKING:
     from ._cost_model import CostModel
@@ -294,7 +294,7 @@ class PortfolioTransformMixin(_PortfolioMembers):
             A square Polars DataFrame where each cell is the correlation
             between a pair of series (values in [-1, 1]).
         """
-        p = frame.with_columns(cs.by_dtype(pl.Float32, pl.Float64).pct_change())
+        p = frame.select(pl.col(asset).pct_change() for asset in _asset_columns(frame))
         p = p.with_columns(pl.Series(name, self.profit["profit"]))
-        corr_matrix = p.select(cs.numeric()).fill_null(0.0).corr()
+        corr_matrix = p.fill_null(0.0).corr()
         return corr_matrix

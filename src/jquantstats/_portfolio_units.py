@@ -23,6 +23,7 @@ from __future__ import annotations
 import polars as pl
 
 from ._portfolio_base import _PortfolioMembers
+from ._portfolio_dates import _asset_columns
 
 
 class PortfolioUnitsMixin(_PortfolioMembers):
@@ -197,7 +198,7 @@ class PortfolioUnitsMixin(_PortfolioMembers):
             >>> pf.investment_ratio["investment_ratio"].to_list()
             [0.5, 0.5]
         """
-        assets = [c for c in self.cashposition.columns if self.cashposition[c].dtype.is_numeric()]
+        assets = _asset_columns(self.cashposition)
         total = pl.sum_horizontal([self.cashposition[c] for c in assets]).alias("investment_ratio")
         capital = self.nav_accumulated["NAV_accumulated"] if self.compounding else self.aum
         result = pl.select(total / capital)
