@@ -147,7 +147,7 @@ def _add_drawdown_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, rf: float
     """
     rows.append(("Max Drawdown", _pct(_safe(s.max_drawdown))))
     rows.append(("Max DD Duration", _safe(s.max_drawdown_duration)))
-    rows.append(("Avg Drawdown", _pct(_safe(s.avg_drawdown))))
+    rows.append(("Avg Underwater Drawdown", _pct(_safe(s.avg_drawdown))))
     rows.append(("Recovery Factor", _safe(s.recovery_factor)))
     rows.append(("Ulcer Index", _safe(s.ulcer_index)))
     rows.append(("Serenity Index", _safe(s.serenity_index, rf=rf)))
