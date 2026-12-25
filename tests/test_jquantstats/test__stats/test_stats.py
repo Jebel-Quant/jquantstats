@@ -6,6 +6,7 @@ from datetime import date
 import numpy as np
 import polars as pl
 import pytest
+from polars.testing import assert_frame_equal
 from scipy.stats import norm
 
 from jquantstats import Data
@@ -1676,8 +1677,7 @@ def test_compare_round_vals(stats):
 
 def test_montecarlo_shape(stats):
     """Montecarlo returns one simulated terminal return per simulation and asset."""
-    np.random.seed(7)
-    result = stats.montecarlo(n=32, period=30)
+    result = stats.montecarlo(n=32, period=30, seed=7)
     assert isinstance(result, pl.DataFrame)
     assert result.shape == (32, len(stats.assets))
     assert result.columns == stats.assets
@@ -1685,8 +1685,7 @@ def test_montecarlo_shape(stats):
 
 def test_montecarlo_sharpe_shape(stats):
     """montecarlo_sharpe returns one simulated Sharpe ratio per simulation and asset."""
-    np.random.seed(7)
-    result = stats.montecarlo_sharpe(n=32, period=30, periods_per_year=252)
+    result = stats.montecarlo_sharpe(n=32, period=30, periods_per_year=252, seed=7)
     assert result.shape == (32, len(stats.assets))
     for col in result.columns:
         assert np.isfinite(result[col].to_numpy()).all()
@@ -1694,8 +1693,7 @@ def test_montecarlo_sharpe_shape(stats):
 
 def test_montecarlo_drawdown_range(stats):
     """montecarlo_drawdown values are valid drawdowns in [-1, 0]."""
-    np.random.seed(7)
-    result = stats.montecarlo_drawdown(n=32, period=30)
+    result = stats.montecarlo_drawdown(n=32, period=30, seed=7)
     assert result.shape == (32, len(stats.assets))
     for col in result.columns:
         assert (result[col] <= 0.0).all()
@@ -1704,11 +1702,33 @@ def test_montecarlo_drawdown_range(stats):
 
 def test_montecarlo_cagr_shape(stats):
     """montecarlo_cagr returns one simulated CAGR per simulation and asset."""
-    np.random.seed(7)
-    result = stats.montecarlo_cagr(n=32, period=30, periods_per_year=252)
+    result = stats.montecarlo_cagr(n=32, period=30, periods_per_year=252, seed=7)
     assert result.shape == (32, len(stats.assets))
     for col in result.columns:
         assert np.isfinite(result[col].to_numpy()).all()
+
+
+@pytest.mark.parametrize("method", ["montecarlo", "montecarlo_sharpe", "montecarlo_drawdown", "montecarlo_cagr"])
+def test_montecarlo_seed_makes_results_reproducible(stats, method):
+    """The same seed repeats a simulation, a different one changes it (issue #1115)."""
+    simulate = getattr(stats, method)
+    first = simulate(n=16, period=30, seed=1)
+    assert_frame_equal(first, simulate(n=16, period=30, seed=1))
+    assert_frame_equal(first, simulate(n=16, period=30, seed=np.random.default_rng(1)))
+    assert not first.equals(simulate(n=16, period=30, seed=2))
+
+
+@pytest.mark.parametrize("method", ["montecarlo", "montecarlo_sharpe", "montecarlo_drawdown", "montecarlo_cagr"])
+def test_montecarlo_leaves_the_global_random_state_alone(stats, method):
+    """Simulating neither reads nor advances NumPy's global random state."""
+    simulate = getattr(stats, method)
+    np.random.seed(3)
+    expected = np.random.random()
+    np.random.seed(3)
+    first = simulate(n=8, period=20)
+    assert np.random.random() == expected
+    np.random.seed(3)
+    assert not first.equals(simulate(n=8, period=20))
 
 
 def test_montecarlo_all_null_data(all_null_data):
@@ -1739,8 +1759,9 @@ def test_block_bootstrap_draws_every_observation_equally(stats):
     Using ``values = arange(n_obs)`` makes every resampled value its own index.
     """
     n_obs, block = 20, 5
-    np.random.seed(20261010)
-    paths = stats._block_bootstrap_paths(np.arange(n_obs, dtype=np.float64), n=20_000, period=20, block_size=block)
+    paths = stats._block_bootstrap_paths(
+        np.arange(n_obs, dtype=np.float64), n=20_000, period=20, block_size=block, rng=np.random.default_rng(20261010)
+    )
     counts = np.bincount(paths.astype(np.int64).ravel(), minlength=n_obs)
     expected = paths.size / n_obs
     assert np.all(np.abs(counts / expected - 1.0) < 0.05)
@@ -1748,8 +1769,9 @@ def test_block_bootstrap_draws_every_observation_equally(stats):
 
 def test_block_bootstrap_blocks_wrap_around_the_sample_end(stats):
     """A block starting near the end continues from the start instead of stopping short of it."""
-    np.random.seed(0)
-    paths = stats._block_bootstrap_paths(np.arange(10, dtype=np.float64), n=2_000, period=4, block_size=4)
+    paths = stats._block_bootstrap_paths(
+        np.arange(10, dtype=np.float64), n=2_000, period=4, block_size=4, rng=np.random.default_rng(0)
+    )
     steps = np.diff(paths, axis=1)
     assert set(np.unique(steps)) <= {1.0, -9.0}
     assert (steps == -9.0).any()

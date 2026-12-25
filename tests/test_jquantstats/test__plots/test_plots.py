@@ -99,6 +99,19 @@ def test_montecarlo_plot_returns_figure_with_simulations(data):
     _ = fig.to_dict()
 
 
+@pytest.mark.parametrize(("method", "values"), [("montecarlo", "y"), ("montecarlo_distribution", "x")])
+def test_montecarlo_plots_accept_a_seed(data, method, values):
+    """The charts are reproducible by default, and the seed can be chosen."""
+
+    def _simulated(**kwargs):
+        """Return the simulated values of the first trace."""
+        return list(getattr(getattr(data.plots, method)(n=5, period=30, **kwargs).data[0], values))
+
+    assert _simulated() == _simulated()
+    assert _simulated(seed=1) == _simulated(seed=1)
+    assert _simulated(seed=1) != _simulated()
+
+
 def test_montecarlo_distribution_returns_histograms_and_observed_lines(data):
     """montecarlo_distribution renders one histogram and observed marker per asset."""
     fig = data.plots.montecarlo_distribution(n=25, period=63, metric="sharpe")

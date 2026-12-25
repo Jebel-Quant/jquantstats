@@ -54,7 +54,10 @@ def _ols(y: np.ndarray, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, float, f
     if rss <= _EXACT_FIT * float(y @ y):
         t_stats = np.full(k + 1, np.nan)
     else:
-        t_stats = coef / np.sqrt(rss / dof * np.diag(np.linalg.inv(design.T @ design)))
+        # With design = QR, inv(design' design) = R⁻¹ R⁻ᵀ, whose diagonal is the
+        # row-wise sum of squares of R⁻¹. This avoids forming the normal equations.
+        r_inv = np.linalg.solve(np.linalg.qr(design, mode="r"), np.eye(k + 1))
+        t_stats = coef / np.sqrt(rss / dof * (r_inv**2).sum(axis=1))
     if tss <= _EXACT_FIT * float(y @ y):
         return coef, t_stats, float("nan"), float("nan")  # constant y: nothing to explain
     r2 = 1 - rss / tss

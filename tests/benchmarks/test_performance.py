@@ -117,8 +117,7 @@ def test_benchmark_montecarlo(benchmark: pytest.BenchmarkFixture, multi_asset_da
 
     Uses n=1000 (the default) and period=252 to mirror a realistic workload.
     """
-    np.random.seed(DETERMINISTIC_SEED)
-    result = benchmark(multi_asset_data.stats.montecarlo, n=1000, period=252)
+    result = benchmark(multi_asset_data.stats.montecarlo, n=1000, period=252, seed=DETERMINISTIC_SEED)
     assert result.shape == (1000, N_ASSETS)
 
 
