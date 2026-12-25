@@ -713,28 +713,35 @@ def test_sharpe(stats):
     assert result["META"] == pytest.approx(0.7158755672867543)
 
 
-def test_sharpe_var(stats):
-    """Tests that the sharpe_var method calculates Sharpe ratio variance correctly.
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_sharpe_variance_matches_simulation(sign):
+    """sharpe_variance() predicts the spread of the Sharpe ratio across simulated samples.
 
-    Args:
-        stats: The stats fixture containing a Stats object.
-
-    Verifies:
-        The Sharpe ratio variance value for META matches the expected value.
-
+    The returns are shifted gamma draws with skewness of -1 or +1 and a
+    per-period Sharpe ratio of 0.3, where skewness changes the variance most.
     """
-    result = stats.sharpe_variance()
-    skew = stats.skew()["META"]
-    kurt = stats.kurtosis()["META"]
-    # Get unannualized Sharpe ratio
-    sr = stats.sharpe(periods=1)["META"]
-    t_meta_not_nan = stats.returns["META"].drop_nulls().shape[0]
-    period = stats.periods_per_year
-    # Expected base variance (unannualized)
-    expected_base_var = (1 + (skew * sr) / 2 + ((kurt - 3) / 4) * sr**2) / t_meta_not_nan
-    # Expected annualized variance
-    expected_var = period * expected_base_var
-    assert result["META"] == pytest.approx(expected_var)
+    rng = np.random.default_rng(0)
+    n_samples, n_obs = 20_000, 250
+    draws = 0.3 + sign * (rng.gamma(4.0, 1.0, (n_samples, n_obs)) - 4.0) / 2.0
+    simulated = (draws.mean(axis=1) / draws.std(axis=1, ddof=1)).var()
+
+    long_sample = draws[:800].ravel()
+    returns = pl.DataFrame({"step": np.arange(long_sample.size), "asset": long_sample})
+    variance = Data.from_returns(returns=returns, date_col="step").stats.sharpe_variance(periods=1)["asset"]
+    predicted = variance * (long_sample.size - 1) / (n_obs - 1)
+    assert predicted == pytest.approx(simulated, rel=0.05)
+
+
+def test_sharpe_variance_is_annualised(stats):
+    """The variance scales linearly with the number of periods per year."""
+    assert stats.sharpe_variance(periods=252)["META"] == pytest.approx(252 * stats.sharpe_variance(periods=1)["META"])
+
+
+def test_sharpe_variance_non_positive_is_nan():
+    """The variance is NaN when the estimator gives a non-positive value on a tiny sample."""
+    returns = pl.DataFrame({"step": [0, 1, 2, 3], "asset": [0.1, 0.1, 1.0, 1.0]})
+    result = Data.from_returns(returns=returns, date_col="step").stats.sharpe_variance(periods=1)
+    assert np.isnan(result["asset"])
 
 
 def test_prob_sharpe_ratio(stats):
