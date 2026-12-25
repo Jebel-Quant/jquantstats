@@ -47,10 +47,11 @@ def compute_drawdown_periods(prices: list[float], n: int) -> list[dict[str, Any]
     """Identify the *n* worst drawdown periods in a cumulative price series.
 
     A period runs from the point the series falls below its running peak until
-    it recovers to it. Periods are ranked by depth, worst first.
+    it recovers to it. The peak starts at the initial capital of 1.0, so a loss on
+    the first day opens a period. Periods are ranked by depth, worst first.
 
     Args:
-        prices: Cumulative price (NAV) values.
+        prices: Cumulative price (NAV) values of one unit of initial capital.
         n: Maximum number of periods to return.
 
     Returns:
@@ -60,7 +61,7 @@ def compute_drawdown_periods(prices: list[float], n: int) -> list[dict[str, Any]
     """
     length = len(prices)
     hwm: list[float] = [0.0] * length
-    hwm[0] = prices[0]
+    hwm[0] = max(1.0, prices[0])
     for i in range(1, length):
         hwm[i] = max(hwm[i - 1], prices[i])
 
@@ -86,6 +87,9 @@ def compute_drawdown_periods(prices: list[float], n: int) -> list[dict[str, Any]
 def drawdown_spec(data: DataLike, title: str) -> FigureSpec:
     """Describe the underwater equity curve.
 
+    The decline is measured from a running peak that starts at the initial
+    capital of 1.0.
+
     Args:
         data: The dataset to plot.
         title: Chart title.
@@ -102,7 +106,7 @@ def drawdown_spec(data: DataLike, title: str) -> FigureSpec:
     lines = []
     for ticker in tickers:
         price_s = prices[ticker]
-        hwm = price_s.cum_max()
+        hwm = price_s.cum_max().clip(lower_bound=1.0)
         lines.append(
             LineSeries(
                 name=ticker,
