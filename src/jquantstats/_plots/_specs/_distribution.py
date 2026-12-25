@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from ..._compounding import check_compoundable
+from ..._periods import period_return
 from .._spec import Axis, BoxSeries, FigureSpec, HistogramSeries, HoverSpec, Panel
 from .._style import ticker_colors
 
@@ -108,9 +109,11 @@ def _period_values(df: pl.DataFrame, date_col: str, ticker: str, trunc: str | No
     if trunc is None:
         return df[ticker].drop_nulls().to_list()
 
-    agg = ((1.0 + pl.col(ticker)).product() - 1.0) if compounded else pl.col(ticker).sum()
+    total = period_return(ticker, compounded=compounded).alias("ret")
     bucketed = (
-        df.with_columns(pl.col(date_col).dt.truncate(trunc).alias("_period")).group_by("_period").agg(agg.alias("ret"))
+        df.with_columns(pl.col(date_col).dt.truncate(trunc).alias("_period"))
+        .group_by("_period", maintain_order=True)
+        .agg(total)
     )
     return bucketed["ret"].drop_nulls().to_list()
 

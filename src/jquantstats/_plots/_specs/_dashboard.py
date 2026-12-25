@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from ..._compounding import check_compoundable
-from ..._periods import aggregate_periods
+from ..._periods import aggregate_periods, period_return
 from .._spec import Axis, BarSeries, FigureSpec, HoverSpec, LineSeries, Panel, RefLine
 from .._style import hex_to_rgba, ticker_colors
 
@@ -86,9 +86,7 @@ def data_snapshot_spec(data: DataLike, log_scale: bool) -> FigureSpec:
     light = {ticker: hex_to_rgba(colors[ticker], _LIGHT_ALPHA) for ticker in tickers}
 
     prices = returns.with_columns([((1 + pl.col(t)).cum_prod()).alias(f"{t}_price") for t in tickers])
-    monthly = aggregate_periods(
-        returns, date_col, "1mo", [((pl.col(t) + 1.0).product() - 1.0).alias(t) for t in tickers]
-    )
+    monthly = aggregate_periods(returns, date_col, "1mo", [period_return(t) for t in tickers])
 
     cumulative = Panel(
         lines=tuple(
@@ -178,11 +176,11 @@ def _drawdown_values(prices: pl.DataFrame, price_col: str) -> list[float]:
     return ((series - cummax) / cummax).to_list()
 
 
-def _monthly_colors(values: list[float], color: str, light: str, *, single: bool) -> list[str]:
+def _monthly_colors(values: list[float | None], color: str, light: str, *, single: bool) -> list[str]:
     """Colour each monthly bar by the sign of its return.
 
     Args:
-        values: The monthly returns.
+        values: The monthly returns; None counts as negative and has no bar.
         color: The asset's base colour.
         light: A faded version of it, for negative months.
         single: Whether the dataset holds exactly one asset, which allows
@@ -193,8 +191,8 @@ def _monthly_colors(values: list[float], color: str, light: str, *, single: bool
 
     """
     if single:
-        return [_SINGLE_POSITIVE if value > 0 else _SINGLE_NEGATIVE for value in values]
-    return [color if value > 0 else light for value in values]
+        return [_SINGLE_POSITIVE if value is not None and value > 0 else _SINGLE_NEGATIVE for value in values]
+    return [color if value is not None and value > 0 else light for value in values]
 
 
 def portfolio_snapshot_spec(portfolio: PortfolioLike, log_scale: bool) -> FigureSpec:
