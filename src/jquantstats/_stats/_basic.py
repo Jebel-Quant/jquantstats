@@ -107,11 +107,14 @@ class _BasicStatsMixin(_BasicCoreMixin):
             series (pl.Series): The series to calculate risk of ruin for.
 
         Returns:
-            float: The risk of ruin probability.
+            float: The risk of ruin probability, ``float("nan")`` when there is
+                no nonzero return and so no win rate.
 
         """
         num_pos = self._positive(series).count()
         num_nonzero = series.filter(series != 0).count()
+        if num_nonzero == 0:
+            return float("nan")
         wins = float(num_pos / num_nonzero)
         n = len(_track_record(series))
         return ((1 - wins) / (1 + wins)) ** n

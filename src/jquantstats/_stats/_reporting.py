@@ -204,11 +204,12 @@ class _ReportingStatsMixin:
             periods: Periods per year for CAGR annualisation. Defaults to ``periods_per_year``.
 
         Returns:
-            dict[str, float]: RAR per asset.
+            dict[str, float]: RAR per asset, ``float("nan")`` for an asset
+                without any nonzero return, whose exposure is zero.
         """
         cagr = self.cagr(periods=periods)
         exp = self.exposure()
-        return {col: cagr[col] / exp[col] for col in cagr}
+        return {col: cagr[col] / exp[col] if exp[col] else float("nan") for col in cagr}
 
     @columnwise_stat
     def calmar(self, series: pl.Series, periods: int | float | None = None) -> float:
