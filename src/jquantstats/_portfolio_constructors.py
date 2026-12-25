@@ -101,14 +101,15 @@ def _weights_matrix(prices: pl.DataFrame, weights: pl.DataFrame, assets: list[st
         assets: Numeric asset columns of *prices*, in order.
 
     Returns:
-        Float array with NaN wherever no weight is given, including for an
-        asset that has no column in *weights* at all.
+        Float array with NaN wherever no weight is given.
 
     Raises:
         RowCountMismatchError: If *weights* and *prices* differ in length.
         DateMismatchError: If both have dates and these differ.
         WeightsColumnError: If *weights* has a numeric column that is not an
             asset of *prices*.
+        AssetMismatchError: If an asset of *prices* has no numeric column in
+            *weights*.
     """
     if weights.height != prices.height:
         raise RowCountMismatchError(prices.height, weights.height, "weights")
@@ -117,6 +118,7 @@ def _weights_matrix(prices: pl.DataFrame, weights: pl.DataFrame, assets: list[st
     unknown = [c for c in numeric if c not in assets]
     if unknown:
         raise WeightsColumnError(unknown)
+    _check_assets(prices, weights, "weights")
     aligned = pl.select(
         (weights[a] if a in numeric else pl.repeat(None, prices.height, eager=True)).cast(pl.Float64).alias(a)
         for a in assets
@@ -410,8 +412,9 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             weights: Target weights per asset, aligned row for row with
                 *prices*, as a DataFrame or as an expression evaluated against
                 *prices*.  A row with at least one non-null weight is a
-                rebalancing; within it, a null weight or a missing asset
-                column means a target of zero.  Non-numeric columns (e.g.
+                rebalancing; within it, a null weight means a target of zero.
+                Every asset of *prices* needs a column; give an asset that is
+                never held a weight of zero.  Non-numeric columns (e.g.
                 ``'date'``) are ignored.
             aum: Starting capital, held in cash until the first rebalancing.
             cost_bps: One-way trading cost in basis points of traded notional.
@@ -440,6 +443,8 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             DateMismatchError: If both have dates and these differ.
             WeightsColumnError: If *weights* has a numeric column that is not
                 an asset of *prices*.
+            AssetMismatchError: If an asset of *prices* has no numeric column
+                in *weights*.
             PositionExprColumnError: If *weights* is an expression that creates
                 columns not present in *prices*.
             RebalancePriceError: If an asset that is held or targeted has no

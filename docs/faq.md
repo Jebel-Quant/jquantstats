@@ -92,7 +92,7 @@ date column type (`pl.Date` vs `pl.Datetime` mismatches are a common cause).
 Every numeric column is an asset and must be in both frames, as numbers. The
 error lists the columns that are missing or stored as text in one of them, for
 example because of a misspelled name. For an asset that you do not hold, add a
-position of zero. Text columns such as labels may be in only one frame.
+position (or weight) of zero. Text columns such as labels may be in only one frame.
 
 ### `UnpricedAssetError: Asset … has no price at …`
 
