@@ -27,6 +27,7 @@ Public API is unchanged:
 """
 
 import dataclasses
+import math
 from datetime import date, datetime
 from typing import Self, cast
 
@@ -354,7 +355,7 @@ class Portfolio(
             object.__setattr__(self, "realized_costs", _normalise_date_column(self.realized_costs, "realized_costs"))
             if self.realized_costs.shape[0] != self.prices.shape[0]:
                 raise RowCountMismatchError(self.prices.shape[0], self.realized_costs.shape[0], "realized_costs")
-        if self.aum <= 0.0:
+        if not math.isfinite(self.aum) or self.aum <= 0.0:
             raise NonPositiveAumError(self.aum)
         for slot in _CACHE_SLOTS:
             object.__setattr__(self, slot, None)

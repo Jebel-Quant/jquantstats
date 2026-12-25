@@ -172,21 +172,21 @@ class InvalidPricesTypeError(JQuantStatsError, TypeError):
 
 
 class NonPositiveAumError(JQuantStatsError, ValueError):
-    """Raised when ``aum`` is not strictly positive.
+    """Raised when ``aum`` is not a finite, strictly positive number.
 
     Args:
-        aum: The non-positive value that was supplied.
+        aum: The value that was supplied.
 
     Examples:
         >>> raise NonPositiveAumError(0.0)
         Traceback (most recent call last):
             ...
-        jquantstats.exceptions.NonPositiveAumError: aum must be strictly positive, got 0.0.
+        jquantstats.exceptions.NonPositiveAumError: aum must be strictly positive and finite, got 0.0.
     """
 
     def __init__(self, aum: float) -> None:
         """Initialize with the offending aum value."""
-        super().__init__(f"aum must be strictly positive, got {aum}.")
+        super().__init__(f"aum must be strictly positive and finite, got {aum}.")
         self.aum = aum
 
 
