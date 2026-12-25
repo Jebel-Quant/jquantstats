@@ -35,6 +35,7 @@ import polars as pl
 from ._cache import cached_in_slot
 from ._cost_model import CostModel, _validate_cost
 from ._plots import PortfolioPlots
+from ._portfolio_assets import _check_assets
 from ._portfolio_attribution import PortfolioAttributionMixin
 from ._portfolio_constructors import PortfolioConstructorMixin, _evaluate_position_expr, _validate_aum
 from ._portfolio_cost import PortfolioCostMixin
@@ -295,6 +296,7 @@ class Portfolio(
         _check_dates(self.prices, self.cashposition, "cashposition")
         if self.realized_costs is not None:
             _check_dates(self.prices, self.realized_costs, "realized_costs")
+        _check_assets(self.prices, self.cashposition, "cashposition")
         for slot in _CACHE_SLOTS:
             object.__setattr__(self, slot, None)
 

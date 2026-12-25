@@ -16,6 +16,7 @@ import numpy as np
 import polars as pl
 
 from ._cost_model import CostModel
+from ._portfolio_assets import _check_assets
 from ._portfolio_base import _PortfolioMembers
 from ._portfolio_dates import _asset_columns, _check_dates, _normalise_date_column
 from ._rebalance import simulate_rebalancing
@@ -238,6 +239,8 @@ class PortfolioConstructorMixin(_PortfolioMembers):
                 if *vol_cap* is provided but is not positive and finite.
             PositionExprColumnError: If *risk_position* is an expression that
                 creates columns not present in *prices*.
+            AssetMismatchError: If *prices* and *risk_position* have different
+                assets.
         """
         if isinstance(risk_position, pl.Expr):
             risk_position = _evaluate_position_expr(prices, risk_position, "risk_position")
@@ -246,6 +249,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             cost_bps = cost_model.cost_bps
         assets = _asset_columns(prices)
 
+        _check_assets(prices, risk_position, "risk_position")
         _validate_vol_cap(vol_cap)
         _validate_vola(vola, assets)
 
@@ -313,6 +317,8 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         Raises:
             PositionExprColumnError: If *position* is an expression that
                 creates columns not present in *prices*.
+            AssetMismatchError: If *prices* and *position* have different
+                assets.
 
         Examples:
             >>> import polars as pl
@@ -323,6 +329,8 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             >>> pf.cashposition["A"].to_list()
             [1000.0, 1100.0, 1050.0]
         """
+        if isinstance(position, pl.DataFrame):
+            _check_assets(prices, position, "position")
         if isinstance(position, pl.Expr):
             position = _evaluate_position_expr(prices, position, "position")
         assets = _asset_columns(prices)

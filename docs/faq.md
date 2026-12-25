@@ -61,6 +61,13 @@ Returns and benchmark are joined on dates (inner join). If the two frames
 share no dates, there is nothing to compare. Check that both use the same
 date column type (`pl.Date` vs `pl.Datetime` mismatches are a common cause).
 
+### `AssetMismatchError: … and prices must have the same assets`
+
+Every numeric column is an asset and must be in both frames, as numbers. The
+error lists the columns that are missing or stored as text in one of them, for
+example because of a misspelled name. For an asset that you do not hold, add a
+position of zero. Text columns such as labels may be in only one frame.
+
 ### `UnpricedAssetError: Asset … has no price at …`
 
 The profit of an asset needs a price in every row between its first and its
