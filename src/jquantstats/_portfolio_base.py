@@ -68,5 +68,9 @@ class _PortfolioMembers:
             """Units held per asset (defined on `PortfolioUnitsMixin`)."""
 
         @property
+        def weights(self) -> pl.DataFrame:
+            """Weight per asset (defined on `PortfolioUnitsMixin`)."""
+
+        @property
         def turnover(self) -> pl.DataFrame:
             """Turnover frame (defined on `PortfolioTurnoverMixin`)."""

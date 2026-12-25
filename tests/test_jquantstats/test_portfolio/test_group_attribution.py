@@ -223,9 +223,9 @@ def test_cash_group_name_is_reserved(pf):
 
 
 def test_benchmark_height_mismatch_raises(pf, benchmark):
-    """Benchmark weights must be aligned with prices."""
+    """Without dates, benchmark weights need one row per price."""
     with pytest.raises(RowCountMismatchError, match="benchmark_weights"):
-        pf.group_attribution(GROUPS, benchmark.head(10))
+        pf.group_attribution(GROUPS, benchmark.head(10).select(pl.exclude("date")))
 
 
 def test_benchmark_unknown_column_raises(pf, benchmark):
