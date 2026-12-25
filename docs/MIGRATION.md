@@ -353,6 +353,7 @@ qs.reports.metrics(returns_pd)
 
 # jquantstats
 data.reports.metrics()  # pl.DataFrame; mode="full" for the extended set
+data.reports.metrics(rf=0.02)  # annualised risk-free rate, applied to the ratio rows
 data.reports.full(title="My Strategy")  # str — self-contained HTML document
 
 # The Portfolio route spells it differently: .report (singular), and the

@@ -112,7 +112,7 @@ def _add_risk_adjusted_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, ppy:
 
     Args:
         rows: Accumulator list of ``(label, values)`` tuples.
-        s: Stats object providing the metric methods.
+        s: Stats object of the returns in excess of the risk-free rate.
         ppy: Periods per year for annualisation.
 
     """
@@ -123,12 +123,13 @@ def _add_risk_adjusted_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, ppy:
     rows.append(("Omega", _safe(s.omega, periods=ppy)))
 
 
-def _add_drawdown_rows(rows: list[tuple[str, dict[str, Any]]], s: Any) -> None:
+def _add_drawdown_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, rf: float) -> None:
     """Append drawdown metric rows to *rows*.
 
     Args:
         rows: Accumulator list of ``(label, values)`` tuples.
         s: Stats object providing the metric methods.
+        rf: Annualised risk-free rate, used by the Serenity Index.
 
     """
     rows.append(("Max Drawdown", _pct(_safe(s.max_drawdown))))
@@ -136,19 +137,20 @@ def _add_drawdown_rows(rows: list[tuple[str, dict[str, Any]]], s: Any) -> None:
     rows.append(("Avg Drawdown", _pct(_safe(s.avg_drawdown))))
     rows.append(("Recovery Factor", _safe(s.recovery_factor)))
     rows.append(("Ulcer Index", _safe(s.ulcer_index)))
-    rows.append(("Serenity Index", _safe(s.serenity_index)))
+    rows.append(("Serenity Index", _safe(s.serenity_index, rf=rf)))
 
 
-def _add_trading_rows(rows: list[tuple[str, dict[str, Any]]], s: Any) -> None:
+def _add_trading_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, excess: Any) -> None:
     """Append trading metric rows to *rows*.
 
     Args:
         rows: Accumulator list of ``(label, values)`` tuples.
         s: Stats object providing the metric methods.
+        excess: Stats object of the returns in excess of the risk-free rate.
 
     """
-    rows.append(("Gain/Pain Ratio", _safe(s.gain_to_pain_ratio)))
-    rows.append(("Gain/Pain (1M)", _safe(s.gain_to_pain_ratio, aggregate="ME")))
+    rows.append(("Gain/Pain Ratio", _safe(excess.gain_to_pain_ratio)))
+    rows.append(("Gain/Pain (1M)", _safe(excess.gain_to_pain_ratio, aggregate="ME")))
     rows.append(("Payoff Ratio", _safe(s.payoff_ratio)))
     rows.append(("Profit Factor", _safe(s.profit_factor)))
     rows.append(("Common Sense Ratio", _safe(s.common_sense_ratio)))
@@ -194,6 +196,8 @@ def _add_recent_returns_rows(
 def _add_full_mode_rows(
     rows: list[tuple[str, dict[str, Any]]],
     s: Any,
+    excess: Any,
+    rf: float,
     ppy: float,
     data: Any,
     all_df: pl.DataFrame | None,
@@ -208,6 +212,8 @@ def _add_full_mode_rows(
     Args:
         rows: Accumulator list of ``(label, values)`` tuples.
         s: Stats object providing the metric methods.
+        excess: Stats object of the returns in excess of the risk-free rate.
+        rf: Annualised risk-free rate, used by the Ulcer Performance Index.
         ppy: Periods per year for annualisation.
         data: The DataLike object (used for benchmark access).
         all_df: Combined DataFrame or ``None`` if unavailable.
@@ -216,8 +222,8 @@ def _add_full_mode_rows(
 
     """
     # Smart ratios
-    rows.append(("Smart Sharpe", _safe(s.smart_sharpe, periods=ppy)))
-    ss = _safe(s.smart_sortino, periods=ppy)
+    rows.append(("Smart Sharpe", _safe(excess.smart_sharpe, periods=ppy)))
+    ss = _safe(excess.smart_sortino, periods=ppy)
     rows.append(("Smart Sortino", ss))
     rows.append(("Smart Sortino / √2", {k: v / math.sqrt(2) for k, v in ss.items() if _is_finite(v)}))
 
@@ -226,7 +232,7 @@ def _add_full_mode_rows(
     rows.append(("Calmar", _safe(s.calmar, periods=ppy)))
     rows.append(("Risk-Adjusted Return", _pct(_safe(s.rar, periods=ppy))))
     rows.append(("Risk-Return Ratio", _safe(s.risk_return_ratio)))
-    rows.append(("Ulcer Performance Index", _safe(s.ulcer_performance_index)))
+    rows.append(("Ulcer Performance Index", _safe(s.ulcer_performance_index, rf=rf)))
     rows.append(("Skew", _safe(s.skew)))
     rows.append(("Kurtosis", _safe(s.kurtosis)))
 
@@ -260,7 +266,7 @@ def _add_full_mode_rows(
     _append_correlation(rows, data, all_df, date_col, asset_cols)
 
     rows.append(("R²", _safe(s.r_squared)))
-    rows.append(("Treynor Ratio", _safe(s.treynor_ratio, periods=ppy)))
+    rows.append(("Treynor Ratio", _safe(excess.treynor_ratio, periods=ppy)))
 
 
 def _append_benchmark_greeks(rows: list[tuple[str, dict[str, Any]]], s: Any) -> None:

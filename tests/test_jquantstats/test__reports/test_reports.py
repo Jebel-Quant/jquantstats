@@ -8,6 +8,7 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
+from jquantstats import Data
 from jquantstats._reports._formatting import _env, _fmt, _is_finite
 from jquantstats._reports._html import (
     _drawdowns_section_html,
@@ -103,7 +104,7 @@ def test_add_drawdown_rows_appends_six_rows():
         serenity_index={},
     )
     rows: list = []
-    _add_drawdown_rows(rows, s)
+    _add_drawdown_rows(rows, s, 0.0)
     labels = [r[0] for r in rows]
     assert labels == [
         "Max Drawdown",
@@ -128,7 +129,7 @@ def test_add_trading_rows_appends_nine_rows():
         outlier_loss_ratio={},
     )
     rows: list = []
-    _add_trading_rows(rows, s)
+    _add_trading_rows(rows, s, s)
     labels = [r[0] for r in rows]
     assert labels == [
         "Gain/Pain Ratio",
@@ -451,6 +452,61 @@ def test_metric(reports, metrics):
     assert_frame_equal(metrics, reports.metrics())
 
 
+# ── metrics() risk-free rate ──────────────────────────────────────────────────
+
+_RF_ROWS = {
+    "Sharpe",
+    "Prob. Sharpe Ratio",
+    "Sortino",
+    "Sortino / √2",
+    "Omega",
+    "Serenity Index",
+    "Gain/Pain Ratio",
+    "Smart Sharpe",
+    "Smart Sortino",
+    "Smart Sortino / √2",
+    "Ulcer Performance Index",
+    "Treynor Ratio",
+}
+
+
+def test_metrics_rf_expected_ratios():
+    """A nonzero rf lowers the ratios to the values of the excess returns (issue #1080)."""
+    returns = pl.DataFrame(
+        {
+            "Date": [date(2024, 1, 1) + timedelta(days=i) for i in range(252)],
+            "strategy": [0.010, -0.009] * 126,
+        }
+    )
+    df = Data.from_returns(returns=returns).reports.metrics(rf=0.05)
+    values = dict(zip(df["Metric"], df["strategy"], strict=True))
+    assert values["Sharpe"] == pytest.approx(0.511, abs=5e-4)
+    assert values["Sortino"] == pytest.approx(0.748, abs=5e-4)
+    assert values["Omega"] == pytest.approx(1.067, abs=5e-4)
+
+
+def test_metrics_rf_changes_exactly_the_ratio_rows(reports):
+    """Rf moves every ratio row and leaves returns, volatility and drawdowns alone."""
+    base = reports.metrics(mode="full")
+    adjusted = reports.metrics(mode="full", rf=0.05)
+    changed = {
+        old[0]
+        for old, new in zip(base.iter_rows(), adjusted.iter_rows(), strict=True)
+        if not all(
+            a == b or (a is not None and a == pytest.approx(b, rel=1e-9, nan_ok=True))
+            for a, b in zip(old[1:], new[1:], strict=True)
+        )
+    }
+    assert changed == _RF_ROWS
+
+
+def test_full_report_uses_rf(reports):
+    """full() passes rf on to its metrics table."""
+    expected = _metrics_table_html(reports.metrics(mode="full", rf=0.05))
+    assert expected in reports.full(rf=0.05)
+    assert expected not in reports.full()
+
+
 # ── metrics() full mode ───────────────────────────────────────────────────────
 
 
@@ -678,6 +734,8 @@ def test_full_mode_unexpected_greeks_error_propagates(data):
         _add_full_mode_rows(
             rows,
             _BoomStats(data.stats),
+            data.stats,
+            0.0,
             float(data._periods_per_year),
             data,
             data.all,
@@ -720,6 +778,8 @@ def test_full_mode_unexpected_correlation_error_propagates(data):
         _add_full_mode_rows(
             rows,
             data.stats,
+            data.stats,
+            0.0,
             float(data._periods_per_year),
             _DataProxy(data),
             data.all,
