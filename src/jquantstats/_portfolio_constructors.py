@@ -202,6 +202,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         cost_model: CostModel | None = None,
         annual_fee: float = 0.0,
         max_gap: int = 0,
+        compounding: bool = False,
     ) -> Self:
         """Create a Portfolio from per-asset risk positions.
 
@@ -243,6 +244,9 @@ class PortfolioConstructorMixin(_PortfolioMembers):
                 carried forward.  A longer gap is not filled at all, nor are
                 missing prices before the first or after the last one.
                 Defaults to 0, which fills nothing.
+            compounding: Measure returns against the previous period's NAV
+                instead of the constant *aum*.  Defaults to False.  It does not
+                change the positions, the profit or the NAV.
 
         Returns:
             A Portfolio instance whose cash positions are risk_position
@@ -295,6 +299,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             cost_per_unit=cost_per_unit,
             cost_bps=cost_bps,
             annual_fee=annual_fee,
+            compounding=compounding,
         )
 
     @classmethod
@@ -308,6 +313,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         cost_model: CostModel | None = None,
         annual_fee: float = 0.0,
         max_gap: int = 0,
+        compounding: bool = False,
     ) -> Self:
         """Create a Portfolio from share/unit positions.
 
@@ -339,6 +345,9 @@ class PortfolioConstructorMixin(_PortfolioMembers):
                 carried forward.  A longer gap is not filled at all, nor are
                 missing prices before the first or after the last one.
                 Defaults to 0, which fills nothing.
+            compounding: Measure returns against the previous period's NAV
+                instead of the constant *aum*.  Defaults to False.  It does not
+                change the positions, the profit or the NAV.
 
         Returns:
             A Portfolio instance whose cash positions equal *position* x *prices*.
@@ -377,6 +386,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             cost_bps=cost_bps,
             cost_model=cost_model,
             annual_fee=annual_fee,
+            compounding=compounding,
         )
 
     @classmethod

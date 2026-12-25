@@ -179,6 +179,10 @@ those as two additional assets. `as_data` keeps only `returns`.
     pf.realized_costs  # per-asset costs paid, already inside NAV and returns
     ```
 
+The first three measure each return against the constant `aum` by default. Pass
+`compounding=True` to measure it against the NAV of the previous period, as
+`from_weights` does.
+
 ### Core series
 
 ```python
