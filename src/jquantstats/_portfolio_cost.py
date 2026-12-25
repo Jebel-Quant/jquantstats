@@ -8,6 +8,7 @@ import numpy as np
 import polars as pl
 
 from ._portfolio_base import _PortfolioMembers
+from ._portfolio_turnover import _traded_notional
 from ._stats._core import _std_is_negligible
 from .exceptions import InvalidMaxBpsError, NegativeAnnualFeeError, NegativeCostBpsError
 
@@ -21,10 +22,14 @@ class PortfolioCostMixin(_PortfolioMembers):
 
         Computes the per-period cost as::
 
-            cost_t = sum_i( |x_{i,t} - x_{i,t-1}| ) * cost_per_unit
+            cost_t = sum_i( |u_{i,t} - u_{i,t-1}| * |p_{i,t}| ) * cost_per_unit
 
-        where ``x_{i,t}`` is the cash position in asset *i* at time *t* and
-        ``cost_per_unit`` is the one-way cost per unit of traded notional.
+        where ``u_{i,t}`` are the units held of asset *i* at time *t*,
+        ``p_{i,t}`` is its price and ``cost_per_unit`` is the one-way cost per
+        unit of traded notional.  These are the trades that `turnover` counts,
+        so a price move alone costs nothing.  A missing position counts as
+        zero, and an asset that stops trading while it is held is never sold,
+        so its exit costs nothing.
         The first row is always zero because there is no prior position to
         form a difference against.
 
@@ -40,17 +45,15 @@ class PortfolioCostMixin(_PortfolioMembers):
             >>> prices = pl.DataFrame({"date": _d, "A": [100.0, 110.0, 121.0]})
             >>> pos = pl.DataFrame({"date": _d, "A": [1000.0, 1200.0, 900.0]})
             >>> pf = Portfolio(prices=prices, cashposition=pos, aum=1e5, cost_per_unit=0.01)
-            >>> pf.position_delta_costs["cost"].to_list()
-            [0.0, 2.0, 3.0]
+            >>> [round(cost, 6) for cost in pf.position_delta_costs["cost"].to_list()]
+            [0.0, 1.0, 4.2]
         """
-        assets = [c for c in self.cashposition.columns if c != "date" and self.cashposition[c].dtype.is_numeric()]
-        abs_position_changes = pl.sum_horizontal(pl.col(c).diff().abs().fill_null(0.0).fill_nan(0.0) for c in assets)
-        daily_cost = (abs_position_changes * self.cost_per_unit).alias("cost")
-        cols: list[str | pl.Expr] = []
+        units = self.units
+        traded = pl.select(_traded_notional(self.prices[a], units[a]).alias(a) for a in self.assets)
+        cost = traded.select((pl.sum_horizontal(pl.all()) * self.cost_per_unit).alias("cost"))
         if "date" in self.cashposition.columns:
-            cols.append("date")
-        cols.append(daily_cost)
-        return self.cashposition.select(cols)
+            return cost.insert_column(0, self.cashposition["date"])
+        return cost
 
     @property
     def net_cost_nav(self) -> pl.DataFrame:

@@ -94,6 +94,22 @@ print(impact)
 
 ---
 
+## What counts as a trade
+
+Both models charge the change in the **units** held, valued at the price of that
+day. A position whose value only moves with the price costs nothing.
+
+- An empty position counts as zero, so entering from it and exiting to it cost
+  the same as with a position of `0.0`.
+- Nothing is traded on a day without a price. The units are carried across the
+  gap, and a change is charged when the price returns.
+- An asset that stops trading while you hold it is never sold, as there is no
+  price for it. Its exit costs nothing. To charge it, close the position on the
+  last day with a price.
+- The first row is free, as there is no earlier position to compare it with.
+
+---
+
 ## No transaction costs
 
 ```python
