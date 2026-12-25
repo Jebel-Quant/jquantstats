@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import math
 from collections.abc import Iterator
 from datetime import timedelta
 from typing import Literal, cast
@@ -22,6 +23,7 @@ from ._utils._construction import (
     _apply_null_strategy,
     _canonicalise_date_column,
     _handle_missing_prices,
+    _nan_to_null,
     _parse_date_column,
     _prices_to_returns,
     _reject_duplicate_dates,
@@ -66,7 +68,10 @@ class Data(_ReshapeMixin):
     benchmark: pl.DataFrame | None = None
 
     def __post_init__(self) -> None:
-        """Normalise the index column name and validate the Data object."""
+        """Normalise the index column name and missing values, and validate the Data object."""
+        object.__setattr__(self, "returns", _nan_to_null(self.returns))
+        if self.benchmark is not None:
+            object.__setattr__(self, "benchmark", _nan_to_null(self.benchmark))
         self._canonicalise_index()
         self._validate_index()
         self._validate_row_counts()
@@ -149,11 +154,11 @@ class Data(_ReshapeMixin):
                 `InvalidDateColumnError`. A date column is renamed to
                 ``'date'`` on the resulting object.
             null_strategy ({"raise", "drop", "forward_fill"} | None): How to
-                handle ``null`` (missing) values in *returns* and *benchmark*.
-                Defaults to ``None`` (nulls propagate through calculations).
+                handle missing values, null or NaN, in *returns* and
+                *benchmark*. Defaults to ``None``.
 
-                - ``None`` — no null checking; nulls propagate through all
-                  downstream calculations.
+                - ``None`` — no null checking; missing values stay in the
+                  data as null, and the statistics skip them.
                 - ``"raise"`` — raise `NullsInReturnsError` if any null is
                   found.
                 - ``"drop"`` — silently drop every row that contains at least
@@ -161,9 +166,8 @@ class Data(_ReshapeMixin):
                 - ``"forward_fill"`` — fill each null with the most recent
                   non-null value in the same column.
 
-                Note: Affects only Polars ``null`` values (i.e. ``None`` /
-                missing entries). IEEE-754 ``NaN`` values are **not** affected
-                and continue to propagate as per IEEE-754 semantics.
+                Note: NaN counts as missing and is turned into null, with
+                every strategy.
 
         Returns:
             Data: Object containing excess returns and benchmark (if any),
@@ -171,6 +175,7 @@ class Data(_ReshapeMixin):
             and ``plots`` properties.
 
         Raises:
+            ValueError: If *rf* is NaN or infinite.
             MissingDateColumnError: If *date_col* is not a column of
                 *returns*, *benchmark*, or a DataFrame-valued *rf* — or, when
                 *date_col* is ``None``, if one of those frames has no temporal
@@ -222,6 +227,9 @@ class Data(_ReshapeMixin):
             [0.01, 0.01, 0.03]
 
         """
+        if isinstance(rf, int | float) and not math.isfinite(rf):
+            raise ValueError(f"rf must be finite, got {rf}")  # noqa: TRY003
+
         # Resolve the date column once, up front: a temporal axis is renamed to the
         # canonical 'date' on every frame, so the joins below — and the resulting
         # object — speak one column name whatever the caller's frames were labelled.
@@ -288,7 +296,7 @@ class Data(_ReshapeMixin):
                 whichever column is used is renamed to ``'date'`` on the
                 resulting object.
             null_strategy ({"raise", "drop"} | None): How to
-                handle ``null`` (missing) prices. It is applied to the prices,
+                handle missing prices, null or NaN. It is applied to the prices,
                 before they become returns. Gaps that *max_gap* fills
                 no longer count as missing. Defaults to ``None``.
 
@@ -318,8 +326,8 @@ class Data(_ReshapeMixin):
                 frame has no temporal column to auto-detect. Raised before
                 returns are derived so the offending frame is named explicitly.
             TypeError: If *max_gap* is not an integer.
-            ValueError: If *null_strategy* is not one of these values, or if
-                *max_gap* is negative.
+            ValueError: If *null_strategy* is not one of these values, if
+                *max_gap* is negative, or if *rf* is NaN or infinite.
             UnusablePriceError: If a price is zero or infinite.
             NullsInReturnsError: If *null_strategy* is ``"raise"`` and a price
                 is missing.

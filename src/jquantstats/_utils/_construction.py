@@ -14,6 +14,7 @@ from typing import Literal
 
 import narwhals as nw
 import polars as pl
+import polars.selectors as cs
 
 from .._types import NativeFrame
 from ..exceptions import (
@@ -104,10 +105,18 @@ def _parse_date_column(frame: pl.DataFrame, frame_name: str, column: str) -> pl.
 
 
 def _to_polars(df: NativeFrame) -> pl.DataFrame:
-    """Convert any narwhals-compatible DataFrame to a polars DataFrame."""
-    if isinstance(df, pl.DataFrame):
-        return df
-    return nw.from_native(df, eager_only=True).to_polars()
+    """Convert any narwhals-compatible DataFrame to a polars DataFrame, with NaN as null."""
+    frame = df if isinstance(df, pl.DataFrame) else nw.from_native(df, eager_only=True).to_polars()
+    return _nan_to_null(frame)
+
+
+def _nan_to_null(frame: pl.DataFrame) -> pl.DataFrame:
+    """Turn every NaN into null, so that NaN counts as a missing value.
+
+    Polars sorts NaN above all numbers and carries it through cumulative
+    products, so a NaN return would count as a gain and hide later drawdowns.
+    """
+    return frame.with_columns(cs.float().fill_nan(None))
 
 
 def _value_columns(dframe: pl.DataFrame, date_col: str) -> list[str]:

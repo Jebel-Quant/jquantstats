@@ -411,8 +411,8 @@ Polars propagates `null` by default — if any value in a column is `null`,
 most statistics will return `null` instead of a numeric result.
 
 > **Note:** in Polars, `null` (a missing entry, equivalent to pandas `NaN`)
-> and `NaN` (IEEE-754 "Not a Number") are distinct. jquantstats treats `null`
-> as missing; `NaN` is a numeric value that propagates through calculations.
+> and `NaN` (IEEE-754 "Not a Number") are distinct. jquantstats turns every `NaN`
+> in the data that you pass in into `null`, so both count as missing.
 
 You can clean data manually before constructing `Data`:
 

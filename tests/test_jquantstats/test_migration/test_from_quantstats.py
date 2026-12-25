@@ -326,14 +326,8 @@ class TestEdgeCases:
         result = data.stats.comp()
         assert np.isfinite(result["asset"])
 
-    def test_nan_propagates_through_sharpe(self) -> None:
-        """NaN in returns propagates through sharpe() in jquantstats.
-
-        In quantstats (pandas) NaN is dropped before computation, so sharpe()
-        returns a finite number.  In jquantstats (polars) NaN is a valid float
-        that propagates through mean() and std(), so sharpe() returns NaN.
-        Users who need NaN-safe statistics should sanitise their data first.
-        """
+    def test_nan_is_skipped_by_sharpe(self) -> None:
+        """NaN in returns counts as missing, as in quantstats (pandas)."""
         from datetime import date
 
         returns = pl.DataFrame(
@@ -344,8 +338,8 @@ class TestEdgeCases:
         )
         data = Data.from_returns(returns=returns)
         result = data.stats.sharpe(periods=252)
-        # NaN propagates in Polars; this differs from quantstats/pandas behaviour.
-        assert np.isnan(result["asset"])
+        known = np.array([0.01, 0.02, -0.01, 0.03, -0.02, 0.01, 0.015, -0.005, 0.02])
+        assert result["asset"] == pytest.approx(known.mean() / known.std(ddof=1) * np.sqrt(252))
 
     def test_multi_column_sharpe_returns_dict(self, stats: object) -> None:
         """sharpe() returns a dict with one finite entry per asset column.
