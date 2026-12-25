@@ -18,7 +18,7 @@ import numpy as np
 import polars as pl
 
 from ..exceptions import NoBenchmarkError
-from ._core import _mean, columnwise_stat
+from ._core import _mean, _std_is_negligible, columnwise_stat
 from ._internals import _comp_return
 
 if TYPE_CHECKING:
@@ -96,8 +96,14 @@ class _BenchmarkStatsMixin:
                 ``qs.stats.information_ratio``.  Set to ``True`` to annualise.
 
         Returns:
-            float: The information ratio value.
+            float: The information ratio value. ``0.0`` when the returns equal
+                the benchmark, as for the benchmark's own column.
 
+
+        Returns NaN when:
+            ``float("nan")`` when the returns differ from the benchmark by a
+            constant, so that the standard deviation is numerically negligible,
+            or when there are fewer than two observations.
         """
         if self._data.benchmark is None:
             raise NoBenchmarkError
@@ -110,14 +116,12 @@ class _BenchmarkStatsMixin:
         active = valid_pairs["strategy"] - valid_pairs["benchmark"]
 
         mean_f = _mean(active)
-        std_val = cast(float, active.std())
+        std_val = cast(float | None, active.std())
+        if _std_is_negligible(std_val, mean_f):
+            return 0.0 if mean_f == 0.0 else float("nan")
 
-        try:
-            std_f = std_val if std_val is not None else 1.0
-            ir = mean_f / std_f
-            return float(ir * (ppy**0.5) if annualise else ir)
-        except ZeroDivisionError:
-            return 0.0
+        ir = mean_f / cast(float, std_val)
+        return float(ir * (ppy**0.5) if annualise else ir)
 
     @columnwise_stat
     def greeks(
