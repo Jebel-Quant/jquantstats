@@ -138,7 +138,8 @@ class _PeriodicReportingMixin:
         Returns:
             dict: Nested dict ``{asset: {period: {"values": [...], "outliers": [...]}}}``
                 where period is one of ``"Daily"``, ``"Weekly"``, ``"Monthly"``,
-                ``"Quarterly"``, ``"Yearly"``.
+                ``"Quarterly"``, ``"Yearly"``. The lists are empty for an asset
+                without returns.
 
         Raises:
             DatesRequiredError: If the data has no dates.
@@ -155,6 +156,8 @@ class _PeriodicReportingMixin:
 
         def _iqr_split(s: pl.Series) -> dict[str, list[float]]:
             """Split series into inliers and outliers using the IQR method."""
+            if s.is_empty():
+                return {"values": [], "outliers": []}
             q1 = cast(float, s.quantile(0.25))
             q3 = cast(float, s.quantile(0.75))
             iqr = q3 - q1
