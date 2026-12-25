@@ -9,6 +9,7 @@ import numpy as np
 import polars as pl
 
 from .._compounding import check_compoundable
+from .._periods import resolve_periods
 from .._windows import undefined_if_constant
 from ..exceptions import NoBenchmarkError, NonPositiveWindowError
 from ._core import _to_float
@@ -59,10 +60,11 @@ class _RollingStatsMixin:
                 ``annualize=False``.
 
         """
+        ppy = resolve_periods(periods, self._data._periods_per_year)
         check_compoundable(self.all, self._data.assets)
         if annualize:
-            window = max(2, round(self._data._periods_per_year)) if periods is None else periods
-            scale = _annualization_factor(self._data._periods_per_year if periods is None else periods)
+            window = max(2, round(ppy)) if periods is None else periods
+            scale = _annualization_factor(ppy)
             return self.all.select(
                 [pl.col(name) for name in self._data.date_col]
                 + [
@@ -146,7 +148,7 @@ class _RollingStatsMixin:
         """
         if not isinstance(rolling_period, int) or rolling_period <= 0:
             raise NonPositiveWindowError("rolling_period")
-        ppy = periods_per_year or self._data._periods_per_year
+        ppy = resolve_periods(periods_per_year, self._data._periods_per_year, "periods_per_year")
         scale = _annualization_factor(ppy)
         exprs: list[pl.Expr] = []
         for col, _ in self._data.items():
@@ -176,7 +178,7 @@ class _RollingStatsMixin:
 
         """
         actual_window = rolling_period
-        actual_periods = periods_per_year or self._data._periods_per_year
+        actual_periods = resolve_periods(periods_per_year, self._data._periods_per_year, "periods_per_year")
         if not isinstance(actual_window, int) or actual_window <= 0:
             raise NonPositiveWindowError("rolling_period")
         scale = _annualization_factor(actual_periods)
@@ -228,7 +230,7 @@ class _RollingStatsMixin:
         if not isinstance(rolling_period, int) or rolling_period <= 0:
             raise NonPositiveWindowError("rolling_period")
 
-        ppy = periods_per_year or self._data._periods_per_year
+        ppy = resolve_periods(periods_per_year, self._data._periods_per_year, "periods_per_year")
         all_df = self.all
         bench_col = benchmark or self._data.benchmark.columns[0]
 
@@ -276,11 +278,9 @@ class _RollingStatsMixin:
 
         """
         actual_window = rolling_period
-        actual_periods = periods_per_year or self._data._periods_per_year
+        actual_periods = resolve_periods(periods_per_year, self._data._periods_per_year, "periods_per_year")
         if not isinstance(actual_window, int) or actual_window <= 0:
             raise NonPositiveWindowError("rolling_period")
-        if not isinstance(actual_periods, int | float):
-            raise TypeError(f"periods_per_year must be a number, got {type(actual_periods).__name__}")  # noqa: TRY003
         factor = _annualization_factor(actual_periods) if annualize else 1.0
         return self.all.select(
             [pl.col(name) for name in self._data.date_col]

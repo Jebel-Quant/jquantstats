@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from .._compounding import check_compoundable
-from .._periods import frequency_interval, require_dates
+from .._periods import frequency_interval, require_dates, resolve_periods
 from ._core import _drawdown_series, _to_float, columnwise_stat
 from ._internals import _comp_return, _track_record
 
@@ -108,7 +108,7 @@ class _ReportingStatsMixin:
         Returns NaN when:
             ``float("nan")`` when the series has no returns.
         """
-        raw_periods = periods or self._data._periods_per_year
+        raw_periods = resolve_periods(periods, self._data._periods_per_year)
         series = _track_record(series)
         n = len(series)
         if n == 0:
@@ -224,7 +224,7 @@ class _ReportingStatsMixin:
         Returns:
             float: Calmar ratio, or ``nan`` if max drawdown is zero.
         """
-        raw_periods = float(periods or self._data._periods_per_year)
+        raw_periods = float(resolve_periods(periods, self._data._periods_per_year))
         max_dd = _to_float(_drawdown_series(series).max())
         if max_dd <= 0:
             return float("nan")

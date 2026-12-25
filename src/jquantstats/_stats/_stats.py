@@ -109,6 +109,9 @@ class Stats(
       gains and losses are across time periods.  These are public API but are
       not included in ``summary()`` by default.
 
+    Parameters that make no sense raise a ``ValueError``: periods per year that
+    are not positive, quantile levels outside 0 to 1, and counts below 1.
+
     Metrics are organised into focused modules:
 
     - `_BasicStatsMixin`

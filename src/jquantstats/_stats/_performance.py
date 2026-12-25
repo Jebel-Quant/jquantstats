@@ -23,6 +23,7 @@ import numpy as np
 import polars as pl
 from scipy.stats import norm
 
+from .._periods import resolve_periods
 from ._core import _mean, _std_is_negligible, _to_float, columnwise_stat
 from ._internals import _annualization_factor, _downside_deviation
 
@@ -188,7 +189,7 @@ class _RiskStatsMixin:
             ``float("nan")`` when the standard deviation is missing (fewer than two
             observations) or numerically negligible.
         """
-        periods = periods or self._data._periods_per_year
+        periods = resolve_periods(periods, self._data._periods_per_year)
 
         std_val = cast(float | None, series.std(ddof=1))
         mean_val = series.mean()
@@ -198,8 +199,7 @@ class _RiskStatsMixin:
             return float("nan")
 
         res = mean_f / cast(float, std_val)
-        factor = periods or 1
-        return float(res * _annualization_factor(factor))
+        return float(res * _annualization_factor(periods))
 
     @columnwise_stat
     def sharpe_variance(self, series: pl.Series, periods: int | float | None = None) -> float:
@@ -232,6 +232,7 @@ class _RiskStatsMixin:
             Bailey, D. H. and López de Prado, M. (2012). "The Sharpe Ratio
             Efficient Frontier". *Journal of Risk* 15(2), 3-44.
         """
+        periods = resolve_periods(periods, self._data._periods_per_year)
         moments = _sharpe_moments(series)
         if moments is None:
             return float("nan")  # indeterminate: zero/missing std or missing moments
@@ -240,9 +241,7 @@ class _RiskStatsMixin:
         if numerator <= 0:
             return float("nan")  # indeterminate: non-positive estimator variance
         # Annualize by scaling with the number of periods
-        periods = periods or self._data._periods_per_year
-        factor = periods or 1
-        return float(numerator / (n - 1) * _annualization_factor(factor, sqrt=False))
+        return float(numerator / (n - 1) * _annualization_factor(periods, sqrt=False))
 
     @columnwise_stat
     def probabilistic_sharpe_ratio(self, series: pl.Series) -> float:
@@ -343,6 +342,7 @@ class _RiskStatsMixin:
             Ratio: Correcting for Selection Bias, Backtest Overfitting and
             Non-Normality". *Journal of Portfolio Management* 40(5), 94-107.
         """
+        periods = resolve_periods(periods, self._data._periods_per_year)
         if n_trials < 1:
             raise ValueError(f"n_trials must be at least 1, got {n_trials}")  # noqa: TRY003
         if trials_sharpe_variance is not None and trials_sharpe_variance < 0:
@@ -354,7 +354,6 @@ class _RiskStatsMixin:
         if trials_sharpe_variance is None:
             per_period_variance = 1 / (n - 1)
         else:
-            periods = periods or self._data._periods_per_year
             per_period_variance = trials_sharpe_variance / _annualization_factor(periods, sqrt=False)
         return _deflated_sharpe_from_moments(sr, n, skew, raw_kurt, n_trials, per_period_variance)
 
@@ -407,13 +406,13 @@ class _RiskStatsMixin:
             Bailey, D. H. and López de Prado, M. (2012). "The Sharpe Ratio
             Efficient Frontier". *Journal of Risk* 15(2), 3-44.
         """
+        periods = resolve_periods(periods, self._data._periods_per_year)
         if not 0 < confidence < 1:
             raise ValueError(f"confidence must be strictly between 0 and 1, got {confidence}")  # noqa: TRY003
         moments = _sharpe_moments(series)
         if moments is None:
             return float("nan")  # indeterminate: zero/missing std or missing moments
         sr, _, skew, raw_kurt = moments
-        periods = periods or self._data._periods_per_year
         target_sr = target_sharpe / _annualization_factor(periods)
         return _min_track_record_length_from_moments(sr, skew, raw_kurt, target_sr, confidence)
 
@@ -437,7 +436,7 @@ class _RiskStatsMixin:
             ``float("nan")`` when both the mean return and the downside deviation
             are zero.
         """
-        periods = periods or self._data._periods_per_year
+        periods = resolve_periods(periods, self._data._periods_per_year)
         downside_deviation = _downside_deviation(series)
         mean_f = _mean(series)
         if downside_deviation == 0.0:
@@ -480,10 +479,9 @@ class _RiskStatsMixin:
             See https://en.wikipedia.org/wiki/Omega_ratio for details.
 
         """
+        periods = resolve_periods(periods, self._data._periods_per_year)
         if required_return <= -1:
             return float("nan")
-
-        periods = periods or self._data._periods_per_year
 
         # Subtract per-period risk-free rate from returns when rf is non-zero.
         if rf != 0.0:
@@ -555,6 +553,7 @@ class _RiskStatsMixin:
             ``float("nan")`` when the downside deviation is zero, moments are
             missing, or the estimated variance is non-positive.
         """
+        resolve_periods(periods, self._data._periods_per_year)  # has no effect, but a wrong value is still a mistake
         downside_deviation = _downside_deviation(series)
         mean_f = _mean(series)
         if downside_deviation == 0.0:
@@ -583,6 +582,7 @@ class _RiskStatsMixin:
             ``float("nan")`` when the downside deviation is zero, moments are
             missing, or the estimated variance is non-positive.
         """
+        resolve_periods(periods, self._data._periods_per_year)  # has no effect, but a wrong value is still a mistake
         downside_deviation = _downside_deviation(series)
         mean_f = _mean(series)
         if downside_deviation == 0.0:

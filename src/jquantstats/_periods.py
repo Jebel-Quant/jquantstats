@@ -1,13 +1,16 @@
-"""Grouping of dated rows by calendar period.
+"""Grouping of dated rows by calendar period, and checks of numeric parameters.
 
-Shared by `Portfolio.monthly`, `Data.resample`, `group_returns` and the monthly
-charts, so that all of them assign a date to the same period.
+The grouping is shared by `Portfolio.monthly`, `Data.resample`, `group_returns`
+and the monthly charts, so that all of them assign a date to the same period.
+`resolve_periods` and `require_fraction` check what the metrics are given.
 """
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable
+from numbers import Real
 
 import polars as pl
 
@@ -152,3 +155,56 @@ def period_return(col: str, *, compounded: bool = True) -> pl.Expr:
     returns = pl.col(col)
     total = (returns + 1.0).product() - 1.0 if compounded else returns.sum()
     return pl.when(returns.count() > 0).then(total).alias(col)
+
+
+def resolve_periods(periods: int | float | None, default: float, name: str = "periods") -> int | float:
+    """Return the number of periods per year to annualise with.
+
+    Args:
+        periods: The number given by the caller, or None for the default.
+        default: The number inferred from the data.
+        name: Name of the parameter, for the error message.
+
+    Returns:
+        *periods*, or *default* if it is None.
+
+    Raises:
+        TypeError: If *periods* is not a number.
+        ValueError: If *periods* is not positive and finite.
+
+    Examples:
+        >>> resolve_periods(None, 252.0), resolve_periods(12, 252.0)
+        (252.0, 12)
+        >>> resolve_periods(0, 252.0)
+        Traceback (most recent call last):
+            ...
+        ValueError: periods must be a positive finite number, got 0
+    """
+    if periods is None:
+        return default
+    if not isinstance(periods, Real):
+        raise TypeError(f"{name} must be a number, got {type(periods).__name__}")  # noqa: TRY003
+    if not (periods > 0 and math.isfinite(periods)):
+        raise ValueError(f"{name} must be a positive finite number, got {periods!r}")  # noqa: TRY003
+    return periods
+
+
+def require_fraction(name: str, value: float) -> None:
+    """Raise unless *value* lies between 0 and 1, both included.
+
+    Args:
+        name: Name of the parameter, for the error message.
+        value: The quantile, tail probability or confidence level.
+
+    Raises:
+        ValueError: If *value* is outside 0 to 1, or NaN.
+
+    Examples:
+        >>> require_fraction("alpha", 0.05)
+        >>> require_fraction("alpha", 1.5)
+        Traceback (most recent call last):
+            ...
+        ValueError: alpha must be between 0 and 1, got 1.5
+    """
+    if not 0 <= value <= 1:
+        raise ValueError(f"{name} must be between 0 and 1, got {value!r}")  # noqa: TRY003

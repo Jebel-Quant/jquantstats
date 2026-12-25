@@ -297,7 +297,12 @@ class _PeriodicReportingMixin:
 
         Returns:
             dict[str, list[float | None]]: Sorted worst returns per asset.
+
+        Raises:
+            ValueError: If *n* is less than 1.
         """
+        if n < 1:
+            raise ValueError(f"n must be at least 1, got {n}")  # noqa: TRY003
         result: dict[str, list[float | None]] = {}
         for col, series in self._data.items():
             nonnull = series.drop_nulls()
