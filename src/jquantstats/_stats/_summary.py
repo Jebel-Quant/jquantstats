@@ -104,12 +104,12 @@ class _SummaryStatsMixin:
         additional ``year`` column.  Every year is annualised with the number of
         periods per year of the whole data set, so the years are comparable.
 
+        Without dates, a year is a block of rows of that many periods, and the
+        years are numbered from 1.
+
         Returns:
             pl.DataFrame: Columns ``year``, ``metric``, one per asset, sorted
             by ``year``.
-
-        Raises:
-            ValueError: If the data has no date index.
         """
         all_df = self.all
         date_col_name = self._data.date_col[0] if self._data.date_col else None

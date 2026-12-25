@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, cast
 import polars as pl
 
 from .._compounding import check_compoundable
-from .._periods import frequency_interval
+from .._periods import frequency_interval, require_dates
 from ..exceptions import NoBenchmarkError
 
 if TYPE_CHECKING:
@@ -52,9 +52,13 @@ class _PeriodicReportingMixin:
             dict[str, pl.DataFrame]: Per-asset pivot tables with columns
                 ``year``, ``JAN`` … ``DEC``, and optionally ``EOY``.
 
+        Raises:
+            DatesRequiredError: If the data has no dates.
+
         """
         all_df = self.all
         date_col_name = self._data.date_col[0]
+        require_dates(all_df[date_col_name], "monthly_returns")
         month_names = {
             1: "JAN",
             2: "FEB",
@@ -136,9 +140,13 @@ class _PeriodicReportingMixin:
                 where period is one of ``"Daily"``, ``"Weekly"``, ``"Monthly"``,
                 ``"Quarterly"``, ``"Yearly"``.
 
+        Raises:
+            DatesRequiredError: If the data has no dates.
+
         """
         all_df = self.all
         date_col_name = self._data.date_col[0]
+        require_dates(all_df[date_col_name], "distribution")
 
         def _agg(df: pl.DataFrame, group_col: str) -> pl.Series:
             """Aggregate returns within each group using product or sum."""
@@ -204,6 +212,8 @@ class _PeriodicReportingMixin:
         Raises:
             AttributeError: If no benchmark data is attached.
             ValueError: If *aggregate* is not one of these frequencies.
+            DatesRequiredError: If *aggregate* is given and the data has no
+                dates.
 
         """
         if self._data.benchmark is None:
@@ -213,6 +223,8 @@ class _PeriodicReportingMixin:
         all_df = self.all
         date_col_name = self._data.date_col[0]
         bench_col = self._data.benchmark.columns[0]
+        if interval is not None:
+            require_dates(all_df[date_col_name], "compare with an aggregate")
 
         def _agg_series(df: pl.DataFrame, period_col: str, val_col: str) -> pl.DataFrame:
             """Aggregate a value column grouped by period using product or sum."""

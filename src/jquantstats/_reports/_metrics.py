@@ -15,7 +15,7 @@ from typing import Any, cast
 
 import polars as pl
 
-from ..exceptions import NoBenchmarkError
+from ..exceptions import DatesRequiredError, NoBenchmarkError
 from ._formatting import _is_finite
 
 _logger = logging.getLogger(__name__)
@@ -26,14 +26,14 @@ _logger = logging.getLogger(__name__)
 def _safe(fn: Any, *args: Any, **kwargs: Any) -> dict[str, float]:
     """Call ``fn(*args, **kwargs)`` and return ``{}`` if the metric is unavailable.
 
-    A missing benchmark or a zero denominator means the metric does not apply to
-    the data, so its row is left blank. Any other error is a bug: the row is
-    blank as well, so the rest of the report survives, but the error is logged
-    with its traceback.
+    A missing benchmark, missing dates or a zero denominator mean that the
+    metric does not apply to the data, so its row is left blank. Any other error
+    is a bug: the row is blank as well, so the rest of the report survives, but
+    the error is logged with its traceback.
     """
     try:
         result: dict[str, float] = fn(*args, **kwargs)
-    except (NoBenchmarkError, ZeroDivisionError):
+    except (DatesRequiredError, NoBenchmarkError, ZeroDivisionError):
         return {}
     except Exception:
         _logger.exception("Metric %s failed; its report row is left blank", getattr(fn, "__name__", fn))

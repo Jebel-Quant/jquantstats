@@ -11,6 +11,8 @@ from collections.abc import Iterable
 
 import polars as pl
 
+from .exceptions import DatesRequiredError
+
 # The names of a frequency: pandas style, a word, or a Polars interval.
 _FREQUENCIES = {
     "W": "1w",
@@ -81,6 +83,24 @@ def period_interval(name: str) -> str:
     except ValueError:
         accepted = ["daily", *_FREQUENCIES]
         raise ValueError(f"period must be one of {accepted} or a Polars interval such as '2w', got {name!r}") from None  # noqa: TRY003
+
+
+def require_dates(index: pl.Series, method: str) -> None:
+    """Check that the data has dates, which periods of the calendar need.
+
+    Args:
+        index: The index of the data: dates, or row numbers.
+        method: Name of the method that needs dates, for the error message.
+
+    Raises:
+        DatesRequiredError: If the index has no dates.
+
+    Examples:
+        >>> from datetime import date
+        >>> require_dates(pl.Series([date(2024, 1, 31)]), "monthly_returns")
+    """
+    if not index.dtype.is_temporal():
+        raise DatesRequiredError(method)
 
 
 def aggregate_periods(frame: pl.DataFrame, date_col: str, every: str, exprs: Iterable[pl.Expr]) -> pl.DataFrame:

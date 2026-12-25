@@ -10,7 +10,7 @@ from polars.testing import assert_frame_equal
 from scipy.stats import norm
 
 from jquantstats import Data
-from jquantstats.exceptions import BenchmarkAlignmentWarning
+from jquantstats.exceptions import BenchmarkAlignmentWarning, DatesRequiredError
 
 
 @pytest.fixture
@@ -2102,10 +2102,9 @@ def test_expected_return_invalid_aggregate_raises(stats):
 
 
 def test_expected_return_non_temporal_index_with_aggregate(no_temporal_data):
-    """expected_return falls back to per-period mean when index is not temporal."""
-    result = no_temporal_data.stats.expected_return(aggregate="monthly")
-    assert isinstance(result, dict)
-    assert all(isinstance(v, float) for v in result.values())
+    """expected_return raises instead of returning the figure per row as a monthly one."""
+    with pytest.raises(DatesRequiredError, match="expected_return with an aggregate needs dates"):
+        no_temporal_data.stats.expected_return(aggregate="monthly")
 
 
 # ── compare with aggregate ────────────────────────────────────────────────────
