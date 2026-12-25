@@ -459,7 +459,7 @@ class RebalancePriceError(JQuantStatsError, ValueError):
     A rebalancing trades every asset that is held or targeted at that row's
     price. If that is zero, negative or infinite, the trade cannot be valued, so
     the simulation stops rather than guess. `Portfolio.from_weights` ignores
-    the weight of an asset whose price is missing, so it does not raise this.
+    the weight of an asset whose price is missing, and keeps its units.
 
     Args:
         row: 0-based row index of the rebalancing.

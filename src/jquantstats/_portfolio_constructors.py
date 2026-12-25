@@ -399,10 +399,10 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         trade them *n* rows later.  Weights that sum to less than one leave the
         remainder in cash, which earns nothing; weights above one borrow it.
 
-        A weight is ignored, as if it were null, on a row where the asset has
-        no price; its share stays in cash. If the asset is still held on such a
-        row, for example after a delisting, the rebalancing sells it at its
-        last price. The units are null on every row without a price.
+        A weight counts as NaN on a row where the asset has no price: the asset
+        is not traded, and its units are carried forward. They are null on rows
+        without a price, and continue with the next one. Until then the asset
+        counts with its last price in the NAV that sizes the other trades.
 
         The trading costs are realised inside the simulation and stored as
         ``realized_costs``, so `profits`, NAV and `returns` are already net of
@@ -471,13 +471,13 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         assets = _asset_columns(prices)
         target = _weights_matrix(prices, weights, assets)
         known_prices = prices.select(pl.col(a).cast(pl.Float64) for a in assets).fill_nan(None)
-        # Without a price there is no target. What is still held is worth, and sold at, its last price.
-        tradable = np.where(known_prices.select(pl.all().is_null()).to_numpy(), np.nan, target)
+        # Without a price there is no trade: NaN keeps the units, which are worth their last price.
+        tradable = np.where(known_prices.select(pl.all().is_null()).to_numpy(), np.nan, np.nan_to_num(target))
         price_matrix = known_prices.fill_null(strategy="forward").to_numpy().astype(float)
 
         path = simulate_rebalancing(
             prices=price_matrix,
-            weights=np.nan_to_num(tradable),
+            weights=tradable,
             is_rebalancing=np.asarray(~np.isnan(target).all(axis=1)),
             aum=aum,
             assets=assets,
