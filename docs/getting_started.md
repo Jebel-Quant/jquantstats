@@ -408,11 +408,11 @@ print(impact)
 
 ## NaN / null handling
 
-!!! warning "Polars vs pandas null semantics"
-    Unlike pandas, Polars propagates `null` by default — if any value in a column
-    is `null`, most statistics return `null` instead of a numeric result.
+!!! warning "Missing values are accepted by default"
+    A missing value, `null` or `NaN`, is kept as `null`, and the statistics skip
+    it. They are then based on fewer returns, without a warning.
 
-Use the `null_strategy` parameter to control this behaviour:
+Use the `null_strategy` parameter to reject, remove or fill missing values:
 
 ```python
 # Mirrors pandas / QuantStats — silently drop rows with nulls
@@ -425,7 +425,7 @@ data = Data.from_returns(returns=returns_pl, null_strategy="forward_fill")
 data = Data.from_returns(returns=returns_pl, null_strategy="raise")
 ```
 
-The default (`null_strategy=None`) passes nulls through unchanged.
+The default (`null_strategy=None`) keeps missing values in the data.
 
 ---
 

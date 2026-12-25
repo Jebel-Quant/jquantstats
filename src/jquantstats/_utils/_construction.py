@@ -169,8 +169,7 @@ def _apply_null_strategy(
         null_strategy ({"raise", "drop", "forward_fill"} | None): How to
             handle null values:
 
-            - ``None`` — leave nulls as-is (nulls will propagate through
-              calculations).
+            - ``None`` — leave nulls as they are; the statistics skip them.
             - ``"raise"`` — raise `NullsInReturnsError` if any null is found.
             - ``"drop"`` — drop every row that contains at least one null.
             - ``"forward_fill"`` — fill each null with the most recent
