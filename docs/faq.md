@@ -202,11 +202,12 @@ portfolio = Portfolio.from_position(prices, position, aum=1e6, max_gap=2)
 
 ### What is the difference between NaN and null?
 
-- **`null`** (Polars missing value) — "no observation". Rejected at
-  construction unless you pass a `null_strategy`.
-- **`NaN`** (IEEE-754 float) — "computed, but indeterminate". Propagates
-  through statistics by design: a metric returns NaN when its value is
-  mathematically undefined (zero variance, empty tail, …).
+- **`null`** (Polars missing value) — "no observation". Accepted by default, and
+  skipped by the statistics. Pass a `null_strategy` to reject or remove it.
+- **`NaN`** (IEEE-754 float) — "computed, but indeterminate". In the returns or
+  prices that you pass in, it counts as missing, exactly like `null`. As the
+  result of a metric it means that the value is mathematically undefined (zero
+  variance, empty tail, …).
 
 QuantStats (pandas) blurs this distinction; jquantstats keeps it. The
 [migration guide](MIGRATION.md) has a full comparison.
