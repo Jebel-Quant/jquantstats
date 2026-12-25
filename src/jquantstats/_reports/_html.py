@@ -14,7 +14,7 @@ from typing import Any
 
 import polars as pl
 
-from ._formatting import _fmt, _plotly_div, _table_html
+from ._formatting import _are_midnights, _date_text, _fmt, _plotly_div, _table_html
 
 _logger = logging.getLogger(__name__)
 
@@ -289,6 +289,9 @@ def _drawdowns_section_html(data: Any, assets: list[str]) -> str:
         _logger.exception("Drawdown details failed; the report shows a notice instead")
         return "<p>Drawdown details unavailable.</p>"
 
+    all_df: pl.DataFrame | None = getattr(data, "all", None)
+    midnights = all_df is not None and _are_midnights(all_df.to_series(0))
+
     for asset in assets:
         df = dd_dict.get(asset)
         if df is None or len(df) == 0:
@@ -298,9 +301,9 @@ def _drawdowns_section_html(data: Any, assets: list[str]) -> str:
         worst5 = df.sort("max_drawdown").head(5)
         rows = "".join(
             f"<tr>"
-            f"<td>{row.get('start', '')}</td>"
-            f"<td>{row.get('valley', '')}</td>"
-            f"<td>{row.get('end', '') or '—'}</td>"
+            f"<td>{_date_text(row.get('start', ''), midnights)}</td>"
+            f"<td>{_date_text(row.get('valley', ''), midnights)}</td>"
+            f"<td>{_date_text(row.get('end') or '—', midnights)}</td>"
             f"<td>{_fmt(row.get('max_drawdown'), '.2%')}</td>"
             f"<td>{row.get('duration', '') or '—'}</td>"
             f"</tr>"

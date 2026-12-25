@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 from .._compounding import check_compoundable
 from .._plots._backend import plot_backend
-from ._formatting import _env
+from ._formatting import _are_midnights, _date_text, _env
 from ._html import (
     _drawdowns_section_html,
     _metrics_table_html,
@@ -202,10 +202,11 @@ def _report_period_info(all_df: pl.DataFrame | None) -> tuple[str, bool]:
         date_col = all_df.columns[0]
         temporal_index = all_df[date_col].dtype.is_temporal()
         if temporal_index:
-            start_dt = all_df[date_col].min()
-            end_dt = all_df[date_col].max()
+            dates = all_df[date_col]
+            midnights = _are_midnights(dates)
+            start, end = _date_text(dates.min(), midnights), _date_text(dates.max(), midnights)
             n = len(all_df)
-            period_info = f"{start_dt!s} → {end_dt!s} | {n:,} observations"
+            period_info = f"{start} → {end} | {n:,} observations"
     return period_info, temporal_index
 
 
