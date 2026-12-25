@@ -145,6 +145,9 @@ class _BasicStatsMixin(_BasicCoreMixin):
         Returns:
             dict[str, float]: Dictionary mapping asset names to CPC Index values.
 
+
+        Returns NaN when:
+            Entries are ``float("nan")`` when an asset has no gains or no losses.
         """
         pf = self.profit_factor()
         wr = self.win_rate()
@@ -155,8 +158,12 @@ class _BasicStatsMixin(_BasicCoreMixin):
         """Calculate the Common Sense Ratio (Profit Factor * Tail Ratio).
 
         Returns:
-            dict[str, float]: Dictionary mapping asset names to Common Sense Ratio values.
+            dict[str, float]: Dictionary mapping asset names to Common Sense Ratio
+                values. ``float("inf")`` when an asset has gains but no losses.
 
+
+        Returns NaN when:
+            Entries are ``float("nan")`` when an asset has neither gains nor losses.
         """
         pf = self.profit_factor()
         tr = self.tail_ratio()

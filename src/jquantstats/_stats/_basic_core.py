@@ -302,15 +302,19 @@ class _BasicCoreMixin:
             series (pl.Series): The series to calculate profit factor for.
 
         Returns:
-            float: The profit factor value.
+            float: The profit factor value. ``float("inf")`` when there are
+                gains but no losses.
 
+
+        Returns NaN when:
+            ``float("nan")`` when there are neither gains nor losses.
         """
-        wins = self._positive(series)
-        losses = self._negative(series)
-        wins_sum = wins.sum()
-        losses_sum = losses.sum()
+        wins_sum = float(self._positive(series).sum())
+        losses_sum = float(self._negative(series).sum())
+        if losses_sum == 0.0:
+            return float("inf") if wins_sum > 0.0 else float("nan")
 
-        return float(np.abs(float(wins_sum) / float(losses_sum)))
+        return abs(wins_sum / losses_sum)
 
     # ── Risk metrics ──────────────────────────────────────────────────────────
 
@@ -505,7 +509,10 @@ class _BasicCoreMixin:
         Returns:
             float: The win rate value.
 
+
+        Returns NaN when:
+            ``float("nan")`` when there are neither gains nor losses.
         """
         num_pos = self._positive(series).count()
         num_nonzero = series.filter(series != 0).count()
-        return float(num_pos / num_nonzero)
+        return float(num_pos / num_nonzero) if num_nonzero else float("nan")
