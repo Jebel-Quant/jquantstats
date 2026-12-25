@@ -38,7 +38,7 @@ your existing workflows over.
 | Execution-delay analysis | not supported | `pf.lag(n)` + lead-lag IR plot |
 | Tilt / timing decomposition | not supported | `pf.tilt`, `pf.timing`, `pf.tilt_timing_decomp` |
 | Sector / group attribution | not supported | `pf.group_attribution(groups, benchmark_weights)` |
-| Turnover analytics | not supported | `pf.turnover`, `pf.turnover_weekly()` |
+| Turnover analytics | not supported | `pf.turnover`, `pf.turnover_weekly` |
 | Cost modelling | not supported | `CostModel.per_unit()` / `CostModel.turnover_bps()` |
 | Python version | 3.7+ | 3.12+ |
 
@@ -345,7 +345,6 @@ These methods have **no QuantStats equivalent** and are unique to jquantstats.
 | `qs.plots.montecarlo(r)` | `data.plots.montecarlo()` |
 | `qs.plots.montecarlo_distribution(r)` | `data.plots.montecarlo_distribution()` |
 | — | `data.plots.compare()` |
-| — | `data.plots.assets()` |
 
 All `data.plots.*` methods return an interactive **Plotly figure** instead
 of a static matplotlib figure.
@@ -564,7 +563,7 @@ pf.tilt_timing_decomp  # side-by-side NAV comparison
 
 # Turnover analytics
 pf.turnover  # daily one-way turnover (fraction of AUM)
-pf.turnover_weekly()  # weekly aggregate
+pf.turnover_weekly  # weekly aggregate
 pf.turnover_summary()  # pl.DataFrame: metric/value rows for
 # mean_daily_turnover, mean_weekly_turnover,
 # turnover_std
