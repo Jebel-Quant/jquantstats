@@ -377,6 +377,34 @@ class PositionExprColumnError(JQuantStatsError, ValueError):
         self.extra = list(extra)
 
 
+class AssetMismatchError(JQuantStatsError, ValueError):
+    """Raised when prices and positions do not have the same assets.
+
+    Args:
+        frame_name: Name of the position frame.
+        without_position: Assets with prices but without numeric positions.
+        without_price: Assets with positions but without numeric prices.
+
+    Examples:
+        >>> raise AssetMismatchError("cashposition", ["B"], [])  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.AssetMismatchError: ...
+    """
+
+    def __init__(self, frame_name: str, without_position: list[str], without_price: list[str]) -> None:
+        """Initialize with the assets that are missing on either side."""
+        problems = [
+            f"{frame} has no numeric column for {assets}"
+            for frame, assets in ((frame_name, without_position), ("prices", without_price))
+            if assets
+        ]
+        super().__init__(f"{frame_name} and prices must have the same assets, but {' and '.join(problems)}.")
+        self.frame_name = frame_name
+        self.without_position = without_position
+        self.without_price = without_price
+
+
 class WeightsColumnError(JQuantStatsError, ValueError):
     """Raised when a target-weights frame names assets that are not in prices.
 
