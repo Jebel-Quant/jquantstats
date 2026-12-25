@@ -595,6 +595,31 @@ class NullsInReturnsError(JQuantStatsError, ValueError):
         self.columns = columns
 
 
+class DuplicateDateError(JQuantStatsError, ValueError):
+    """Raised when a date occurs more than once in a frame.
+
+    Args:
+        frame_name: Descriptive name of the frame (e.g. ``"returns"``).
+        column: Name of the date column.
+        value: The first date that is repeated.
+
+    Examples:
+        >>> raise DuplicateDateError("returns", "date", "2024-01-02")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.DuplicateDateError: ...
+    """
+
+    def __init__(self, frame_name: str, column: str, value: object) -> None:
+        """Initialize with the frame, its date column and the repeated date."""
+        super().__init__(
+            f"Column {column!r} of DataFrame {frame_name!r} contains {value} more than once. Each date must be unique."
+        )
+        self.frame_name = frame_name
+        self.column = column
+        self.value = value
+
+
 class NoBenchmarkError(JQuantStatsError, AttributeError):
     """Raised when a benchmark-dependent statistic is requested without a benchmark.
 
