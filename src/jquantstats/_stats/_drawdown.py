@@ -24,7 +24,7 @@ def _drawdown_underwater(series: pl.Series) -> pl.Series:
         for periods where the strategy is underwater. Empty if never underwater.
     """
     nav = _nav_series(series)
-    hwm = nav.cum_max()
+    hwm = nav.cum_max().clip(lower_bound=1.0)  # the peak starts at the initial capital
     dd = nav / hwm - 1  # negative or zero
     return -dd.filter(dd < 0)  # positive values only
 
@@ -70,6 +70,9 @@ class _DrawdownMixin:
     def drawdown(self, series: pl.Series) -> pl.Series:
         """Calculate the drawdown series for returns.
 
+        Measured from the running peak, which starts at the initial capital of
+        1.0, so a loss on the first day counts as a drawdown.
+
         Args:
             series (pl.Series): The series to calculate drawdown for.
 
@@ -78,7 +81,7 @@ class _DrawdownMixin:
 
         """
         equity = self.prices(series)
-        d = (equity / equity.cum_max()) - 1
+        d = (equity / equity.cum_max().clip(lower_bound=1.0)) - 1
         return -d
 
     @staticmethod
@@ -98,14 +101,17 @@ class _DrawdownMixin:
     def max_drawdown_single_series(series: pl.Series) -> float:
         """Compute the maximum drawdown for a single returns series.
 
+        The running peak starts at the initial capital of 1.0, so a loss on
+        the first day counts.
+
         Args:
             series: A Polars Series of returns values.
 
         Returns:
-            float: The maximum drawdown as a positive fraction (e.g. 0.2 for 20%).
+            float: The maximum drawdown as a negative fraction (e.g. -0.2 for 20%).
         """
         price = _DrawdownMixin.prices(series)
-        peak = price.cum_max()
+        peak = price.cum_max().clip(lower_bound=1.0)
         drawdown = price / peak - 1
         dd_min = cast(float, drawdown.min())
         return dd_min if dd_min is not None else 0.0
@@ -251,6 +257,8 @@ class _DrawdownMixin:
             ``end`` and ``recovery_duration`` are ``null`` for drawdown periods
             that have not yet recovered by the last observation.
             ``max_drawdown`` is a negative fraction (e.g. ``-0.2`` for 20%).
+            The peak starts at the initial capital of 1.0, so a loss on the
+            first day opens a drawdown period on that day.
         """
         all_df = self.all
         date_col_name = self._data.date_col[0] if self._data.date_col else None
@@ -259,7 +267,7 @@ class _DrawdownMixin:
         result: dict[str, pl.DataFrame] = {}
         for col, series in self._data.items():
             nav = _nav_series(series)
-            hwm = nav.cum_max()
+            hwm = nav.cum_max().clip(lower_bound=1.0)
             in_dd = nav < hwm
             dd_pct = nav / hwm - 1  # negative or zero
 

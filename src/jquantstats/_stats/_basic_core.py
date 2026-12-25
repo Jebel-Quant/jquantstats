@@ -12,7 +12,7 @@ import numpy as np
 import polars as pl
 from scipy.stats import norm
 
-from ._core import _mean, columnwise_stat
+from ._core import _drawdown_series, _mean, columnwise_stat
 from ._internals import _annualization_factor, _comp_return
 
 if TYPE_CHECKING:
@@ -415,25 +415,9 @@ class _BasicCoreMixin:
         return self._conditional_value_at_risk_impl(sigma=sigma, alpha=alpha, method=method)
 
     @staticmethod
-    def _drawdown_with_baseline(series: pl.Series) -> pl.Series:
-        """Compute drawdown series with a phantom zero-return baseline prepended.
-
-        Matches the quantstats convention: a negative first return is treated as
-        a drawdown from the initial capital of 1.0, not as the new high-water mark.
-        """
-        extended = pl.concat([pl.Series([0.0]), series.cast(pl.Float64)])
-        nav = (1.0 + extended).cum_prod()
-        hwm = nav.cum_max()
-        # The phantom baseline pins nav[0] = 1.0, so hwm >= 1.0 throughout and
-        # the 1e-10 floor is purely defensive (unreachable); a -100 % return
-        # correctly reports as a full drawdown of 1.0 here.
-        dd = ((hwm - nav) / hwm.clip(lower_bound=1e-10)).clip(lower_bound=0.0)
-        return dd[1:]  # drop phantom point
-
-    @staticmethod
     def _ulcer_index_series(series: pl.Series) -> float:
         """Compute ulcer index for a single returns series."""
-        dd = _BasicCoreMixin._drawdown_with_baseline(series)
+        dd = _drawdown_series(series)
         n = series.len()
         return float(np.sqrt(float((dd**2).sum()) / (n - 1)))
 
@@ -501,7 +485,7 @@ class _BasicCoreMixin:
             return float("nan")  # indeterminate: zero variance
 
         # Negate drawdowns to match quantstats sign convention (negative = below peak)
-        dd_neg = -self._drawdown_with_baseline(series)
+        dd_neg = -_drawdown_series(series)
         cvar_val = self._gaussian_expected_shortfall(0.05, _mean(dd_neg), cast(float, dd_neg.std()))
 
         pitfall = -cvar_val / std_val

@@ -989,9 +989,9 @@ def test_drawdowns(stats):
     max_dd = dd["META"].max()
     assert max_dd == pytest.approx(0.76, abs=0.01)
 
-    # Test that drawdown is zero at peak equity points
+    # Test that drawdown is zero at peak equity points; the peak starts at the initial capital of 1.0
     prices = stats.prices(stats.all["META"])
-    peak_indices = prices.cum_max() == prices
+    peak_indices = prices.cum_max().clip(lower_bound=1.0) == prices
     dd_at_peaks = dd.filter(peak_indices)["META"]
     assert (dd_at_peaks == 0).all()
 

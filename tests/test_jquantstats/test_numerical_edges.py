@@ -3,11 +3,9 @@
 Covers the behaviors documented in `_stats/_core.py` and `_stats/_basic.py`:
 
 - Drawdown series stay within [0, 1] and finite for any valid returns,
-  including a (near-)total wipeout where the high-water mark approaches the
-  ``1e-10`` division floor.
-- Without a baseline, an exact -100 % first return yields a drawdown of 0
-  (the first observation is its own high-water mark); with the phantom
-  baseline it yields the expected full drawdown of 1.0.
+  including a (near-)total wipeout.
+- The high-water mark starts at the initial capital of 1.0, so a loss on the
+  first day counts as a drawdown everywhere drawdowns are computed.
 - Mean/std ratio metrics (Sharpe, trading_cost_impact) report NaN — not an
   absurdly large value — when the dispersion is numerically zero.
 """
@@ -15,11 +13,13 @@ Covers the behaviors documented in `_stats/_core.py` and `_stats/_basic.py`:
 import math
 from datetime import date, timedelta
 
+import numpy as np
 import polars as pl
 import pytest
 
 from jquantstats import Data, Portfolio
-from jquantstats._stats._basic import _BasicStatsMixin
+from jquantstats._plots._specs._drawdown import compute_drawdown_periods
+from jquantstats._plots._specs._montecarlo import _metric_value
 from jquantstats._stats._core import _drawdown_series, _std_is_negligible
 
 hypothesis = pytest.importorskip("hypothesis")
@@ -37,8 +37,7 @@ _valid_returns = st.floats(min_value=-1.0, max_value=0.5, allow_nan=False, allow
 def test_drawdown_series_bounded_and_finite(returns: list[float]) -> None:
     """Drawdown values are finite and within [0, 1] for any valid returns series.
 
-    This includes series whose first return is (effectively) -100 %, where the
-    high-water mark falls below the 1e-10 division floor.
+    This includes series whose first return is (effectively) -100 %.
     """
     dd = _drawdown_series(pl.Series(returns, dtype=pl.Float64))
     for value in dd.to_list():
@@ -46,27 +45,64 @@ def test_drawdown_series_bounded_and_finite(returns: list[float]) -> None:
         assert 0.0 <= value <= 1.0, f"drawdown must be in [0, 1], got {value}"
 
 
-@pytest.mark.property
-@given(returns=st.lists(_valid_returns, min_size=1, max_size=50))
-@settings(max_examples=100)
-def test_drawdown_with_baseline_bounded_and_finite(returns: list[float]) -> None:
-    """Baseline drawdown values are finite and within [0, 1] for any valid returns series."""
-    dd = _BasicStatsMixin._drawdown_with_baseline(pl.Series(returns, dtype=pl.Float64))
-    for value in dd.to_list():
-        assert math.isfinite(value), f"drawdown must be finite, got {value}"
-        assert 0.0 <= value <= 1.0, f"drawdown must be in [0, 1], got {value}"
-
-
-def test_total_wipeout_first_return_conventions() -> None:
-    """A -100 % first return: dd = 0 without baseline, dd = 1 with the phantom baseline.
-
-    Without a baseline the first observation is its own high-water mark
-    (nav == hwm == 0), so no drawdown is reported.  The baseline variant pins
-    the initial capital at 1.0 and reports the full loss.
-    """
+def test_total_wipeout_first_return_is_a_full_drawdown() -> None:
+    """A -100 % first return is a drawdown of 1.0 from the initial capital."""
     series = pl.Series([-1.0, 0.0], dtype=pl.Float64)
-    assert _drawdown_series(series).to_list() == [0.0, 0.0]
-    assert _BasicStatsMixin._drawdown_with_baseline(series).to_list() == [1.0, 1.0]
+    assert _drawdown_series(series).to_list() == [1.0, 1.0]
+
+
+@pytest.fixture
+def first_day_loss() -> Data:
+    """Data whose first return is a loss it never recovers from (issue #1079)."""
+    dates = [date(2024, 1, 1), date(2024, 1, 2), date(2024, 1, 3)]
+    return Data.from_returns(returns=pl.DataFrame({"Date": dates, "A": [-0.5, 0.1, 0.05]}))
+
+
+@pytest.mark.parametrize(
+    ("metric", "expected"),
+    [
+        ("max_drawdown", -0.5),
+        ("avg_drawdown", -0.4575),
+        ("max_drawdown_duration", 3),
+        ("calmar", -2.0),
+        ("recovery_factor", 0.7),
+        ("expected_drawdown", 0.4575),
+    ],
+)
+def test_first_day_loss_counts_in_drawdown_metrics(first_day_loss: Data, metric: str, expected: float) -> None:
+    """Drawdown metrics measure a first-day loss from the initial capital."""
+    assert getattr(first_day_loss.stats, metric)()["A"] == pytest.approx(expected)
+
+
+def test_first_day_loss_counts_in_drawdown_series_and_details(first_day_loss: Data) -> None:
+    """The drawdown series and episode table include a first-day loss."""
+    assert first_day_loss.stats.drawdown()["A"].to_list() == pytest.approx([0.5, 0.45, 0.4225])
+    details = first_day_loss.stats.drawdown_details()["A"]
+    assert details["start"].to_list() == [date(2024, 1, 1)]
+    assert details["max_drawdown"].to_list() == pytest.approx([-0.5])
+
+
+def test_first_day_loss_counts_in_drawdown_charts(first_day_loss: Data) -> None:
+    """The underwater, dashboard and episode charts include a first-day loss."""
+    expected = [-0.5, -0.45, -0.4225]
+    assert list(first_day_loss.plots.drawdown().data[0].y) == pytest.approx(expected)
+    assert any(
+        list(trace.y) == pytest.approx(expected)
+        for trace in first_day_loss.plots.snapshot().data
+        if len(trace.y) == len(expected)
+    )
+    assert compute_drawdown_periods([0.5, 0.55, 0.5775], n=5) == [
+        {"start_idx": 0, "end_idx": 2, "valley_idx": 0, "max_drawdown": -0.5}
+    ]
+
+
+def test_first_day_loss_counts_in_simulated_drawdowns() -> None:
+    """Monte Carlo drawdowns of a constantly losing path run from the initial capital."""
+    dates = [date(2024, 1, 1) + timedelta(days=i) for i in range(10)]
+    data = Data.from_returns(returns=pl.DataFrame({"Date": dates, "A": [-0.1] * 10}))
+    simulated = data.stats.montecarlo_drawdown(n=3, period=2)["A"].to_list()
+    assert simulated == pytest.approx([0.9**2 - 1] * 3)
+    assert _metric_value(np.array([-0.1, -0.1]), "drawdown") == pytest.approx(0.9**2 - 1)
 
 
 def test_near_wipeout_drawdown_stays_bounded() -> None:
