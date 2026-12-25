@@ -21,8 +21,9 @@ data = Data.from_returns(returns=df, null_strategy="drop")  # drop rows with any
 data = Data.from_returns(returns=df, null_strategy="forward_fill")  # interior forward-fill
 ```
 
-`Data.from_prices` applies the same strategies to the prices, so the price move
-across a gap is kept. A price of zero or infinity raises `UnusablePriceError`.
+`Data.from_prices` never fills in a missing price, so it accepts only `"raise"`
+and `"drop"`. It drops the date before it computes returns, so the price move
+across the gap is kept. A price of zero or infinity raises `UnusablePriceError`.
 
 Or clean the frame yourself before construction. See
 [NaN vs null semantics](#what-is-the-difference-between-nan-and-null) below —
@@ -72,13 +73,14 @@ comes when the profit is first needed (`profit`, `stats`, `report`), not at
 construction. Prices may be missing before an asset starts trading and after it
 stops. Negative prices are accepted, as some futures have them.
 
-Clean the prices first. To carry the last price over a gap, so that the profit
-is booked when the price returns:
+jquantstats never fills in a missing price. Correct it at its source, or drop the
+date from both frames, so that the next profit covers the whole gap:
 
 ```python
 import polars as pl
 
-prices = prices.with_columns(pl.col(assets).fill_nan(None).forward_fill())
+keep = prices["A"].is_not_null()
+prices, positions = prices.filter(keep), positions.filter(keep)
 ```
 
 ### `InfinitePositionError: The position in … is infinite at …`

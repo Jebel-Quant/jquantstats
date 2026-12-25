@@ -261,7 +261,7 @@ class Data(_ReshapeMixin):
         rf: NativeFrameOrScalar = 0.0,
         benchmark: NativeFrame | None = None,
         date_col: str | None = None,
-        null_strategy: Literal["raise", "drop", "forward_fill"] | None = None,
+        null_strategy: Literal["raise", "drop"] | None = None,
     ) -> Data:
         """Create a Data object from prices and optional benchmark.
 
@@ -284,9 +284,10 @@ class Data(_ReshapeMixin):
                 column of each frame. Forwarded unchanged to `from_returns`;
                 whichever column is used is renamed to ``'date'`` on the
                 resulting object.
-            null_strategy ({"raise", "drop", "forward_fill"} | None): How to
+            null_strategy ({"raise", "drop"} | None): How to
                 handle ``null`` (missing) prices. It is applied to the prices,
-                before they become returns. Defaults to ``None``.
+                before they become returns. A missing price is never filled
+                in. Defaults to ``None``.
 
                 - ``None`` — no null checking. A missing price gives two null
                   returns, and the price move across the gap is lost.
@@ -295,9 +296,6 @@ class Data(_ReshapeMixin):
                 - ``"drop"`` — drop every date on which a price is missing,
                   for an asset or the benchmark. The next return covers the
                   whole gap.
-                - ``"forward_fill"`` — carry the last price forward. The
-                  return is zero in the gap, and the price move is booked when
-                  the price returns.
 
         Returns:
             Data: Object containing excess returns derived from the supplied
@@ -309,6 +307,7 @@ class Data(_ReshapeMixin):
                 or *benchmark* — or, when *date_col* is ``None``, if either
                 frame has no temporal column to auto-detect. Raised before
                 returns are derived so the offending frame is named explicitly.
+            ValueError: If *null_strategy* is not one of these values.
             UnusablePriceError: If a price is zero or infinite.
             NullsInReturnsError: If *null_strategy* is ``"raise"`` and a price
                 is missing.
@@ -327,14 +326,12 @@ class Data(_ReshapeMixin):
             >>> [round(r, 6) for r in data.returns["Asset1"].to_list()]
             [0.01, -0.019802]
 
-            If a price is missing, the move across the gap is kept, here from 100 to 99:
+            If a date without a price is dropped, the move across the gap is kept, here from 100 to 99:
 
             >>> gap = pl.DataFrame({"Date": pl.date_range(pl.date(2023, 1, 1), pl.date(2023, 1, 4), eager=True)})
             >>> gap = gap.with_columns(Asset1=pl.Series([100.0, None, 99.0, 99.0]))
             >>> [round(r, 6) for r in Data.from_prices(gap, null_strategy="drop").returns["Asset1"].to_list()]
             [-0.01, 0.0]
-            >>> [round(r, 6) for r in Data.from_prices(gap, null_strategy="forward_fill").returns["Asset1"].to_list()]
-            [0.0, -0.01, 0.0]
 
         """
         prices_pl, resolved_col = _canonicalise_date_column(_to_polars(prices), "prices", date_col)

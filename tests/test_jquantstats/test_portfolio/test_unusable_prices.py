@@ -59,10 +59,12 @@ def test_units_do_not_hide_the_price(bad: float | None) -> None:
         _ = portfolio.profits
 
 
-def test_filled_gap_gives_the_right_nav() -> None:
-    """The fix that the error suggests books the profit when the price returns."""
-    prices = pl.DataFrame({"A": [100.0, None, 120.0]}).with_columns(pl.col("A").forward_fill())
-    portfolio = Portfolio.from_position(prices=prices, position=pl.DataFrame({"A": [10.0] * 3}), aum=1e4)
+def test_dropping_the_date_gives_the_right_nav() -> None:
+    """The fix that the error suggests keeps the profit across the gap."""
+    prices = pl.DataFrame({"A": [100.0, None, 120.0]})
+    keep = prices["A"].is_not_null()
+    units = pl.DataFrame({"A": [10.0] * 3})
+    portfolio = Portfolio.from_position(prices=prices.filter(keep), position=units.filter(keep), aum=1e4)
     assert _nav(portfolio) == pytest.approx(10_200.0)
 
 

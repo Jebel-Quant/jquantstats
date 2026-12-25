@@ -397,40 +397,48 @@ def _handle_missing_prices(
     prices: pl.DataFrame,
     benchmark: pl.DataFrame | None,
     date_col: str,
-    null_strategy: Literal["raise", "drop", "forward_fill"] | None,
+    null_strategy: Literal["raise", "drop"] | None,
 ) -> tuple[pl.DataFrame, pl.DataFrame | None]:
-    """Apply *null_strategy* to prices, before they become returns.
+    """Reject missing prices or drop their dates, before prices become returns.
 
-    Filling or dropping returns instead would lose the price move across the gap.
+    A missing price is never filled in. Dropping returns instead of prices would
+    lose the price move across the gap.
 
     Args:
         prices: Price-level frame.
         benchmark: Benchmark prices, if any.
         date_col: Name of the date column in both frames.
-        null_strategy: As in `_apply_null_strategy`.
+        null_strategy: ``"raise"``, ``"drop"``, or ``None`` to leave the prices as
+            they are.
 
     Returns:
         Both frames. ``"drop"`` removes a date from both if a price is missing
         in either, so that the returns of both cover the same periods.
 
     Raises:
+        ValueError: If *null_strategy* is anything else.
         NullsInReturnsError: If *null_strategy* is ``"raise"`` and a price is missing.
     """
-    if benchmark is None:
-        return _apply_null_strategy(prices, date_col, "prices", null_strategy), None
-    if null_strategy == "drop":
-        gaps = pl.concat(
-            frame.filter(pl.any_horizontal(pl.col(_value_columns(frame, date_col)).is_null())).select(date_col)
-            for frame in (prices, benchmark)
+    if null_strategy is None:
+        return prices, benchmark
+    if null_strategy not in ("raise", "drop"):
+        raise ValueError(  # noqa: TRY003
+            f"null_strategy must be 'raise', 'drop' or None for prices, got {null_strategy!r}. "
+            "Missing prices are never filled in."
         )
-        return (
-            prices.join(gaps, on=date_col, how="anti", maintain_order="left"),
-            benchmark.join(gaps, on=date_col, how="anti", maintain_order="left"),
-        )
-    return (
-        _apply_null_strategy(prices, date_col, "prices", null_strategy),
-        _apply_null_strategy(benchmark, date_col, "benchmark", null_strategy),
-    )
+    frames = {"prices": prices} if benchmark is None else {"prices": prices, "benchmark": benchmark}
+    gaps = []
+    for name, frame in frames.items():
+        value_cols = _value_columns(frame, date_col)
+        cols_with_nulls = _columns_with_nulls(frame, value_cols)
+        if cols_with_nulls and null_strategy == "raise":
+            raise NullsInReturnsError(name, cols_with_nulls, fillable=False)
+        gaps.append(frame.filter(pl.any_horizontal(pl.col(value_cols).is_null())).select(date_col))
+    missing = pl.concat(gaps)
+    prices = prices.join(missing, on=date_col, how="anti", maintain_order="left")
+    if benchmark is not None:
+        benchmark = benchmark.join(missing, on=date_col, how="anti", maintain_order="left")
+    return prices, benchmark
 
 
 def _prices_to_returns(frame: pl.DataFrame, date_col: str) -> pl.DataFrame:

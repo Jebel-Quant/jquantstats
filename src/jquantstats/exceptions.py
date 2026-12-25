@@ -554,8 +554,7 @@ class UnpricedAssetError(JQuantStatsError, ValueError):
         problem = "no price" if price is None else f"a price of {price}"
         super().__init__(
             f"Asset {asset!r} has {problem} at {when}, but the portfolio holds this asset, so its profit is "
-            "undefined. Clean the prices first. To carry the last price over missing ones, use "
-            f"prices.with_columns(pl.col({asset!r}).fill_nan(None).forward_fill())."
+            "undefined. Correct the price at its source, or drop this date from prices and positions."
         )
         self.asset = asset
         self.price = price
@@ -681,6 +680,8 @@ class NullsInReturnsError(JQuantStatsError, ValueError):
         frame_name: Descriptive name of the frame that contains nulls
             (e.g. ``"returns"`` or ``"benchmark"``).
         columns: Names of the columns that contain at least one null.
+        fillable: Whether nulls may be filled in. False for prices, so that the
+            message does not suggest it.
 
     Examples:
         >>> raise NullsInReturnsError("returns", ["Asset1", "Asset2"])
@@ -689,12 +690,13 @@ class NullsInReturnsError(JQuantStatsError, ValueError):
         jquantstats.exceptions.NullsInReturnsError: ...
     """
 
-    def __init__(self, frame_name: str, columns: list[str]) -> None:
+    def __init__(self, frame_name: str, columns: list[str], *, fillable: bool = True) -> None:
         """Initialize with the frame name and the columns that contain nulls."""
+        strategies = "null_strategy='drop' or null_strategy='forward_fill'" if fillable else "null_strategy='drop'"
         cols_str = ", ".join(f"'{c}'" for c in columns)
         super().__init__(
             f"DataFrame '{frame_name}' contains null values in column(s): {cols_str}. "
-            f"Pass null_strategy='drop' or null_strategy='forward_fill' to handle nulls "
+            f"Pass {strategies} to handle nulls "
             f"automatically, or clean the data before construction."
         )
         self.frame_name = frame_name
