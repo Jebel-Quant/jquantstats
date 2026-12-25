@@ -179,13 +179,14 @@ class _BasicStatsMixin(_BasicCoreMixin):
 
         Returns:
             dict[str, pl.Series]: Filtered series per asset containing only
-                returns above the quantile.
+                returns above the quantile. Empty for an asset without returns.
 
         """
         result = {}
         for col, series in self._data.items():
-            threshold = cast(float, series.quantile(quantile, interpolation="linear"))
-            result[col] = series.filter(series > threshold).drop_nulls()
+            threshold = series.quantile(quantile, interpolation="linear")
+            # Without any return there is no threshold, and nothing to keep.
+            result[col] = series.clear() if threshold is None else series.filter(series > threshold).drop_nulls()
         return result
 
     def remove_outliers(self, quantile: float = 0.95) -> dict[str, pl.Series]:
@@ -196,13 +197,14 @@ class _BasicStatsMixin(_BasicCoreMixin):
 
         Returns:
             dict[str, pl.Series]: Filtered series per asset containing only
-                returns below the quantile.
+                returns below the quantile. Empty for an asset without returns.
 
         """
         result = {}
         for col, series in self._data.items():
-            threshold = cast(float, series.quantile(quantile, interpolation="linear"))
-            result[col] = series.filter(series < threshold)
+            threshold = series.quantile(quantile, interpolation="linear")
+            # Without any return there is no threshold, and nothing to keep.
+            result[col] = series.clear() if threshold is None else series.filter(series < threshold)
         return result
 
     @columnwise_stat

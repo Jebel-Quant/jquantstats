@@ -336,8 +336,9 @@ def _append_correlation(
                 if ac == bench_col:
                     continue
                 sub = all_df.select([date_col, ac, bench_col]).drop_nulls()
-                corr_val = float(sub.select(pl.corr(ac, bench_col))[0, 0])
-                corr_dict[ac] = corr_val * 100.0
+                # Polars returns None when the two have no date in common.
+                corr_val = sub.select(pl.corr(ac, bench_col))[0, 0]
+                corr_dict[ac] = float("nan") if corr_val is None else float(corr_val) * 100.0
             rows.append(("Correlation", corr_dict))
     except (AttributeError, pl.exceptions.ColumnNotFoundError):
         pass
