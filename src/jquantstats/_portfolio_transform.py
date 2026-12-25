@@ -16,11 +16,47 @@ import polars as pl
 
 from ._portfolio_base import _PortfolioMembers
 from ._portfolio_dates import _asset_columns
-from ._price_gaps import _fill_empty_positions
 
 if TYPE_CHECKING:
     from ._cost_model import CostModel
 from ._truncate import resolve_bounds
+
+
+def _priced_units(prices: pl.Series, cash: pl.Series) -> tuple[pl.Series, pl.Series]:
+    """Return the units of an asset, and on which rows its price can value them.
+
+    Args:
+        prices: Prices of the asset.
+        cash: Its cash positions, with the same number of rows. A missing value
+            on a day with a price means zero.
+
+    Returns:
+        The units, null where the price is missing, zero or infinite, and a mask
+        that is True on the other rows.
+    """
+    price, position = (series.cast(pl.Float64).fill_nan(None) for series in (prices, cash))
+    usable = (price.is_finite() & (price != 0.0)).fill_null(False)
+    return pl.select(pl.when(usable).then(position.fill_null(0.0) / price)).to_series(), usable
+
+
+def _smooth_units(prices: pl.Series, cash: pl.Series, window: int) -> pl.Series:
+    """Average the units of an asset over *window* rows and value them at the prices of the last one.
+
+    Args:
+        prices: Prices of the asset.
+        cash: Its cash positions, with the same number of rows.
+        window: Number of rows, of which those without a price are left out.
+
+    Returns:
+        The new cash positions, under the name of *cash*. On a zero or infinite
+        price they are averaged instead, so that the profit still reports the
+        price of an asset that is held.
+    """
+    units, usable = _priced_units(prices, cash)
+    position = cash.cast(pl.Float64).fill_nan(None).fill_null(0.0)
+    mean_units, mean_position = (series.rolling_mean(window, min_samples=1) for series in (units, position))
+    smoothed = pl.when(usable).then(mean_units * prices.cast(pl.Float64)).otherwise(mean_position)
+    return pl.select(smoothed.alias(cash.name)).to_series()
 
 
 def _shift_units(prices: pl.Series, cash: pl.Series, n: int) -> pl.Series:
@@ -37,9 +73,8 @@ def _shift_units(prices: pl.Series, cash: pl.Series, n: int) -> pl.Series:
         the profit still reports the price of an asset that is held.
     """
     price, position = (series.cast(pl.Float64).fill_nan(None) for series in (prices, cash))
-    usable = price.is_finite() & (price != 0.0)
-    units = pl.select(pl.when(usable).then(position.fill_null(0.0) / price)).to_series().forward_fill()
-    shifted = pl.when(usable).then(units.shift(n) * price).otherwise(position.shift(n))
+    units, usable = _priced_units(prices, cash)
+    shifted = pl.when(usable).then(units.forward_fill().shift(n) * price).otherwise(position.shift(n))
     return pl.select(shifted.alias(cash.name)).to_series()
 
 
@@ -279,15 +314,15 @@ class PortfolioTransformMixin(_PortfolioMembers):
         return self._rebuild(cash_position=cp_lagged)
 
     def smoothed_holding(self, n: int) -> Self:
-        """Return a new Portfolio with cash positions smoothed by a rolling mean.
+        """Return a new Portfolio with units smoothed by a rolling mean.
 
-        Applies a trailing window average over the last ``n`` steps for each
-        numeric asset column (excluding ``'date'``). The window length is
-        ``n + 1`` so that:
+        Averages the units of each asset over a trailing window, and values them
+        at the prices of the day. A portfolio that does not trade is therefore
+        not changed. The window length is ``n + 1`` so that:
 
-        - n=0 returns the original weights (no smoothing),
-        - n=1 averages the current and previous weights,
-        - n=k averages the current and last k weights.
+        - n=0 returns the original portfolio (no smoothing),
+        - n=1 averages the current and previous units,
+        - n=k averages the current and last k units.
 
         An empty position counts as zero, so an exit is spread over ``n + 1``
         steps. Days without a price are left out of the average.
@@ -297,7 +332,7 @@ class PortfolioTransformMixin(_PortfolioMembers):
                 include.
 
         Returns:
-            A new Portfolio with smoothed cash positions and the same
+            A new Portfolio with smoothed units and the same
             prices/AUM.
         """
         if not isinstance(n, int):
@@ -308,8 +343,8 @@ class PortfolioTransformMixin(_PortfolioMembers):
             return self
 
         window = n + 1
-        cp_smoothed = _fill_empty_positions(self.prices, self.cashposition).with_columns(
-            pl.col(c).rolling_mean(window_size=window, min_samples=1).alias(c) for c in self._numeric_assets
+        cp_smoothed = self.cashposition.with_columns(
+            _smooth_units(self.prices[c], self.cashposition[c], window) for c in self._numeric_assets
         )
         return self._rebuild(cash_position=cp_smoothed)
 

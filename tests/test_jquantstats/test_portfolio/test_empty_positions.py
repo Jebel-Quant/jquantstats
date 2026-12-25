@@ -51,10 +51,10 @@ def test_days_without_a_price_are_left_out() -> None:
         "late": [None, None, 200.0, 200.0],
         "early": [200.0, 200.0, None, None],
     }
-    assert portfolio.smoothed_holding(1).cashposition.to_dict(as_series=False) == {
-        "late": [None, None, 100.0, 200.0],
-        "early": [400.0, 200.0, None, None],
-    }
+    # The units are averaged: 10 and 300 / 11 for the first asset, 40 and 0 for the second.
+    smoothed = portfolio.smoothed_holding(1).cashposition
+    assert smoothed["late"].to_list() == pytest.approx([None, None, 100.0, 205.0])
+    assert smoothed["early"].to_list() == pytest.approx([400.0, 220.0, None, None])
 
 
 def test_asset_that_is_never_held() -> None:

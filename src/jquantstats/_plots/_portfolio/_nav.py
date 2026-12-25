@@ -127,7 +127,7 @@ class _NavPlotsMixin:
     ) -> Figure:
         """Plot NAV_accumulated for smoothed-holding portfolios.
 
-        Builds portfolios with cash positions smoothed by a trailing rolling
+        Builds portfolios with units smoothed by a trailing rolling
         mean over the previous ``n`` steps (window size n+1) for n in
         ``windows`` (defaults to [0, 1, 2, 3, 4]) and plots their
         accumulated NAV curves.
