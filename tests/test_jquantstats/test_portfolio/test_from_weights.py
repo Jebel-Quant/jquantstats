@@ -133,12 +133,22 @@ def test_cash_until_first_rebalancing() -> None:
     assert pf.nav_accumulated["NAV_accumulated"].to_list() == [1500.0, 1500.0, 1500.0, 1800.0]
 
 
-def test_null_weights_on_a_rebalancing_row_mean_zero() -> None:
-    """A null inside a rebalancing row, or a column without any weight, is a zero target."""
-    prices = pl.DataFrame({"A": [100.0, 100.0], "B": [50.0, 50.0], "C": [10.0, 10.0]})
-    weights = pl.DataFrame({"A": [0.5, 1.0], "B": [0.5, None], "C": [None, None]})
+def test_null_weights_on_a_rebalancing_row_keep_the_units() -> None:
+    """Only a zero sells an asset, and a column without any weight is never held."""
+    prices = pl.DataFrame({"A": [100.0] * 3, "B": [50.0] * 3, "C": [10.0] * 3})
+    weights = pl.DataFrame({"A": [0.5, 0.2, 0.2], "B": [0.5, None, 0.0], "C": [None] * 3})
     pf = Portfolio.from_weights(prices, weights, aum=1000.0)
-    assert pf.units.to_dict(as_series=False) == {"A": [5.0, 10.0], "B": [10.0, 0.0], "C": [0.0, 0.0]}
+    assert pf.units.to_dict(as_series=False) == {"A": [5.0, 2.0, 2.0], "B": [10.0, 10.0, 0.0], "C": [0.0] * 3}
+
+
+def test_weights_are_recomputed_from_the_units() -> None:
+    """They drift with the prices, also for an asset whose weight is left empty at a rebalancing."""
+    prices = pl.DataFrame({"A": [100.0, 200.0, 200.0], "B": [50.0, 50.0, 100.0]})
+    weights = pl.DataFrame({"A": [0.5, None, None], "B": [0.5, 0.1, None]})
+    pf = Portfolio.from_weights(prices, weights, aum=1000.0)
+    # On the second row A is worth 1000 of 1500, and B is cut to 150, which doubles on the third.
+    assert pf.weights["A"].to_list() == pytest.approx([0.5, 1000 / 1500, 1000 / 1650])
+    assert pf.weights["B"].to_list() == pytest.approx([0.5, 0.1, 300 / 1650])
 
 
 def test_expression_weights() -> None:
@@ -301,12 +311,12 @@ def test_rejects_expression_creating_columns() -> None:
 @pytest.mark.parametrize(
     ("prices", "weights"),
     [
-        ({"A": [None, 100.0]}, {"A": [1.0, None]}),  # targeted without a price
+        ({"A": [-1.0, 100.0]}, {"A": [1.0, None]}),  # targeted at a negative price
         ({"A": [100.0, 0.0]}, {"A": [1.0, 0.0]}),  # held, sold at a zero price
     ],
 )
-def test_rejects_unpriced_trades(prices, weights) -> None:
-    """A held or targeted asset needs a finite, positive price on a rebalancing row."""
+def test_rejects_unusable_prices(prices, weights) -> None:
+    """A price that is not finite and positive is an error on a rebalancing row, unlike a missing one."""
     with pytest.raises(RebalancePriceError, match="'A'"):
         Portfolio.from_weights(pl.DataFrame(prices), pl.DataFrame(weights), aum=1000.0)
 

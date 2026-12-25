@@ -408,6 +408,12 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         trade them *n* rows later.  Weights that sum to less than one leave the
         remainder in cash, which earns nothing; weights above one borrow it.
 
+        A null weight does not trade the asset: its units are carried forward,
+        and its actual weight follows from them. Use zero to sell. A weight on a
+        row where the asset has no price counts as null. Units are null on rows
+        without a price, and continue with the next one. Until then the asset
+        counts with its last price in the NAV that sizes the other trades.
+
         The trading costs are realised inside the simulation and stored as
         ``realized_costs``, so `profits`, NAV and `returns` are already net of
         them.  The portfolio's own ``cost_bps`` is therefore left at zero:
@@ -419,7 +425,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             weights: Target weights per asset, as a DataFrame that may leave
                 out dates without rebalancing, or as an expression evaluated against
                 *prices*.  A row with at least one non-null weight is a
-                rebalancing; within it, a null weight means a target of zero.
+                rebalancing; within it, a null weight keeps the units.
                 Every asset of *prices* needs a column; give an asset that is
                 never held a weight of zero.  Non-numeric columns (e.g.
                 ``'date'``) are ignored.
@@ -454,8 +460,8 @@ class PortfolioConstructorMixin(_PortfolioMembers):
                 in *weights*.
             PositionExprColumnError: If *weights* is an expression that creates
                 columns not present in *prices*.
-            RebalancePriceError: If an asset that is held or targeted has no
-                finite, positive price on a rebalancing row.
+            RebalancePriceError: If the price of an asset that is held or
+                targeted on a rebalancing row is zero, negative or infinite.
             NegativeCostBpsError: If *cost_bps* is negative.
             NonPositiveAumError: If *aum* is not a finite, positive number.
 
@@ -477,11 +483,14 @@ class PortfolioConstructorMixin(_PortfolioMembers):
         cost_bps = _validate_cost_bps(cost_bps)
         assets = _asset_columns(prices)
         target = _weights_matrix(prices, weights, assets)
-        price_matrix = prices.select(pl.col(a).cast(pl.Float64) for a in assets).fill_nan(None).to_numpy().astype(float)
+        known_prices = prices.select(pl.col(a).cast(pl.Float64) for a in assets).fill_nan(None)
+        # NaN keeps the units: there is no target, or no price to trade at. They are worth their last price.
+        tradable = np.where(known_prices.select(pl.all().is_null()).to_numpy(), np.nan, target)
+        price_matrix = known_prices.fill_null(strategy="forward").to_numpy().astype(float)
 
         path = simulate_rebalancing(
             prices=price_matrix,
-            weights=np.nan_to_num(target),
+            weights=tradable,
             is_rebalancing=np.asarray(~np.isnan(target).all(axis=1)),
             aum=aum,
             assets=assets,

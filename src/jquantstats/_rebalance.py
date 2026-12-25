@@ -64,7 +64,7 @@ def simulate_rebalancing(
     Args:
         prices: Price per asset, shape ``(t, n)``.
         weights: Target weights, shape ``(t, n)``. Rows where *is_rebalancing*
-            is False are ignored.
+            is False are ignored. NaN keeps the units of the asset.
         is_rebalancing: Boolean flag per row, shape ``(t,)``.
         aum: Starting capital, held as cash until the first rebalancing.
         assets: Asset names in column order, used in error messages.
@@ -91,13 +91,15 @@ def simulate_rebalancing(
     for t in range(n_rows):
         price = prices[t]
         if is_rebalancing[t]:
-            involved = (weights[t] != 0.0) | (held != 0.0)
+            kept = np.isnan(weights[t])
+            involved = ~kept & ((weights[t] != 0.0) | (held != 0.0))
             unpriced = involved & ~(np.isfinite(price) & (price > 0.0))
             if unpriced.any():
                 raise RebalancePriceError(t, [assets[i] for i in np.flatnonzero(unpriced)])
             pre_trade_nav = balance + np.nansum(held * price)
             base = pre_trade_nav if compounding else aum
-            target = np.divide(base * weights[t], price, out=np.zeros(n_assets), where=weights[t] != 0.0)
+            unchanged = np.where(kept, held, 0.0)
+            target = np.divide(base * weights[t], price, out=unchanged, where=~kept & (weights[t] != 0.0))
             traded = np.multiply(target - held, price, out=np.zeros(n_assets), where=involved)
             costs[t] = rate * np.abs(traded)
             balance -= traded.sum() + costs[t].sum()

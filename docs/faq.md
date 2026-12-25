@@ -216,6 +216,11 @@ portfolio = Portfolio.from_position(prices, position, aum=1e6, max_gap=2)
 - Prices missing before the first or after the last one are never filled.
 - `Portfolio.from_weights` may rebalance in a filled gap, and then trades at the
   price that was carried forward.
+- An empty weight keeps the units in `Portfolio.from_weights`; use zero to sell.
+- Without a price, `Portfolio.from_weights` ignores the weight of the asset and
+  does not trade it. Units that are held already are kept: they are empty on days
+  without a price and continue with the next one. After a delisting they keep
+  their last value, which stays part of the NAV but is not reinvested.
 - `Portfolio.from_cash_position` fills the prices only. A cash position that is
   missing in the gap still counts as zero, which loses the move across the gap.
   If you computed it from the prices, use `from_position` instead.

@@ -460,11 +460,12 @@ class WeightsColumnError(JQuantStatsError, ValueError):
 
 
 class RebalancePriceError(JQuantStatsError, ValueError):
-    """Raised when a held or targeted asset has no usable price on a rebalancing row.
+    """Raised when a held or targeted asset has an unusable price on a rebalancing row.
 
     A rebalancing trades every asset that is held or targeted at that row's
-    price. Without a finite, positive price the trade cannot be valued, so the
-    simulation stops rather than guess.
+    price. If that is zero, negative or infinite, the trade cannot be valued, so
+    the simulation stops rather than guess. `Portfolio.from_weights` ignores
+    the weight of an asset whose price is missing, and keeps its units.
 
     Args:
         row: 0-based row index of the rebalancing.
