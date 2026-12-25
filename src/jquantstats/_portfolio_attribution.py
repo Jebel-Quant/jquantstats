@@ -12,7 +12,7 @@ from . import _group_attribution as _ga
 from ._cache import cached_in_slot
 from ._portfolio_base import _PortfolioMembers
 from ._portfolio_dates import _check_dates, _normalise_date_column
-from ._price_gaps import _clear_unpriced_positions
+from ._price_gaps import _clear_unpriced_positions, _fill_empty_positions
 from .exceptions import RowCountMismatchError
 
 if TYPE_CHECKING:
@@ -97,9 +97,10 @@ class PortfolioAttributionMixin(_PortfolioMembers):
     def tilt(self) -> Self:
         """Return the 'tilt' portfolio with constant average weights.
 
-        Computes the time-average of each asset's cash position (ignoring
-        nulls/NaNs) and builds a new Portfolio with those constant weights
-        applied across time, on every day with a price. Prices and AUM are
+        Computes the time-average of each asset's cash position and builds a
+        new Portfolio with those constant weights applied across time, on
+        every day with a price. An empty position counts as zero in the
+        average, and days without a price are left out. Prices and AUM are
         preserved.
 
         The result is cached after first access so repeated calls are O(1).
@@ -110,8 +111,8 @@ class PortfolioAttributionMixin(_PortfolioMembers):
             incorrect results because each thread stores the same deterministic
             value.
         """
-        const_position = self.cashposition.with_columns(
-            pl.col(col).drop_nulls().drop_nans().mean().alias(col) for col in self.assets
+        const_position = _fill_empty_positions(self.prices, self.cashposition).with_columns(
+            pl.col(col).mean() for col in self.assets
         )
         const_position = _clear_unpriced_positions(self.prices, const_position)
         return type(self).from_cash_position(
@@ -131,9 +132,14 @@ class PortfolioAttributionMixin(_PortfolioMembers):
         Constructs weights as original cash positions minus the tilt's
         constant positions, per asset. This isolates timing (alloc-demeaned)
         effects. Prices and AUM are preserved.
+
+        Before costs and fees, and without compounding, the profits of tilt
+        and timing add up to the portfolio's profit.
         """
         const_position = self.tilt.cashposition
-        position = self.cashposition.with_columns((pl.col(col) - const_position[col]).alias(col) for col in self.assets)
+        position = _fill_empty_positions(self.prices, self.cashposition).with_columns(
+            (pl.col(col) - const_position[col]).alias(col) for col in self.assets
+        )
         return type(self).from_cash_position(
             self.prices,
             position,

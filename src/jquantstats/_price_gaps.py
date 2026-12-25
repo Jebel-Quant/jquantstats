@@ -119,6 +119,25 @@ def _check_submitted_positions(prices: pl.DataFrame, positions: pl.DataFrame, fr
     _check_positions_priced(prices, positions, frame_name)
 
 
+def _fill_empty_positions(prices: pl.DataFrame, positions: pl.DataFrame) -> pl.DataFrame:
+    """Write empty positions as zero, which is what they count as in the profit.
+
+    Without this, an average would skip the days on which nothing is held.
+
+    Args:
+        prices: Price frame.
+        positions: Cash positions of a portfolio.
+
+    Returns:
+        The positions, zero where they were null or NaN, and null on days
+        without a price.
+    """
+    filled = positions.with_columns(
+        positions[asset].cast(pl.Float64).fill_nan(None).fill_null(0.0) for asset in _asset_columns(prices)
+    )
+    return _clear_unpriced_positions(prices, filled)
+
+
 def _clear_unpriced_positions(prices: pl.DataFrame, positions: pl.DataFrame) -> pl.DataFrame:
     """Remove the positions on days without a price.
 
