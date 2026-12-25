@@ -1,4 +1,4 @@
-"""max_gap fills short gaps in prices, and a position needs a price (issue #1144)."""
+"""max_gap fills short gaps in prices, and nothing is held without a price (issue #1144)."""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ from jquantstats.exceptions import (
     RebalancePriceError,
     RowCountMismatchError,
     UnpricedAssetError,
-    UnpricedPositionError,
 )
 
 GAP = [100.0, None, 110.0]
@@ -139,44 +138,46 @@ def test_invalid_max_gap(build: Callable[..., object], max_gap: object, error: t
         build(*frames, max_gap=max_gap, **args)
 
 
-class TestPositionNeedsPrice:
-    """A position on a day without a price is an error."""
+class TestPositionWithoutPrice:
+    """A position on a day without a price is empty."""
 
     @pytest.mark.parametrize("build", CONSTRUCTORS[:3])
-    @pytest.mark.parametrize("row", [0, 1, 2])
+    @pytest.mark.parametrize("row", [0, 3, 5])
     @pytest.mark.parametrize("missing", [None, math.nan])
-    def test_raises(self, build: Callable[..., Portfolio], row: int, missing: float | None) -> None:
+    def test_is_removed(self, build: Callable[..., Portfolio], row: int, missing: float | None) -> None:
         """This holds before the first price, in a gap and after the last price."""
-        prices: list[float | None] = [100.0, 105.0, 110.0]
+        prices: list[float | None] = [100.0, 105.0, 110.0, 108.0, 112.0, 115.0]
         prices[row] = missing
-        with pytest.raises(UnpricedPositionError, match=f"position of -5 in 'A' at 2024-01-0{row + 1}") as caught:
-            build(_frame(*prices), _frame(-5.0, -5.0, -5.0), aum=1e4)
-        assert (caught.value.asset, caught.value.position) == ("A", -5.0)
-        assert caught.value.when == date(2024, 1, row + 1)
+        submitted = [-5.0] * 6
+        left_empty = [None if i == row else -5.0 for i in range(6)]
+        portfolio = build(_frame(*prices), _frame(*submitted), aum=1e4)
+        assert portfolio.cashposition["A"][row] is None
+        assert portfolio.units["A"][row] is None
+        assert portfolio.cashposition.equals(build(_frame(*prices), _frame(*left_empty), aum=1e4).cashposition)
 
-    def test_direct_construction(self) -> None:
-        """Without dates the row is named."""
-        prices, positions = _frame(*GAP).drop("date"), _frame(1.0, 1.0, 1.0).drop("date")
-        with pytest.raises(UnpricedPositionError, match=r"'cashposition' .* at row 1,"):
-            Portfolio(prices=prices, cashposition=positions, aum=1e4)
+    @pytest.mark.parametrize("position", [1, 1.0])
+    def test_direct_construction(self, position: float) -> None:
+        """The other days keep their positions, of any numeric type."""
+        prices, positions = _frame(*GAP).drop("date"), pl.DataFrame({"A": [position] * 3})
+        assert Portfolio(prices=prices, cashposition=positions, aum=1e4).cashposition["A"].to_list() == [1, None, 1]
 
-    @pytest.mark.parametrize("empty", [0.0, None, math.nan])
-    @pytest.mark.parametrize("build", CONSTRUCTORS[:3])
-    def test_no_position_needs_no_price(self, build: Callable[..., Portfolio], empty: float | None) -> None:
-        """Zero and missing positions are accepted."""
-        build(_frame(None, 100.0, 110.0), _frame(empty, 5.0, 5.0), aum=1e4)
+    def test_a_late_start_earns_its_profit(self) -> None:
+        """Positions before the first price do not matter."""
+        portfolio = Portfolio.from_position(_frame(None, 100.0, 110.0), _frame(5.0, 5.0, 5.0), aum=1e4)
+        assert portfolio.profit["profit"].to_list() == pytest.approx([0.0, 0.0, 50.0])
 
-    def test_max_gap_supplies_the_price(self) -> None:
-        """A position in a filled gap is fine, one before the first price is not."""
-        Portfolio.from_cash_position(_frame(*GAP), _frame(1.0, 1.0, 1.0), aum=1e4, max_gap=1)
-        with pytest.raises(UnpricedPositionError):
-            Portfolio.from_cash_position(_frame(None, 100.0, 110.0), _frame(1.0, 1.0, 1.0), aum=1e4, max_gap=1)
+    def test_holding_over_a_gap_raises(self) -> None:
+        """The profit across the gap is undefined, unless max_gap fills it."""
+        with pytest.raises(UnpricedAssetError):
+            _ = Portfolio.from_position(_frame(*GAP), _frame(5.0, 5.0, 5.0), aum=1e4).profit
+        filled = Portfolio.from_position(_frame(*GAP), _frame(5.0, 5.0, 5.0), aum=1e4, max_gap=1)
+        assert filled.profit["profit"].sum() == pytest.approx(50.0)
 
     @pytest.mark.parametrize("build", CONSTRUCTORS)
     def test_different_length_comes_first(self, build: Callable[..., Portfolio]) -> None:
         """Frames of different length are reported as such."""
         with pytest.raises(RowCountMismatchError):
-            build(_frame(*GAP), _frame(1.0, 1.0), aum=1e4)
+            build(_frame(*GAP), _frame(1.0, 1.0).drop("date"), aum=1e4)
 
     def test_different_dates_come_first(self) -> None:
         """Positions of other days are reported as such."""

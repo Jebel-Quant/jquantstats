@@ -1,4 +1,4 @@
-"""Portfolio frames are paired by row, so their dates must match (issue #1135)."""
+"""The dates of positions must be dates of the prices (issue #1135)."""
 
 from __future__ import annotations
 
@@ -9,14 +9,13 @@ import polars as pl
 import pytest
 
 from jquantstats import Portfolio
-from jquantstats.exceptions import DateMismatchError, DuplicateDateError
+from jquantstats.exceptions import DateMismatchError, DuplicateDateError, UnsortedDatesError
 
 N = 5
 DATES = [date(2024, 1, 1) + timedelta(days=i) for i in range(N)]
 MISMATCHES = {
     "a year later": [d.replace(year=2025) for d in DATES],
     "shifted by a day": [d + timedelta(days=1) for d in DATES],
-    "reversed": DATES[::-1],
     "last one differs": [*DATES[:-1], date(2024, 2, 1)],
 }
 
@@ -49,12 +48,18 @@ BUILDERS: dict[str, Callable[[pl.DataFrame, pl.DataFrame], Portfolio]] = {
 @pytest.mark.parametrize("dates", MISMATCHES.values(), ids=MISMATCHES.keys())
 @pytest.mark.parametrize("build", BUILDERS.values(), ids=BUILDERS.keys())
 def test_rejects_different_dates(build: Callable[..., Portfolio], dates: list[date]) -> None:
-    """Every way to build a portfolio compares the dates."""
-    with pytest.raises(DateMismatchError, match="must have the same dates") as caught:
+    """Every way to build a portfolio rejects a date that the prices do not have."""
+    with pytest.raises(DateMismatchError, match=r"which prices does not have|must have the same dates") as caught:
         build(PRICES, _frame([1.0] * N, dates))
     row = caught.value.row
-    assert dates[row] != DATES[row]
-    assert dates[:row] == DATES[:row]
+    assert str(dates[row]) in str(caught.value)
+
+
+@pytest.mark.parametrize("build", list(BUILDERS.values())[:5], ids=list(BUILDERS)[:5])
+def test_rejects_reversed_dates(build: Callable[..., Portfolio]) -> None:
+    """Positions run from old to new, like prices."""
+    with pytest.raises(UnsortedDatesError, match=r"The dates of (cash|risk_)?(position|weights) must be"):
+        build(PRICES, _frame([1.0] * N, DATES[::-1]))
 
 
 @pytest.mark.parametrize("build", BUILDERS.values(), ids=BUILDERS.keys())
@@ -85,7 +90,7 @@ def test_accepts_the_same_dates_in_another_type(build: Callable[..., Portfolio],
 
 def test_dates_under_another_name_are_compared() -> None:
     """A date column is found whatever it is called."""
-    positions = _frame([1.0] * N, MISMATCHES["reversed"]).rename({"date": "Day"})
+    positions = _frame([1.0] * N, MISMATCHES["shifted by a day"]).rename({"date": "Day"})
     with pytest.raises(DateMismatchError):
         Portfolio.from_cash_position(prices=PRICES, cash_position=positions, aum=1e4)
 

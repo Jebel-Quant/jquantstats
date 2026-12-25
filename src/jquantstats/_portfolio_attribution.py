@@ -12,7 +12,7 @@ from . import _group_attribution as _ga
 from ._cache import cached_in_slot
 from ._portfolio_base import _PortfolioMembers
 from ._portfolio_dates import _check_dates, _normalise_date_column
-from ._price_gaps import _clear_unpriced_positions, _fill_empty_positions
+from ._price_gaps import _fill_empty_positions
 from .exceptions import RowCountMismatchError
 
 if TYPE_CHECKING:
@@ -114,7 +114,6 @@ class PortfolioAttributionMixin(_PortfolioMembers):
         const_position = _fill_empty_positions(self.prices, self.cashposition).with_columns(
             pl.col(col).mean() for col in self.assets
         )
-        const_position = _clear_unpriced_positions(self.prices, const_position)
         return type(self).from_cash_position(
             self.prices,
             const_position,

@@ -73,13 +73,24 @@ df = df.sort("Date")
 Statistics need at least two observations — single-row (or empty) input is
 rejected at construction time rather than producing NaN everywhere.
 
-### `DateMismatchError: … and prices must have the same dates`
+### `DateMismatchError: … has the date …, which prices does not have`
 
-`Portfolio` pairs prices and positions (or weights) row by row. If both frames
-have dates, these must be the same in every row. Join the frames on their dates
-first if they come from different sources. A frame without dates is paired by
-position. A date that occurs twice in the prices raises `DuplicateDateError`,
-and dates that do not run from old to new raise `UnsortedDatesError`.
+Every date of the positions (or weights) must also be in the prices. The reverse
+is not needed: positions may skip dates, so monthly positions fit daily prices.
+
+- Cash, unit and risk positions keep their last value until the next row. Before
+  the first row nothing is held. To close a position, set it to zero.
+- An empty value in an existing row keeps the last units in `from_position`. For
+  cash and risk positions it counts as zero.
+- `from_weights` does not rebalance on a skipped date.
+
+Nothing is held on days without a price: there every position is empty, also one
+that you submit. A kept position continues with the next price. See
+[missing prices](#how-are-missing-prices-handled).
+
+If one of the frames has no dates, they are paired by position and need the same
+number of rows. A date that occurs twice raises `DuplicateDateError`, and dates
+that do not run from old to new raise `UnsortedDatesError`.
 
 ### `ValueError: No overlapping dates between returns and benchmark`
 
@@ -115,22 +126,6 @@ import polars as pl
 keep = prices["A"].is_not_null()
 prices, positions = prices.filter(keep), positions.filter(keep)
 ```
-
-### `UnpricedPositionError: … has a position … but there is no price`
-
-You submitted a position for a day on which the asset has no price. This also
-holds before its first price and after its last one. Leave the position empty or
-set it to zero on those days:
-
-```python
-import polars as pl
-
-positions = positions.with_columns(pl.when(prices["A"].is_not_null()).then(pl.col("A")).alias("A"))
-```
-
-If the price is missing within a short gap, you can
-[fill it](#how-are-missing-prices-handled) instead. `lag`, `smoothed_holding`,
-`tilt` and `timing` remove the positions that they would move to such a day.
 
 ### `InfinitePositionError: The position in … is infinite at …`
 

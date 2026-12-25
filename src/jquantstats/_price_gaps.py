@@ -1,11 +1,10 @@
-"""The policy for missing prices: short gaps may be filled, positions need a price."""
+"""The policy for missing prices: short gaps may be filled, and nothing is held without a price."""
 
 from __future__ import annotations
 
 import polars as pl
 
-from ._portfolio_dates import _asset_columns, _check_dates, _find_date_column, _normalise_date_column
-from .exceptions import RowCountMismatchError, UnpricedPositionError
+from ._portfolio_dates import _asset_columns, _find_date_column
 
 
 def _validate_max_gap(max_gap: int) -> None:
@@ -79,46 +78,6 @@ def _row_label(frame: pl.DataFrame, row: int) -> object:
     return f"row {row}" if column is None else frame[column][row]
 
 
-def _check_positions_priced(prices: pl.DataFrame, positions: pl.DataFrame, frame_name: str) -> None:
-    """Require a price wherever there is a position.
-
-    A position that is zero or missing needs no price.
-
-    Args:
-        prices: Price frame.
-        positions: Position frame with the same rows and assets.
-        frame_name: Name of the position frame, used in the error.
-
-    Raises:
-        UnpricedPositionError: If there is a position on a day without a price.
-    """
-    for asset in _asset_columns(prices):
-        position = positions[asset].cast(pl.Float64).fill_nan(None)
-        unpriced = ((position != 0.0).fill_null(False) & _is_missing(prices[asset])).arg_true()
-        if not unpriced.is_empty():
-            row = unpriced[0]
-            raise UnpricedPositionError(frame_name, asset, position[row], _row_label(prices, row))
-
-
-def _check_submitted_positions(prices: pl.DataFrame, positions: pl.DataFrame, frame_name: str) -> None:
-    """Check units or risk positions, before the missing price turns them into null.
-
-    Args:
-        prices: Price frame.
-        positions: Position frame with the same assets.
-        frame_name: Name of the position frame, used in the error.
-
-    Raises:
-        RowCountMismatchError: If the frames differ in length.
-        DateMismatchError: If both frames have dates and these differ.
-        UnpricedPositionError: If there is a position on a day without a price.
-    """
-    if positions.height != prices.height:
-        raise RowCountMismatchError(prices.height, positions.height, frame_name)
-    _check_dates(_normalise_date_column(prices, "prices"), _normalise_date_column(positions, frame_name), frame_name)
-    _check_positions_priced(prices, positions, frame_name)
-
-
 def _fill_empty_positions(prices: pl.DataFrame, positions: pl.DataFrame) -> pl.DataFrame:
     """Write empty positions as zero, which is what they count as in the profit.
 
@@ -141,12 +100,12 @@ def _fill_empty_positions(prices: pl.DataFrame, positions: pl.DataFrame) -> pl.D
 def _clear_unpriced_positions(prices: pl.DataFrame, positions: pl.DataFrame) -> pl.DataFrame:
     """Remove the positions on days without a price.
 
-    Shifting or averaging positions moves them to such days, where nothing can
-    be held. They have no effect on the profit.
+    Nothing can be held there, whatever was submitted, carried forward, shifted
+    or averaged to such a day.
 
     Args:
         prices: Price frame.
-        positions: Cash positions that were derived from those of a portfolio.
+        positions: Position frame with the same rows and assets.
 
     Returns:
         The positions, null on days without a price.

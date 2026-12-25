@@ -80,7 +80,7 @@ def test_portfolio_post_init_requires_polars_dataframes(prices, positions):
 def test_portfolio_post_init_requires_same_number_of_rows(prices, positions):
     """__post_init__ should raise ValueError when row counts differ."""
     with pytest.raises(ValueError, match=r"cashposition and prices must have the same number of rows"):
-        Portfolio(prices=prices.head(3), cashposition=positions.head(2), aum=1e5)
+        Portfolio(prices=prices.head(3), cashposition=positions.head(2).drop("date"), aum=1e5)
 
 
 def test_portfolio_post_init_requires_positive_aum(prices, positions):

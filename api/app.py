@@ -42,7 +42,7 @@ MAX_ROWS = 100_000  # max rows per parsed CSV
 MAX_COLUMNS = 1_000  # max columns per parsed CSV
 MAX_AUM = 1e15  # upper bound on the aum form field
 
-_DIFFERENT_DATES = "prices and positions must cover the same dates"
+_UNKNOWN_DATES = "every date of the positions must also be in the prices"
 
 # Cross-origin browser requests are denied unless origins are explicitly
 # allowed via the JQS_CORS_ORIGINS env var (comma-separated list).
@@ -85,15 +85,14 @@ def _require_api_key(request: Request) -> None:
 
 
 def _validate_date_columns(prices_df: pl.DataFrame, positions_df: pl.DataFrame) -> None:
-    """Reject the request with 422 when the uploads cannot cover the same dates.
+    """Reject the request with 422 when only one upload has dates.
 
     Args:
         prices_df: Parsed prices upload.
         positions_df: Parsed positions upload.
 
     Raises:
-        HTTPException: 422 when only one frame has a ``date`` column, or both
-            have one but their row counts differ.
+        HTTPException: 422 when only one frame has a ``date`` column.
 
     """
     has_prices_date = "date" in prices_df.columns
@@ -103,8 +102,6 @@ def _validate_date_columns(prices_df: pl.DataFrame, positions_df: pl.DataFrame) 
             status_code=422,
             detail="prices and positions must both have a 'date' column, or neither",
         )
-    if has_prices_date and prices_df.height != positions_df.height:
-        raise HTTPException(status_code=422, detail=_DIFFERENT_DATES)
 
 
 def _forget_expired_clients(now: float) -> None:
@@ -211,7 +208,8 @@ async def generate_report(
     Args:
         request: The incoming request, used for authentication and rate limiting.
         prices: CSV upload with one price column per asset.
-        positions: CSV upload with one cash-position column per asset.
+        positions: CSV upload with one cash-position column per asset. A date
+            of the prices without a row keeps the last position.
         aum: Assets under management.
 
     Returns:
@@ -239,7 +237,7 @@ async def generate_report(
         raise
     except DateMismatchError as exc:
         logger.warning("report build failed: %s", exc)
-        raise HTTPException(status_code=422, detail=_DIFFERENT_DATES) from exc
+        raise HTTPException(status_code=422, detail=_UNKNOWN_DATES) from exc
     except InvalidDateColumnError as exc:
         logger.warning("report build failed: %s", exc)
         detail = "the date column is not recognised as dates; use YYYY-MM-DD"

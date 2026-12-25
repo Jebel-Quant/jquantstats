@@ -249,7 +249,8 @@ class DateMismatchError(JQuantStatsError, ValueError):
     Args:
         frame_name: Name of the frame that should match the prices.
         row: The first row in which the dates differ.
-        prices_date: The date of the prices in that row.
+        prices_date: The date of the prices in that row, or None if the dates
+            may differ but the prices do not have *frame_date* at all.
         frame_date: The date of the other frame in that row.
 
     Examples:
@@ -261,20 +262,25 @@ class DateMismatchError(JQuantStatsError, ValueError):
 
     def __init__(self, frame_name: str, row: int, prices_date: object, frame_date: object) -> None:
         """Initialize with the frame and the first row in which the dates differ."""
-        super().__init__(
-            f"{frame_name} and prices must have the same dates, "
-            f"got {frame_name}={frame_date} and prices={prices_date} in row {row}."
-        )
+        if prices_date is None:
+            message = f"{frame_name} has the date {frame_date} in row {row}, which prices does not have."
+        else:
+            message = (
+                f"{frame_name} and prices must have the same dates, "
+                f"got {frame_name}={frame_date} and prices={prices_date} in row {row}."
+            )
+        super().__init__(message)
         self.frame_name = frame_name
         self.row = row
 
 
 class UnsortedDatesError(JQuantStatsError, ValueError):
-    """Raised when the dates of ``prices`` do not run from old to new.
+    """Raised when the dates of ``prices`` or positions do not run from old to new.
 
     Args:
         previous: The date before the one that is out of order.
         current: The date that is out of order.
+        frame_name: Name of the frame with these dates.
 
     Examples:
         >>> raise UnsortedDatesError("2024-01-02", "2024-01-01")  # doctest: +ELLIPSIS
@@ -283,10 +289,10 @@ class UnsortedDatesError(JQuantStatsError, ValueError):
         jquantstats.exceptions.UnsortedDatesError: ...
     """
 
-    def __init__(self, previous: object, current: object) -> None:
+    def __init__(self, previous: object, current: object, frame_name: str = "prices") -> None:
         """Initialize with the two dates that are out of order."""
         super().__init__(
-            f"The dates of prices must be in ascending order, got {current} after {previous}. "
+            f"The dates of {frame_name} must be in ascending order, got {current} after {previous}. "
             "Sort prices and positions by date first."
         )
         self.previous = previous
@@ -611,35 +617,6 @@ class UnpricedAssetError(JQuantStatsError, ValueError):
         )
         self.asset = asset
         self.price = price
-        self.when = when
-
-
-class UnpricedPositionError(JQuantStatsError, ValueError):
-    """Raised when there is a position on a day without a price.
-
-    Args:
-        frame_name: Descriptive name of the position frame.
-        asset: Name of the asset.
-        position: The position on that day.
-        when: The date of the position, or its row number without dates.
-
-    Examples:
-        >>> raise UnpricedPositionError("position", "A", 10.0, "2024-01-03")  # doctest: +ELLIPSIS
-        Traceback (most recent call last):
-            ...
-        jquantstats.exceptions.UnpricedPositionError: ...
-    """
-
-    def __init__(self, frame_name: str, asset: str, position: float, when: object) -> None:
-        """Initialize with the frame, the asset, its position and the date."""
-        super().__init__(
-            f"'{frame_name}' has a position of {position:g} in {asset!r} at {when}, but there is no price. "
-            "Leave the position empty or set it to zero on days without a price. To carry the last price over "
-            "short gaps, pass max_gap to the from_... constructor."
-        )
-        self.frame_name = frame_name
-        self.asset = asset
-        self.position = position
         self.when = when
 
 
