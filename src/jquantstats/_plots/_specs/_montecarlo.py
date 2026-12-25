@@ -174,7 +174,8 @@ def _metric_value(returns: np.ndarray, metric_key: str) -> float:
         return float(math.sqrt(_PERIODS_PER_YEAR) * returns.mean() / std) if std > 0 else 0.0
     if metric_key == "drawdown":
         path = np.cumprod(1.0 + returns)
-        hwm = np.maximum.accumulate(path)
+        # The peak starts at the initial capital, so a first-day loss counts.
+        hwm = np.maximum(np.maximum.accumulate(path), 1.0)
         dd = (path - hwm) / hwm
         return float(dd.min()) if dd.size else 0.0
     total_return = float(np.prod(1.0 + returns))

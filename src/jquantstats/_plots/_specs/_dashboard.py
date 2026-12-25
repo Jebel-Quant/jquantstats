@@ -160,6 +160,8 @@ def data_snapshot_spec(data: DataLike, log_scale: bool) -> FigureSpec:
 def _drawdown_values(prices: pl.DataFrame, price_col: str) -> list[float]:
     """Decline from the running peak, as a fraction.
 
+    The peak starts at the initial capital of 1.0.
+
     Args:
         prices: Frame holding the cumulative price series.
         price_col: Column to measure.
@@ -169,7 +171,7 @@ def _drawdown_values(prices: pl.DataFrame, price_col: str) -> list[float]:
 
     """
     series = prices[price_col]
-    cummax = prices.select(pl.col(price_col).cum_max().alias("cummax"))["cummax"]
+    cummax = prices.select(pl.col(price_col).cum_max().clip(lower_bound=1.0).alias("cummax"))["cummax"]
     return ((series - cummax) / cummax).to_list()
 
 
