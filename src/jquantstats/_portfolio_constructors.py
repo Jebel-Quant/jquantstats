@@ -219,7 +219,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
                 example, ``vol_cap=0.05`` ensures annualised vol is never
                 estimated below 5%.  Must be positive when not ``None``.
             aum: Assets under management used as the base NAV offset.
-            cost_per_unit: One-way trading cost per unit of position change.
+            cost_per_unit: One-way trading cost per unit (share) traded.
                 Defaults to 0.0 (no cost).  Ignored when *cost_model* is given.
             cost_bps: One-way trading cost in basis points of AUM turnover.
                 Defaults to 0.0 (no cost).  Ignored when *cost_model* is given.
@@ -314,7 +314,7 @@ class PortfolioConstructorMixin(_PortfolioMembers):
                 *prices*.  Non-numeric columns (e.g. ``'date'``) are passed
                 through unchanged.
             aum: Assets under management used as the base NAV offset.
-            cost_per_unit: One-way trading cost per unit of position change.
+            cost_per_unit: One-way trading cost per unit (share) traded.
                 Defaults to 0.0 (no cost).  Ignored when *cost_model* is given.
             cost_bps: One-way trading cost in basis points of AUM turnover.
                 Defaults to 0.0 (no cost).  Ignored when *cost_model* is given.

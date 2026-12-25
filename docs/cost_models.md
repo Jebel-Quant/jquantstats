@@ -26,7 +26,7 @@ combined.
 
 | Model | Constructor | Scales with |
 |-------|-------------|-------------|
-| **Model A — per-unit** | `CostModel.per_unit(cost)` | Units of position change |
+| **Model A — per-unit** | `CostModel.per_unit(cost)` | Units traded |
 | **Model B — turnover-bps** | `CostModel.turnover_bps(bps)` | AUM turnover |
 | **No cost** | `CostModel.zero()` | — |
 
@@ -56,6 +56,16 @@ print(pf.net_cost_nav)
 # Inspect the raw per-day cost series
 print(pf.position_delta_costs)
 ```
+
+The cost of a day is the number of units traded times the cost per unit. Buying
+10 shares costs £0.10, whatever the price. A unit is the cash position divided by
+the price. If your cash position includes a contract multiplier, divide the cost
+per contract by the multiplier.
+
+!!! warning "Changed: the cost is per unit, not per £1 traded"
+    Earlier versions charged `per_unit(0.01)` on the traded value, i.e. 1%. To
+    keep a cost on the traded value, use `CostModel.turnover_bps(100)` and
+    `cost_adjusted_returns()`.
 
 ??? tip "When to use `per_unit`"
     - Equity portfolios where commissions are quoted per share.
@@ -96,8 +106,9 @@ print(impact)
 
 ## What counts as a trade
 
-Both models charge the change in the **units** held, valued at the price of that
-day. A position whose value only moves with the price costs nothing.
+Both models charge the change in the **units** held: Model A their number, and
+Model B their value at the price of that day. A position whose value only moves
+with the price costs nothing.
 
 - An empty position counts as zero, so entering from it and exiting to it cost
   the same as with a position of `0.0`.
