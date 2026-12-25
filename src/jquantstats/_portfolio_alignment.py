@@ -8,6 +8,24 @@ from ._portfolio_dates import _DATE_COLUMN, _check_date_order, _normalise_date_c
 from .exceptions import DateMismatchError, RowCountMismatchError
 
 
+def _check_known_dates(expected: list[object], actual: list[object], frame: pl.DataFrame, frame_name: str) -> None:
+    """Require that every date of *frame* is a date of the prices.
+
+    Args:
+        expected: Dates of the prices, in a form that compares across date types.
+        actual: Dates of *frame*, in the same form.
+        frame: Positions or weights, whose own date is shown in the error.
+        frame_name: Descriptive name of that frame, used in the error.
+
+    Raises:
+        DateMismatchError: If a date is missing or is not one of the prices.
+    """
+    known = set(expected) - {None}
+    unknown = next((row for row, day in enumerate(actual) if day not in known), None)
+    if unknown is not None:
+        raise DateMismatchError(frame_name, unknown, None, frame[_DATE_COLUMN][unknown])
+
+
 def _align_to_prices(
     prices: pl.DataFrame, frame: pl.DataFrame, frame_name: str, *, carry_forward: bool = True
 ) -> pl.DataFrame:
@@ -43,10 +61,7 @@ def _align_to_prices(
     expected, actual = (_wall_clock(f[_DATE_COLUMN]).to_list() for f in (prices, frame))
     if actual == expected:
         return frame
-    known = {day for day in expected if day is not None}
-    for row, day in enumerate(actual):
-        if day not in known:
-            raise DateMismatchError(frame_name, row, None, frame[_DATE_COLUMN][row])
+    _check_known_dates(expected, actual, frame, frame_name)
     _check_date_order(frame, frame_name)
     row_of = {day: row for row, day in enumerate(actual)}
     rows = pl.Series([row_of.get(day) for day in expected], dtype=pl.UInt32)
