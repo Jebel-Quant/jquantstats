@@ -272,7 +272,7 @@ data = jqs.Data.from_returns(returns=returns_pl, benchmark=benchmark_pl)
 | `qs.stats.rolling_sharpe(r)` | `data.stats.rolling_sharpe()` | |
 | `qs.stats.rolling_sortino(r)` | `data.stats.rolling_sortino()` | |
 | `qs.stats.rolling_volatility(r)` | `data.stats.rolling_volatility()` | |
-| `qs.stats.rolling_greeks(r, benchmark=b)` | `data.stats.rolling_greeks()` | |
+| `qs.stats.rolling_greeks(r, benchmark=b)` | `data.stats.rolling_greeks()` | Alpha is annualised in jquantstats; see note below |
 | `qs.stats.autocorr_penalty(r)` | `data.stats.autocorr_penalty()` | |
 | `qs.stats.pct_rank(r)` | `data.stats.pct_rank()` | |
 
@@ -301,7 +301,7 @@ These methods have **no QuantStats equivalent** and are unique to jquantstats.
 | `data.stats.acf(nlags=20)` | Full autocorrelation function series |
 | `data.stats.annual_breakdown()` | Year-by-year performance table |
 | `data.stats.autocorr(lag=1)` | Autocorrelation at a given lag (qs only has `autocorr_penalty`) |
-| `data.stats.avg_drawdown()` | Average drawdown across all drawdown episodes |
+| `data.stats.avg_drawdown()` | Mean drawdown over all underwater days; differs from "Avg. Drawdown" in the QuantStats report, see note below |
 | `data.stats.deflated_sharpe_ratio(n_trials)` | PSR corrected for selection bias across `n_trials` strategies (Bailey & López de Prado, 2014) |
 | `data.stats.down_capture()` | Downside capture ratio vs benchmark |
 | `data.stats.factor_regression(factors)` | Multi-factor OLS: annualised alpha, a beta per factor, t-stats and R² |
@@ -467,6 +467,32 @@ QuantStats number (at `rf=0`):
 ```python
 beta = data.stats.greeks()["AAPL"]["beta"]
 data.stats.comp()["AAPL"] / beta
+```
+
+### `rolling_greeks` — annualised alpha
+
+Beta is the same in both libraries. Alpha comes from the same rolling regression,
+but jquantstats multiplies it by `periods_per_year`, while QuantStats leaves it
+per period. The window argument is also named differently:
+
+```python
+# QuantStats — alpha per period
+qs.stats.rolling_greeks(r, benchmark=b, periods=126)
+
+# jquantstats — annualised alpha; divide by 252 to get the QuantStats values
+data.stats.rolling_greeks(rolling_period=126, periods_per_year=252)
+```
+
+### `avg_drawdown` — underwater days, not episodes
+
+`avg_drawdown()`, and the "Avg Drawdown" row of the jquantstats report, is the
+mean drawdown over all **days** spent below the previous peak. QuantStats has no
+such function, but its report has an "Avg. Drawdown" row: the mean of the deepest
+point of each drawdown **episode**. Long, deep drawdowns weigh more in the
+jquantstats number, so it is often much larger. To reproduce the QuantStats value:
+
+```python
+data.stats.drawdown_details()["AAPL"]["max_drawdown"].mean()
 ```
 
 ### `information_ratio` — annualisation
