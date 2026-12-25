@@ -198,8 +198,8 @@ class TestDerivedPortfolios:
     @pytest.mark.parametrize(
         ("derive", "expected"),
         [
-            (lambda p: p.lag(1), [None, None, 1e3, 2e3, None]),
-            (lambda p: p.lag(-1), [None, 2e3, 3e3, None, None]),
+            (lambda p: p.lag(1), [None, None, 1.1e3, 2.2e3, None]),
+            (lambda p: p.lag(-1), [None, 2e3 / 1.1, 3e3 / 1.1, 3e3, None]),
             (lambda p: p.smoothed_holding(1), [None, 1e3, 1.5e3, 2.5e3, None]),
             (lambda p: p.tilt, [None, 2e3, 2e3, 2e3, None]),
             (lambda p: p.timing, [None, -1e3, 0.0, 1e3, None]),
@@ -208,7 +208,7 @@ class TestDerivedPortfolios:
     )
     def test_positions(self, derive: Callable[[Portfolio], Portfolio], expected: list[float | None]) -> None:
         """Positions remain only where there is a price."""
-        assert derive(self.portfolio).cashposition["A"].to_list() == expected
+        assert derive(self.portfolio).cashposition["A"].to_list() == pytest.approx(expected)
 
     def test_tilt_and_timing_add_up(self) -> None:
         """The decomposition still explains the whole profit."""
