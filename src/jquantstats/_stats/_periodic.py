@@ -12,13 +12,11 @@ from typing import TYPE_CHECKING, cast
 import polars as pl
 
 from .._compounding import check_compoundable
+from .._periods import frequency_interval
 from ..exceptions import NoBenchmarkError
 
 if TYPE_CHECKING:
     from ..data import Data
-
-# Pandas-style frequencies that `compare` aggregates by, and their Polars intervals.
-_COMPARE_PERIODS = {"W": "1w", "ME": "1mo", "QE": "3mo", "YE": "1y"}
 
 # ── Periodic reporting mixin ──────────────────────────────────────────────────
 
@@ -191,8 +189,10 @@ class _PeriodicReportingMixin:
         it did worse, and null when one of the two returns is missing).
 
         Args:
-            aggregate (str | None): Pandas-style resample frequency for
-                period aggregation: ``"W"``, ``"ME"``, ``"QE"`` or ``"YE"``.
+            aggregate (str | None): Frequency for period aggregation:
+                ``"W"``, ``"ME"``, ``"QE"`` or ``"YE"``, the words
+                ``"weekly"``, ``"monthly"``, ``"quarterly"``, ``"yearly"`` /
+                ``"annual"``, or ``"1w"``, ``"1mo"``, ``"3mo"``, ``"1y"``.
                 ``None`` returns daily rows. Defaults to None.
             compounded (bool): Compound returns when aggregating. Defaults to True.
             round_vals (int | None): Decimal places to round. Defaults to None.
@@ -208,8 +208,7 @@ class _PeriodicReportingMixin:
         """
         if self._data.benchmark is None:
             raise NoBenchmarkError
-        if aggregate is not None and aggregate not in _COMPARE_PERIODS:
-            raise ValueError(f"aggregate must be None or one of {list(_COMPARE_PERIODS)}, got {aggregate!r}")  # noqa: TRY003
+        interval = None if aggregate is None else frequency_interval(aggregate)
 
         all_df = self.all
         date_col_name = self._data.date_col[0]
@@ -230,11 +229,10 @@ class _PeriodicReportingMixin:
                 ]
             )
 
-            if aggregate is not None:
+            if interval is not None:
                 if compounded:
                     check_compoundable(all_df, [col, bench_col])
-                trunc = _COMPARE_PERIODS[aggregate]
-                df = df.with_columns(pl.col(date_col_name).dt.truncate(trunc).alias("period"))
+                df = df.with_columns(pl.col(date_col_name).dt.truncate(interval).alias("period"))
                 ret_agg = _agg_series(df.drop_nulls(subset=["ret"]), "period", "ret")
                 bench_agg = _agg_series(df.drop_nulls(subset=["bench"]), "period", "bench")
                 df = ret_agg.join(bench_agg, on="period", how="full", coalesce=True).sort("period")

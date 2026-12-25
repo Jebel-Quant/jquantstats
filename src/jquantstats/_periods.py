@@ -6,9 +6,81 @@ charts, so that all of them assign a date to the same period.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 
 import polars as pl
+
+# The names of a frequency: pandas style, a word, or a Polars interval.
+_FREQUENCIES = {
+    "W": "1w",
+    "ME": "1mo",
+    "QE": "3mo",
+    "YE": "1y",
+    "weekly": "1w",
+    "monthly": "1mo",
+    "quarterly": "3mo",
+    "yearly": "1y",
+    "annual": "1y",
+    "1w": "1w",
+    "1mo": "1mo",
+    "3mo": "3mo",
+    "1q": "3mo",
+    "1y": "1y",
+}
+
+_POLARS_INTERVAL = re.compile(r"([0-9]+(ns|us|ms|mo|[smhdwqy]))+")
+
+
+def frequency_interval(name: str) -> str:
+    """Return the Polars interval of a frequency.
+
+    Args:
+        name: Weekly, monthly, quarterly or yearly, as a pandas-style name, a
+            word in any case, or a Polars interval.
+
+    Returns:
+        The interval, such as ``"1mo"``.
+
+    Raises:
+        ValueError: If the name is unknown.
+
+    Examples:
+        >>> [frequency_interval(name) for name in ("ME", "monthly", "1mo")]
+        ['1mo', '1mo', '1mo']
+    """
+    interval = _FREQUENCIES.get(name) or _FREQUENCIES.get(name.lower())
+    if interval is None:
+        raise ValueError(f"aggregate must be one of {list(_FREQUENCIES)}, got {name!r}")  # noqa: TRY003
+    return interval
+
+
+def period_interval(name: str) -> str:
+    """Return the Polars interval of a period, which may have any length.
+
+    Args:
+        name: A name that `frequency_interval` accepts, ``"daily"``, or any
+            other Polars interval, such as ``"2w"``.
+
+    Returns:
+        The interval.
+
+    Raises:
+        ValueError: If the name is neither.
+
+    Examples:
+        >>> [period_interval(name) for name in ("ME", "daily", "2w")]
+        ['1mo', '1d', '2w']
+    """
+    if name.lower() == "daily":
+        return "1d"
+    if name not in _FREQUENCIES and _POLARS_INTERVAL.fullmatch(name):
+        return name
+    try:
+        return frequency_interval(name)
+    except ValueError:
+        accepted = ["daily", *_FREQUENCIES]
+        raise ValueError(f"period must be one of {accepted} or a Polars interval such as '2w', got {name!r}") from None  # noqa: TRY003
 
 
 def aggregate_periods(frame: pl.DataFrame, date_col: str, every: str, exprs: Iterable[pl.Expr]) -> pl.DataFrame:
