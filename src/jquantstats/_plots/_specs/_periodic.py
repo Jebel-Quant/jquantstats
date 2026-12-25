@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from ..._compounding import check_compoundable
+from ..._periods import aggregate_periods
 from .._spec import Axis, BarSeries, FigureSpec, HeatmapGrid, HoverSpec, Panel
 from .._style import bar_colors, ticker_colors, yearly_bar_colors
 
@@ -185,9 +186,7 @@ def monthly_returns_spec(data: DataLike, title: str, compounded: bool) -> Figure
     if compounded:
         check_compoundable(df, tickers)
 
-    monthly = df.group_by_dynamic(index_column=date_col, every="1mo", period="1mo", closed="right", label="right").agg(
-        period_agg_exprs(tickers, compounded)
-    )
+    monthly = aggregate_periods(df, date_col, "1mo", period_agg_exprs(tickers, compounded))
 
     panel = Panel(
         bars=_sign_coloured_bars(monthly, date_col, tickers, ticker_colors(tickers), single=len(tickers) == 1),

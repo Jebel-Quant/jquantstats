@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from ..._compounding import check_compoundable
+from ..._periods import aggregate_periods
 from .._spec import Axis, BarSeries, FigureSpec, HoverSpec, LineSeries, Panel, RefLine
 from .._style import hex_to_rgba, ticker_colors
 
@@ -85,9 +86,9 @@ def data_snapshot_spec(data: DataLike, log_scale: bool) -> FigureSpec:
     light = {ticker: hex_to_rgba(colors[ticker], _LIGHT_ALPHA) for ticker in tickers}
 
     prices = returns.with_columns([((1 + pl.col(t)).cum_prod()).alias(f"{t}_price") for t in tickers])
-    monthly = returns.group_by_dynamic(
-        index_column=date_col, every="1mo", period="1mo", closed="right", label="right"
-    ).agg([((pl.col(t) + 1.0).product() - 1.0).alias(t) for t in tickers])
+    monthly = aggregate_periods(
+        returns, date_col, "1mo", [((pl.col(t) + 1.0).product() - 1.0).alias(t) for t in tickers]
+    )
 
     cumulative = Panel(
         lines=tuple(
