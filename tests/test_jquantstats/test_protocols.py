@@ -83,10 +83,10 @@ def test_portfolio_plots_satisfy_reports_plots_like(simple_portfolio):
     assert not isinstance(42, ReportsPlotsLike)
 
 
-def test_reports_stats_like_protocol_is_minimal():
-    """Reports StatsLike only defines methods used by Report."""
+def test_stats_like_protocol_is_minimal():
+    """StatsLike only defines methods used by the reports and the Monte Carlo charts."""
     public_members = {name for name in ReportsStatsLike.__dict__ if not name.startswith("_")}
-    assert public_members == {"summary"}
+    assert public_members == {"summary", "montecarlo_sharpe", "montecarlo_drawdown", "montecarlo_cagr"}
 
 
 def test_non_data_does_not_satisfy_stats_protocol():

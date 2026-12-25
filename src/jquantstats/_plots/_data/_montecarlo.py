@@ -62,9 +62,9 @@ class _MonteCarloPlotsMixin:
     ) -> Figure:
         """Fan chart of Monte Carlo simulated cumulative return paths.
 
-        For each asset column, draws ``n`` bootstrapped paths sampled with
-        replacement from historical returns and overlays the observed path for
-        the trailing *period* observations.
+        For each asset column, draws ``n`` paths with the block bootstrap of
+        ``data.stats.montecarlo`` and overlays the observed path for the
+        trailing *period* observations.
 
         Args:
             n: Number of simulated paths per asset. Defaults to 100.
@@ -124,12 +124,13 @@ class _MonteCarloPlotsMixin:
     ) -> Figure:
         """Distribution of Monte Carlo simulation metrics.
 
-        Computes one metric per simulated path and shows the resulting
-        distribution as a histogram with the observed trailing-period value
-        overlaid as a vertical reference line.
+        Shows the values of ``data.stats.montecarlo_sharpe``,
+        ``montecarlo_drawdown`` or ``montecarlo_cagr`` as a histogram, with the
+        observed value of the trailing *period* observations overlaid as a
+        vertical reference line. Undefined values are left out.
 
         Supported metrics:
-            - ``"sharpe"`` (annualized, 252 periods/year)
+            - ``"sharpe"`` (annualized with the frequency of the data)
             - ``"drawdown"`` (maximum drawdown, negative value)
             - ``"cagr"`` (annualized geometric return)
 
