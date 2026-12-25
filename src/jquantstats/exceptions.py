@@ -190,6 +190,33 @@ class NonPositiveAumError(JQuantStatsError, ValueError):
         self.aum = aum
 
 
+class CapitalLostError(JQuantStatsError, ValueError):
+    """Raised when statistics are requested for returns that use up the whole capital.
+
+    Once the NAV reaches zero or below, growth rates, drawdowns and ratios
+    have no meaning. The NAV itself stays available, so the loss can still be
+    inspected with ``portfolio.nav_accumulated``.
+
+    Args:
+        when: The date, or the row number of an undated portfolio, at which
+            the NAV first reaches zero or below.
+
+    Examples:
+        >>> raise CapitalLostError("2024-01-05")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.CapitalLostError: ...
+    """
+
+    def __init__(self, when: object) -> None:
+        """Initialize with the date or row at which the capital was lost."""
+        super().__init__(
+            f"The portfolio loses its whole capital: the NAV is zero or below at {when}, so statistics are undefined. "
+            "Check that aum matches the size of the positions; nav_accumulated shows the NAV."
+        )
+        self.when = when
+
+
 class RowCountMismatchError(JQuantStatsError, ValueError):
     """Raised when ``prices`` and a frame aligned with it have different numbers of rows.
 

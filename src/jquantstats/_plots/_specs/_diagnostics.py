@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Literal
 
 import polars as pl
 
+from ...exceptions import CapitalLostError
 from .._spec import Axis, BarSeries, FigureSpec, HeatmapGrid, LineSeries, Panel, RefLine
 from .._style import bar_colors
 
@@ -60,6 +61,7 @@ def lead_lag_ir_spec(portfolio: PortfolioLike, start: int, end: int) -> FigureSp
 
     Raises:
         TypeError: If *start* or *end* is not an integer.
+        CapitalLostError: If the undelayed portfolio loses its whole capital.
 
     """
     if not isinstance(start, int) or not isinstance(end, int):
@@ -69,9 +71,13 @@ def lead_lag_ir_spec(portfolio: PortfolioLike, start: int, end: int) -> FigureSp
 
     lags = list(range(start, end + 1))
     sharpes: list[float] = []
+    _ = portfolio.stats  # raises if the undelayed portfolio itself loses its capital
     for n in lags:
         lagged = portfolio if n == 0 else portfolio.lag(n)
-        value = lagged.stats.sharpe().get("returns", float("nan"))
+        try:
+            value = lagged.stats.sharpe().get("returns", float("nan"))
+        except CapitalLostError:  # only this lag loses the capital: leave a gap
+            value = None
         sharpes.append(float(value) if value is not None else float("nan"))
 
     panel = Panel(
