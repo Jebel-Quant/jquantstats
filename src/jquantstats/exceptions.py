@@ -243,6 +243,32 @@ class RowCountMismatchError(JQuantStatsError, ValueError):
         self.cashposition_rows = cashposition_rows
 
 
+class DateMismatchError(JQuantStatsError, ValueError):
+    """Raised when ``prices`` and a frame aligned with it have different dates.
+
+    Args:
+        frame_name: Name of the frame that should match the prices.
+        row: The first row in which the dates differ.
+        prices_date: The date of the prices in that row.
+        frame_date: The date of the other frame in that row.
+
+    Examples:
+        >>> raise DateMismatchError("cashposition", 0, "2024-01-01", "2025-01-01")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.DateMismatchError: ...
+    """
+
+    def __init__(self, frame_name: str, row: int, prices_date: object, frame_date: object) -> None:
+        """Initialize with the frame and the first row in which the dates differ."""
+        super().__init__(
+            f"{frame_name} and prices must have the same dates, "
+            f"got {frame_name}={frame_date} and prices={prices_date} in row {row}."
+        )
+        self.frame_name = frame_name
+        self.row = row
+
+
 class IntegerIndexBoundError(JQuantStatsError, TypeError):
     """Raised when a row-index bound is not an integer.
 

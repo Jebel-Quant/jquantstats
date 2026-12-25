@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 
 from jquantstats import Portfolio
-from jquantstats.exceptions import CapitalLostError, InvalidDateColumnError, JQuantStatsError
+from jquantstats.exceptions import CapitalLostError, DateMismatchError, InvalidDateColumnError, JQuantStatsError
 
 logger = logging.getLogger("jquantstats.api")
 
@@ -104,24 +104,6 @@ def _validate_date_columns(prices_df: pl.DataFrame, positions_df: pl.DataFrame) 
             detail="prices and positions must both have a 'date' column, or neither",
         )
     if has_prices_date and prices_df.height != positions_df.height:
-        raise HTTPException(status_code=422, detail=_DIFFERENT_DATES)
-
-
-def _validate_same_dates(pf: Portfolio) -> None:
-    """Reject the request with 422 when prices and positions have different dates.
-
-    Portfolio construction aligns rows by position, so different dates would
-    silently produce nonsensical analytics. The check needs the portfolio
-    because the dates are parsed while it is built.
-
-    Args:
-        pf: The portfolio built from the uploads.
-
-    Raises:
-        HTTPException: 422 when the dates differ.
-
-    """
-    if "date" in pf.prices.columns and pf.prices["date"].to_list() != pf.cashposition["date"].to_list():
         raise HTTPException(status_code=422, detail=_DIFFERENT_DATES)
 
 
@@ -252,10 +234,12 @@ async def generate_report(
             cash_position=positions_df,
             aum=aum,
         )
-        _validate_same_dates(pf)
         return pf.report.to_html()
     except HTTPException:
         raise
+    except DateMismatchError as exc:
+        logger.warning("report build failed: %s", exc)
+        raise HTTPException(status_code=422, detail=_DIFFERENT_DATES) from exc
     except InvalidDateColumnError as exc:
         logger.warning("report build failed: %s", exc)
         detail = "the date column is not recognised as dates; use YYYY-MM-DD"
