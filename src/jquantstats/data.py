@@ -23,6 +23,7 @@ from ._utils._construction import (
     _apply_null_strategy,
     _canonicalise_date_column,
     _handle_missing_prices,
+    _match_dates,
     _nan_to_null,
     _parse_date_column,
     _prices_to_returns,
@@ -144,7 +145,9 @@ class Data(_ReshapeMixin):
                 remaining columns are benchmark returns. Returns and
                 benchmark are aligned on their common dates; if either frame
                 contains dates the other lacks, those rows are dropped and a
-                `BenchmarkAlignmentWarning` is emitted.
+                `BenchmarkAlignmentWarning` is emitted. Dates and datetimes
+                can be mixed: a date equals midnight of that day, and the
+                result has the date type of the returns.
             date_col (str | None): Name of the date column in the DataFrames.
                 Defaults to ``None``, which auto-detects the first temporal
                 column of each frame. Pass a name to nominate a column
@@ -188,6 +191,8 @@ class Data(_ReshapeMixin):
                 numeric.
             MissingRiskFreeRateError: If a frame-valued *rf* has no rate for a
                 date of the returns.
+            TimeZoneMismatchError: If only some of the frames have datetimes
+                with a time zone.
             ValueError: If there are no overlapping dates between returns and
                 benchmark.
 
@@ -258,11 +263,18 @@ class Data(_ReshapeMixin):
 
         returns_pl = _apply_null_strategy(returns_pl, resolved_col, "returns", null_strategy)
         _reject_duplicate_dates(returns_pl, "returns", resolved_col)
+        date_type = returns_pl.schema[resolved_col]
         if isinstance(rf_converted, pl.DataFrame):
             _reject_duplicate_dates(rf_converted, "rf", resolved_col)
+            rf_converted = rf_converted.with_columns(
+                _match_dates(rf_converted[resolved_col], date_type, "rf", "returns")
+            )
         if benchmark_pl is not None:
             benchmark_pl = _apply_null_strategy(benchmark_pl, resolved_col, "benchmark", null_strategy)
             _reject_duplicate_dates(benchmark_pl, "benchmark", resolved_col)
+            benchmark_pl = benchmark_pl.with_columns(
+                _match_dates(benchmark_pl[resolved_col], date_type, "benchmark", "returns")
+            )
             returns_pl, benchmark_pl = _align_returns_benchmark(returns_pl, benchmark_pl, resolved_col)
 
         index = returns_pl.select(resolved_col)
@@ -346,6 +358,8 @@ class Data(_ReshapeMixin):
                 numeric.
             MissingRiskFreeRateError: If a frame-valued *rf* has no rate for a
                 date of the returns.
+            TimeZoneMismatchError: If only some of the frames have datetimes
+                with a time zone.
 
         Examples:
             Prices become returns, so the first row is consumed:
