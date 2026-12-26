@@ -9,7 +9,9 @@ a cost proportional to its traded notional, paid out of cash.
 
 Because the units set at a rebalancing depend on the nav reached there, and the
 cost paid there feeds into every nav after it, this is a genuine recursion in
-nav and cash and is simulated one row at a time. The design follows
+nav and cash. It is simulated one rebalancing at a time; the rows in between
+hold the same units and cash, so they are filled and valued in bulk. The
+design follows
 ``qis.backtest_rebalanced_portfolio``: target weights are applied to the
 pre-trade nav, and costs are ``cost_bps / 10_000 * price * |Δunits|`` per asset.
 """
@@ -84,28 +86,30 @@ def simulate_rebalancing(
     units = np.zeros((n_rows, n_assets))
     costs = np.zeros((n_rows, n_assets))
     cash = np.zeros(n_rows)
-    nav = np.zeros(n_rows)
 
+    # Between two rebalancings the units, and hence the cash, are constant.
     held = np.zeros(n_assets)
     balance = float(aum)
-    for t in range(n_rows):
+    cash[:] = balance
+    starts = np.flatnonzero(is_rebalancing)
+    ends = np.append(starts, n_rows)[1:]
+    for t, end in zip(starts, ends, strict=True):
         price = prices[t]
-        if is_rebalancing[t]:
-            kept = np.isnan(weights[t])
-            involved = ~kept & ((weights[t] != 0.0) | (held != 0.0))
-            unpriced = involved & ~(np.isfinite(price) & (price > 0.0))
-            if unpriced.any():
-                raise RebalancePriceError(t, [assets[i] for i in np.flatnonzero(unpriced)])
-            pre_trade_nav = balance + np.nansum(held * price)
-            base = pre_trade_nav if compounding else aum
-            unchanged = np.where(kept, held, 0.0)
-            target = np.divide(base * weights[t], price, out=unchanged, where=~kept & (weights[t] != 0.0))
-            traded = np.multiply(target - held, price, out=np.zeros(n_assets), where=involved)
-            costs[t] = rate * np.abs(traded)
-            balance -= traded.sum() + costs[t].sum()
-            held = target
-        units[t] = held
-        cash[t] = balance
-        nav[t] = balance + np.nansum(held * price)
+        kept = np.isnan(weights[t])
+        involved = ~kept & ((weights[t] != 0.0) | (held != 0.0))
+        unpriced = involved & ~(np.isfinite(price) & (price > 0.0))
+        if unpriced.any():
+            raise RebalancePriceError(int(t), [assets[i] for i in np.flatnonzero(unpriced)])
+        pre_trade_nav = balance + np.nansum(held * price)
+        base = pre_trade_nav if compounding else aum
+        unchanged = np.where(kept, held, 0.0)
+        target = np.divide(base * weights[t], price, out=unchanged, where=~kept & (weights[t] != 0.0))
+        traded = np.multiply(target - held, price, out=np.zeros(n_assets), where=involved)
+        costs[t] = rate * np.abs(traded)
+        balance -= traded.sum() + costs[t].sum()
+        held = target
+        units[t:end] = held
+        cash[t:end] = balance
 
+    nav = cash + np.nansum(units * prices, axis=1)
     return RebalancingPath(units=units, costs=costs, cash=cash, nav=nav)
