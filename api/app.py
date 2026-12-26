@@ -13,7 +13,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 
 from jquantstats import Portfolio
-from jquantstats.exceptions import CapitalLostError, DateMismatchError, InvalidDateColumnError, JQuantStatsError
+from jquantstats.exceptions import (
+    AssetMismatchError,
+    CapitalLostError,
+    DateMismatchError,
+    DuplicateDateError,
+    InvalidDateColumnError,
+    JQuantStatsError,
+    NoAssetColumnsError,
+    ReturnBelowMinusOneError,
+    UnpricedAssetError,
+    UnsortedDatesError,
+)
 
 logger = logging.getLogger("jquantstats.api")
 
@@ -42,8 +53,6 @@ MAX_ROWS = 100_000  # max rows per parsed CSV
 MAX_COLUMNS = 1_000  # max columns per parsed CSV
 MAX_AUM = 1e15  # upper bound on the aum form field
 
-_UNKNOWN_DATES = "every date of the positions must also be in the prices"
-
 # Cross-origin browser requests are denied unless origins are explicitly
 # allowed via the JQS_CORS_ORIGINS env var (comma-separated list).
 _cors_origins = [origin.strip() for origin in os.environ.get("JQS_CORS_ORIGINS", "").split(",") if origin.strip()]
@@ -68,6 +77,22 @@ _last_sweep = float("-inf")
 # in it), ValueError (dates out of order) and arithmetic overflow (a portfolio
 # that loses more than its capital). Anything else is a bug on our side.
 _BAD_DATA_ERRORS = (JQuantStatsError, pl.exceptions.PolarsError, ValueError, ArithmeticError)
+
+# What the client is told about the common ones. The sentences are fixed: the text
+# of an error can contain uploaded data, so it is only logged.
+_EXPLANATIONS: dict[type[Exception], str] = {
+    AssetMismatchError: "prices and positions must have the same asset columns, and these must contain numbers only",
+    CapitalLostError: "the portfolio loses its whole capital; check that aum matches the size of the positions",
+    DateMismatchError: "every date of the positions must also be in the prices",
+    DuplicateDateError: "each date must appear only once in prices and in positions",
+    InvalidDateColumnError: "the date column is not recognised as dates; use YYYY-MM-DD",
+    NoAssetColumnsError: "prices and positions must have at least one asset column that contains numbers only",
+    ReturnBelowMinusOneError: "the portfolio loses more than aum on one date; "
+    "check that aum matches the size of the positions",
+    UnpricedAssetError: "an asset has a position on a date where its price is missing, zero or infinite; "
+    "correct the price or remove the date",
+    UnsortedDatesError: "the dates of prices and positions must be in ascending order",
+}
 
 
 def _require_api_key(request: Request) -> None:
@@ -102,6 +127,26 @@ def _validate_date_columns(prices_df: pl.DataFrame, positions_df: pl.DataFrame) 
             status_code=422,
             detail="prices and positions must both have a 'date' column, or neither",
         )
+
+
+def _explain(exc: Exception, prices_df: pl.DataFrame, positions_df: pl.DataFrame) -> str | None:
+    """Say what to correct in the uploads, without quoting the error or the data.
+
+    Args:
+        exc: The error raised while the report was built.
+        prices_df: Parsed prices upload.
+        positions_df: Parsed positions upload.
+
+    Returns:
+        str | None: A fixed sentence, or None when there is none for this error.
+
+    """
+    # Too few rows surface as various errors, so look at the uploads instead.
+    if prices_df.height < 2:
+        return "prices must have at least two rows"
+    if positions_df.is_empty():
+        return "positions must have at least one row"
+    return _EXPLANATIONS.get(type(exc))
 
 
 def _forget_expired_clients(now: float) -> None:
@@ -217,8 +262,9 @@ async def generate_report(
 
     Raises:
         HTTPException: 400 when no report can be built from the uploaded data,
-            500 when an unexpected error occurs. Neither includes details of
-            the error, which is logged with its traceback instead.
+            422 when the positions have dates that the prices do not have,
+            500 when an unexpected error occurs. Common mistakes are explained
+            in a fixed sentence. The error itself is only logged.
 
     """
     _require_api_key(request)
@@ -235,20 +281,11 @@ async def generate_report(
         return pf.report.to_html()
     except HTTPException:
         raise
-    except DateMismatchError as exc:
-        logger.warning("report build failed: %s", exc)
-        raise HTTPException(status_code=422, detail=_UNKNOWN_DATES) from exc
-    except InvalidDateColumnError as exc:
-        logger.warning("report build failed: %s", exc)
-        detail = "the date column is not recognised as dates; use YYYY-MM-DD"
-        raise HTTPException(status_code=400, detail=detail) from exc
-    except CapitalLostError as exc:
-        logger.warning("report build failed: %s", exc)
-        detail = "the portfolio loses its whole capital; check that aum matches the size of the positions"
-        raise HTTPException(status_code=400, detail=detail) from exc
     except _BAD_DATA_ERRORS as exc:
-        logger.warning("report build failed: %s", exc, exc_info=True)
-        raise HTTPException(status_code=400, detail="failed to build a report from the uploaded data") from exc
+        explanation = _explain(exc, prices_df, positions_df)
+        logger.warning("report build failed: %s", exc, exc_info=explanation is None)
+        detail = explanation or "failed to build a report from the uploaded data"
+        raise HTTPException(status_code=422 if isinstance(exc, DateMismatchError) else 400, detail=detail) from exc
     except Exception as exc:
         logger.exception("unexpected error while building a report")
         raise HTTPException(status_code=500, detail="internal error while building the report") from exc

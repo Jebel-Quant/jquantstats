@@ -352,8 +352,8 @@ def test_report_parse_errors_do_not_echo_filename_or_internals(client: TestClien
 
 def test_report_build_errors_are_generic(client: TestClient) -> None:
     """Report-build failures return a generic message without exception internals."""
-    prices = b"date,A\n2023-01-02,abc\n2023-01-03,def\n"  # aligned dates, but no numeric asset column
-    positions = b"date,A\n2023-01-02,100\n2023-01-03,100\n"
+    prices = b"date,A\n2023-01-02,100\n2023-01-03,101\n"
+    positions = b"date,A\n2023-01-02,inf\n2023-01-03,100\n"  # an infinite position has no message of its own
     response = client.post(
         "/report",
         files={
@@ -419,6 +419,59 @@ def test_report_explains_a_complete_loss(client: TestClient) -> None:
     response = client.post("/report", files=files)
     assert response.status_code == 400
     assert "loses its whole capital; check that aum" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("prices", "positions", "expected"),
+    [
+        pytest.param("{0},1\n{1},2", "{0},x\n{1},y", "same asset columns", id="text-positions"),
+        pytest.param("{0},x\n{1},y", "{0},1\n{1},1", "same asset columns", id="text-prices"),
+        pytest.param("{0},x\n{1},y", "{0},x\n{1},y", "at least one asset column", id="text-in-both"),
+        pytest.param("{0},1\n{1},\n{2},2", "{0},1", "price is missing, zero or infinite", id="missing-price"),
+        pytest.param("{0},1\n{1},0\n{2},2", "{0},1", "price is missing, zero or infinite", id="zero-price"),
+        pytest.param("{0},1\n{1},2\n{1},3", "{0},1", "only once", id="duplicate-price-date"),
+        pytest.param("{0},1\n{1},2", "{0},1\n{0},2", "only once", id="duplicate-position-date"),
+        pytest.param("{1},1\n{0},2", "{0},1", "ascending order", id="unsorted-prices"),
+        pytest.param("{0},1\n{1},2", "{1},1\n{0},2", "ascending order", id="unsorted-positions"),
+        pytest.param("", "", "prices must have at least two rows", id="no-rows"),
+        pytest.param("{0},1", "{0},1", "prices must have at least two rows", id="one-price"),
+        pytest.param("{0},1\n{1},3\n{2},1", "{0},9e6", "more than aum on one date", id="loss-above-aum"),
+    ],
+)
+def test_report_explains_upload_mistakes(client: TestClient, prices: str, positions: str, expected: str) -> None:
+    """Common mistakes get a 400 that says what to correct, without uploaded content (issue #1252)."""
+    files = {
+        name: (f"{name}.csv", f"date,SECRET\n{rows.format(*_DATES)}\n".encode(), "text/csv")
+        for name, rows in (("prices", prices), ("positions", positions))
+    }
+    response = client.post("/report", files=files)
+    assert response.status_code == 400
+    detail = response.json()["detail"]
+    assert expected in detail
+    assert "SECRET" not in detail
+    assert "2023" not in detail
+
+
+def test_report_explains_positions_without_rows(client: TestClient) -> None:
+    """A positions file with only a header is described as such (issue #1252)."""
+    files = {
+        "prices": ("prices.csv", b"date,A\n2023-01-02,1\n2023-01-03,2\n", "text/csv"),
+        "positions": ("positions.csv", b"date,A\n", "text/csv"),
+    }
+    response = client.post("/report", files=files)
+    assert response.status_code == 400
+    assert response.json()["detail"] == "positions must have at least one row"
+
+
+def test_report_explains_different_assets(client: TestClient) -> None:
+    """Different asset columns in the two files are named as the reason (issue #1252)."""
+    files = {
+        name: (f"{name}.csv", f"date,{asset}\n2023-01-02,1\n2023-01-03,2\n".encode(), "text/csv")
+        for name, asset in (("prices", "A"), ("positions", "B"))
+    }
+    response = client.post("/report", files=files)
+    assert response.status_code == 400
+    assert "must have the same asset columns" in response.json()["detail"]
 
 
 def test_report_unexpected_error_returns_500(
