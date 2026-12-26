@@ -95,8 +95,13 @@ that do not run from old to new raise `UnsortedDatesError`.
 ### `ValueError: No overlapping dates between returns and benchmark`
 
 Returns and benchmark are joined on dates (inner join). If the two frames
-share no dates, there is nothing to compare. Check that both use the same
-date column type (`pl.Date` vs `pl.Datetime` mismatches are a common cause).
+share no dates, there is nothing to compare. A common cause is a time of day in
+only one of them: `2024-01-02 16:00` is not the date `2024-01-02`. Remove the
+time with `pl.col("date").dt.date()` if each day has one row.
+
+Dates and datetimes can be mixed, so Polars returns with plain dates fit a pandas
+benchmark. If only one of two datetime columns has a time zone, you get a
+`TimeZoneMismatchError` that says how to change it.
 
 ### `AssetMismatchError: … and prices must have the same assets`
 
@@ -132,12 +137,21 @@ prices, positions = prices.filter(keep), positions.filter(keep)
 `from_risk_position` divides by the volatility of the asset, which is zero while
 its price does not move. Pass `vol_cap` to set a lower bound for it.
 
-### `ValueError: annual_breakdown requires a date column` (and friends)
+### `DatesRequiredError: … needs dates, but the data has none`
 
-Some features need a temporal `date` column (`pl.Date` or `pl.Datetime`):
-calendar-based stats (`annual_breakdown`, `monthly_win_rate`), the monthly
-heatmap, and the correlation heatmap. Integer-indexed data works everywhere
-else.
+Data with row numbers instead of dates has no calendar months or years. These
+need a `pl.Date` or `pl.Datetime` column:
+
+- `stats.monthly_returns` and `stats.distribution`
+- `plots.snapshot`, `plots.monthly_heatmap`, `plots.monthly_returns`,
+  `plots.yearly_returns` and `plots.distribution`
+
+`stats.monthly_win_rate` is NaN without dates. `stats.annual_breakdown` works, and
+counts every 252 rows as a year. A report leaves out the charts that need dates.
+
+In a `Portfolio` without dates, the charts `snapshot`, `lagged_performance_plot`,
+`smoothed_holdings_performance_plot` and `monthly_returns_heatmap` do not work, nor
+does the table `monthly`. The correlation heatmap does.
 
 ---
 
@@ -257,7 +271,8 @@ cases:
 
 - **`kelly_criterion`** — needs both winning *and* losing periods; a strategy
   with no losses (or no wins) has no defined Kelly fraction.
-- **`payoff_ratio` / `profit_factor`** — undefined without losses.
+- **`payoff_ratio`** — undefined without losses. `profit_factor` is infinite then,
+  as it divides the total gain by a total loss of zero.
 - **`hhi_positive` / `hhi_negative`** — need at least three positive
   (resp. negative) returns.
 - **Anything ratio-like** — NaN when the denominator has no observations.
