@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from jquantstats._periods import resolve_periods
+from jquantstats._periods import resolve_periods, returns_per_year
 from jquantstats._windows import rolling_alpha_beta, rolling_mean, rolling_std, undefined_if_constant
 from jquantstats.exceptions import NoBenchmarkError
 
@@ -76,6 +76,29 @@ def validate_window(window: int, name: str = "window") -> None:
     """
     if not isinstance(window, Integral) or window <= 0:
         raise ValueError(f"{name} must be a positive integer, got {window!r}")  # noqa: TRY003
+
+
+def _scales(data: DataLike, tickers: list[str], periods_per_year: float | None) -> dict[str, float]:
+    """Return the square root of the number of returns per year of each column.
+
+    Args:
+        data: The dataset to plot.
+        tickers: The return columns.
+        periods_per_year: The number given by the caller, or None to infer it
+            from the returns of each column.
+
+    Returns:
+        dict[str, float]: Column name → annualisation factor.
+
+    Raises:
+        ValueError: If *periods_per_year* is not positive.
+
+    """
+    rows, df = data._periods_per_year, data.all
+    return {
+        t: math.sqrt(resolve_periods(periods_per_year, returns_per_year(rows, df[t]), "periods_per_year"))
+        for t in tickers
+    }
 
 
 def rolling_beta_expr(asset: str, bench_col: str, window: int) -> pl.Expr:
@@ -148,14 +171,14 @@ def rolling_sharpe_spec(data: DataLike, rolling_period: int, periods_per_year: f
 
     """
     validate_window(rolling_period, "rolling_period")
-    scale = math.sqrt(resolve_periods(periods_per_year, data._periods_per_year, "periods_per_year"))
     df = data.all
     date_col, tickers = _split_columns(df)
+    scale = _scales(data, tickers, periods_per_year)
 
     rolling = df.with_columns(
         [
             undefined_if_constant(
-                rolling_mean(pl.col(t), rolling_period) / rolling_std(pl.col(t), rolling_period) * scale,
+                rolling_mean(pl.col(t), rolling_period) / rolling_std(pl.col(t), rolling_period) * scale[t],
                 pl.col(t),
                 rolling_period,
             ).alias(t)
@@ -191,15 +214,15 @@ def rolling_sortino_spec(data: DataLike, rolling_period: int, periods_per_year: 
 
     """
     validate_window(rolling_period, "rolling_period")
-    scale = math.sqrt(resolve_periods(periods_per_year, data._periods_per_year, "periods_per_year"))
     df = data.all
     date_col, tickers = _split_columns(df)
+    scale = _scales(data, tickers, periods_per_year)
 
     exprs = []
     for t in tickers:
         mean_r = rolling_mean(pl.col(t), rolling_period)
         downside = rolling_mean(pl.col(t).clip(upper_bound=0.0) ** 2, rolling_period).sqrt()
-        exprs.append((mean_r / downside * scale).alias(t))
+        exprs.append((mean_r / downside * scale[t]).alias(t))
 
     rolling = df.with_columns(exprs)
 
@@ -231,11 +254,11 @@ def rolling_volatility_spec(
 
     """
     validate_window(rolling_period, "rolling_period")
-    scale = math.sqrt(resolve_periods(periods_per_year, data._periods_per_year, "periods_per_year"))
     df = data.all
     date_col, tickers = _split_columns(df)
+    scale = _scales(data, tickers, periods_per_year)
 
-    rolling = df.with_columns([(rolling_std(pl.col(t), rolling_period) * scale).alias(t) for t in tickers])
+    rolling = df.with_columns([(rolling_std(pl.col(t), rolling_period) * scale[t]).alias(t) for t in tickers])
 
     panel = Panel(
         lines=_metric_lines(rolling, date_col, tickers, "percent2"),

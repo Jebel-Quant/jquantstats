@@ -23,7 +23,7 @@ import numpy as np
 import polars as pl
 from scipy.stats import norm
 
-from .._periods import resolve_periods
+from .._periods import resolve_periods, returns_per_year
 from ._core import _mean, _std_is_negligible, _to_float, columnwise_stat
 from ._internals import _annualization_factor, _downside_deviation
 
@@ -189,7 +189,7 @@ class _RiskStatsMixin:
             ``float("nan")`` when the standard deviation is missing (fewer than two
             observations) or numerically negligible.
         """
-        periods = resolve_periods(periods, self._data._periods_per_year)
+        periods = resolve_periods(periods, returns_per_year(self._data._periods_per_year, series))
 
         std_val = cast(float | None, series.std(ddof=1))
         mean_val = series.mean()
@@ -232,7 +232,7 @@ class _RiskStatsMixin:
             Bailey, D. H. and López de Prado, M. (2012). "The Sharpe Ratio
             Efficient Frontier". *Journal of Risk* 15(2), 3-44.
         """
-        periods = resolve_periods(periods, self._data._periods_per_year)
+        periods = resolve_periods(periods, returns_per_year(self._data._periods_per_year, series))
         moments = _sharpe_moments(series)
         if moments is None:
             return float("nan")  # indeterminate: zero/missing std or missing moments
@@ -342,7 +342,7 @@ class _RiskStatsMixin:
             Ratio: Correcting for Selection Bias, Backtest Overfitting and
             Non-Normality". *Journal of Portfolio Management* 40(5), 94-107.
         """
-        periods = resolve_periods(periods, self._data._periods_per_year)
+        periods = resolve_periods(periods, returns_per_year(self._data._periods_per_year, series))
         if n_trials < 1:
             raise ValueError(f"n_trials must be at least 1, got {n_trials}")  # noqa: TRY003
         if trials_sharpe_variance is not None and trials_sharpe_variance < 0:
@@ -406,7 +406,7 @@ class _RiskStatsMixin:
             Bailey, D. H. and López de Prado, M. (2012). "The Sharpe Ratio
             Efficient Frontier". *Journal of Risk* 15(2), 3-44.
         """
-        periods = resolve_periods(periods, self._data._periods_per_year)
+        periods = resolve_periods(periods, returns_per_year(self._data._periods_per_year, series))
         if not 0 < confidence < 1:
             raise ValueError(f"confidence must be strictly between 0 and 1, got {confidence}")  # noqa: TRY003
         moments = _sharpe_moments(series)
@@ -436,7 +436,7 @@ class _RiskStatsMixin:
             ``float("nan")`` when both the mean return and the downside deviation
             are zero.
         """
-        periods = resolve_periods(periods, self._data._periods_per_year)
+        periods = resolve_periods(periods, returns_per_year(self._data._periods_per_year, series))
         downside_deviation = _downside_deviation(series)
         mean_f = _mean(series)
         if downside_deviation == 0.0:
@@ -479,7 +479,7 @@ class _RiskStatsMixin:
             See https://en.wikipedia.org/wiki/Omega_ratio for details.
 
         """
-        periods = resolve_periods(periods, self._data._periods_per_year)
+        periods = resolve_periods(periods, returns_per_year(self._data._periods_per_year, series))
         if required_return <= -1:
             return float("nan")
 

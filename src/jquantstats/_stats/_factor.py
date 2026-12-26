@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import polars as pl
 
-from .._periods import resolve_periods
+from .._periods import resolve_periods, returns_per_year
 from ..exceptions import DuplicateDateError
 from ._internals import _annualization_factor
 
@@ -184,13 +184,13 @@ class _FactorStatsMixin:
             >>> [round(result[c][0], 6) for c in ("beta_mkt", "beta_smb")]
             [1.2, -0.5]
         """
-        ppy = resolve_periods(periods, self._data._periods_per_year)
         aligned, names = self._align_factors(factors)
-        scale = _annualization_factor(ppy, sqrt=False)
         factor_cols = [_FACTOR_PREFIX + n for n in names]
 
         rows: list[dict[str, object]] = []
-        for asset in self._data.assets:
+        for asset, series in self._data.items():
+            ppy = resolve_periods(periods, returns_per_year(self._data._periods_per_year, series))
+            scale = _annualization_factor(ppy, sqrt=False)
             matrix = aligned.select([asset, *factor_cols]).to_numpy().astype(float)
             matrix = matrix[np.isfinite(matrix).all(axis=1)]
             row: dict[str, object] = {"asset": asset, "n_obs": matrix.shape[0]}

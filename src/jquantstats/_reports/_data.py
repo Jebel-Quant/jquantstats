@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from jquantstats._protocol import DataLike
 
 from .._compounding import check_compoundable
-from .._periods import resolve_periods
+from .._periods import resolve_periods, returns_per_year
 from .._plots._backend import plot_backend
 from ._formatting import _are_midnights, _date_text, _env
 from ._html import (
@@ -32,14 +32,14 @@ from ._metrics import (
 )
 
 
-def _excess_stats(data: DataLike, rf: float, periods_per_year: float) -> Any:
+def _excess_stats(data: DataLike, rf: float, annual: dict[str, float]) -> Any:
     """Return the stats facade of *data* with the risk-free rate taken off its returns.
 
     Args:
         data: The dataset to adjust.
         rf: Annualised risk-free rate.
-        periods_per_year: Periods per year used to convert *rf* to a
-            per-period rate, ``(1 + rf) ** (1 / periods_per_year) - 1``.
+        annual: Returns per year of each column, used to convert *rf* to a
+            per-period rate, ``(1 + rf) ** (1 / annual) - 1``.
 
     Returns:
         The stats of the excess returns (assets and benchmark), or the
@@ -48,12 +48,16 @@ def _excess_stats(data: DataLike, rf: float, periods_per_year: float) -> Any:
     """
     if rf == 0.0:
         return data.stats
-    rf_per_period = (1.0 + rf) ** (1.0 / periods_per_year) - 1.0
+
+    def _less_rf(frame: pl.DataFrame) -> pl.DataFrame:
+        """Subtract the per-period rate from every column."""
+        return frame.with_columns(pl.col(c) - ((1.0 + rf) ** (1.0 / annual[c]) - 1.0) for c in frame.columns)
+
     benchmark = data.benchmark
     excess = dataclasses.replace(
         cast(Any, data),
-        returns=data.returns.with_columns(pl.all() - rf_per_period),
-        benchmark=None if benchmark is None else benchmark.with_columns(pl.all() - rf_per_period),
+        returns=_less_rf(data.returns),
+        benchmark=None if benchmark is None else _less_rf(benchmark),
     )
     return excess.stats
 
@@ -106,8 +110,13 @@ class Reports:
 
         """
         s = self._data.stats
-        ppy = float(resolve_periods(periods_per_year, self._data._periods_per_year, "periods_per_year"))
-        excess = _excess_stats(self._data, rf, ppy)
+        ppy = periods_per_year
+        rows_per_year = self._data._periods_per_year
+        annual = {
+            col: float(resolve_periods(ppy, returns_per_year(rows_per_year, series), "periods_per_year"))
+            for col, series in self._data.items()
+        }
+        excess = _excess_stats(self._data, rf, annual)
         is_full = mode.lower() == "full"
 
         rows: list[tuple[str, dict[str, Any]]] = []
@@ -129,7 +138,7 @@ class Reports:
         _add_trading_rows(rows, s)
 
         if has_dates and date_col is not None and all_df is not None:  # pragma: no branch
-            _add_recent_returns_rows(rows, all_df, date_col, asset_cols, ppy, s)
+            _add_recent_returns_rows(rows, all_df, date_col, asset_cols, annual, ppy, s)
 
         if is_full:
             _add_full_mode_rows(rows, s, excess, rf, ppy, self._data, all_df, date_col, asset_cols)

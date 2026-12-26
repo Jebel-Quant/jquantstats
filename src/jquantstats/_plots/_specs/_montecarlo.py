@@ -14,6 +14,7 @@ import numpy as np
 import polars as pl
 
 from ..._compounding import check_compoundable
+from ..._periods import returns_per_year
 from .._spec import Axis, FigureSpec, HistogramSeries, HoverSpec, LineSeries, Panel, RefLine
 from .._style import hex_to_rgba, ticker_colors
 
@@ -260,7 +261,7 @@ def montecarlo_distribution_spec(
             )
         )
         history = df[ticker].cast(pl.Float64).drop_nulls().drop_nans().tail(period).to_numpy()
-        observed = _metric_value(history, metric_key, data._periods_per_year)
+        observed = _metric_value(history, metric_key, returns_per_year(data._periods_per_year, df[ticker]))
         if math.isfinite(observed):
             ref_lines.append(
                 RefLine(

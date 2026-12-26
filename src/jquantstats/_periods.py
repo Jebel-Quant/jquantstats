@@ -2,7 +2,7 @@
 
 The grouping is shared by `Portfolio.monthly`, `Data.resample`, `group_returns`
 and the monthly charts, so that all of them assign a date to the same period.
-`resolve_periods` and `require_fraction` check what the metrics are given.
+`returns_per_year`, `resolve_periods` and `require_fraction` check what the metrics are given.
 """
 
 from __future__ import annotations
@@ -155,6 +155,33 @@ def period_return(col: str, *, compounded: bool = True) -> pl.Expr:
     returns = pl.col(col)
     total = (returns + 1.0).product() - 1.0 if compounded else returns.sum()
     return pl.when(returns.count() > 0).then(total).alias(col)
+
+
+def returns_per_year(rows_per_year: float, series: pl.Series) -> float:
+    """Return how many returns *series* has per year.
+
+    A row without a return, for example on a weekend, takes time but adds no
+    return. The mean and the standard deviation of the returns must therefore
+    be annualised with the number of returns and not with the number of rows.
+
+    Args:
+        rows_per_year: Number of rows per year.
+        series: The returns, null where one is missing.
+
+    Returns:
+        *rows_per_year* times the share of rows that have a return, between the
+        first and the last one. With fewer than two returns, *rows_per_year*.
+
+    Examples:
+        >>> returns_per_year(365.0, pl.Series([0.01, 0.02, 0.01]))
+        365.0
+        >>> returns_per_year(365.0, pl.Series([None, 0.01, None, 0.02, None, 0.01]))
+        182.5
+    """
+    rows = series.is_not_null().arg_true()
+    if len(rows) < 2:
+        return rows_per_year
+    return rows_per_year * float((len(rows) - 1) / (rows[-1] - rows[0]))
 
 
 def resolve_periods(periods: int | float | None, default: float, name: str = "periods") -> int | float:

@@ -9,6 +9,7 @@ import numpy as np
 import polars as pl
 
 from .._compounding import check_compoundable
+from .._periods import returns_per_year
 from ..exceptions import NonPositivePeriodsPerYearError, NonPositiveWindowError
 
 if TYPE_CHECKING:
@@ -72,6 +73,27 @@ class _MonteCarloStatsMixin:
         idx = (starts[:, :, np.newaxis] + np.arange(block_size)[np.newaxis, np.newaxis, :]) % n_obs
         # Flatten and trim to the requested period length
         return np.asarray(values[idx].reshape(n, -1)[:, :period])
+
+    def _returns_per_year(self, periods_per_year: int | float | None) -> dict[str, float]:
+        """Return the annualisation factor of each asset.
+
+        Args:
+            periods_per_year: The factor given by the caller, or None to infer
+                it from the returns of each asset.
+
+        Returns:
+            dict[str, float]: Asset name → number of returns per year.
+
+        Raises:
+            NonPositivePeriodsPerYearError: If *periods_per_year* is not positive and finite.
+
+        """
+        if periods_per_year is None:
+            rows = self._data._periods_per_year
+            return {col: returns_per_year(rows, series) for col, series in self._data.items()}
+        if not (periods_per_year > 0 and math.isfinite(periods_per_year)):
+            raise NonPositivePeriodsPerYearError
+        return dict.fromkeys(self._data.assets, float(periods_per_year))
 
     def _simulate_distribution(
         self, n: int, period: int, seed: int | np.random.Generator | None = None
@@ -162,17 +184,14 @@ class _MonteCarloStatsMixin:
             Entries are NaN when a path's standard deviation is zero or the asset
             has no usable observations.
         """
-        ppy = self._data._periods_per_year if periods_per_year is None else periods_per_year
-        if not (ppy > 0 and math.isfinite(ppy)):
-            raise NonPositivePeriodsPerYearError
-        scale = math.sqrt(ppy)
+        annual = self._returns_per_year(periods_per_year)
         paths = self._simulate_distribution(n=n, period=period, seed=seed)
         result: dict[str, np.ndarray] = {}
         for col, arr in paths.items():
             means = arr.mean(axis=1)
             stds = arr.std(axis=1, ddof=1)
             with np.errstate(invalid="ignore", divide="ignore"):
-                result[col] = np.where(stds == 0.0, np.nan, means / stds * scale)
+                result[col] = np.where(stds == 0.0, np.nan, means / stds * math.sqrt(annual[col]))
         return pl.DataFrame(result)
 
     def montecarlo_drawdown(
@@ -234,15 +253,12 @@ class _MonteCarloStatsMixin:
             Entries are NaN when a path's terminal compound return is non-positive
             or the asset has no usable observations.
         """
-        ppy = self._data._periods_per_year if periods_per_year is None else periods_per_year
-        if not (ppy > 0 and math.isfinite(ppy)):
-            raise NonPositivePeriodsPerYearError
-        years = period / ppy
+        annual = self._returns_per_year(periods_per_year)
         check_compoundable(self._data.all, self._data.assets)
         paths = self._simulate_distribution(n=n, period=period, seed=seed)
         result: dict[str, np.ndarray] = {}
         for col, arr in paths.items():
             totals = np.prod(1.0 + arr, axis=1)
             with np.errstate(invalid="ignore"):
-                result[col] = np.where(totals > 0, totals ** (1.0 / years) - 1.0, np.nan)
+                result[col] = np.where(totals > 0, totals ** (annual[col] / period) - 1.0, np.nan)
         return pl.DataFrame(result)

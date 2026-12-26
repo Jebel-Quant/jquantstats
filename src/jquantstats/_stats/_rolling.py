@@ -9,7 +9,7 @@ import numpy as np
 import polars as pl
 
 from .._compounding import check_compoundable
-from .._periods import resolve_periods
+from .._periods import resolve_periods, returns_per_year
 from .._windows import in_full_window, rolling_alpha_beta, rolling_mean, rolling_std, undefined_if_constant
 from ..exceptions import NoBenchmarkError, NonPositiveWindowError
 from ._core import _to_float
@@ -36,6 +36,27 @@ class _RollingStatsMixin:
         from .._protocol import DataLike
 
         data: DataLike
+
+    def _scales(self, periods: int | float | None, name: str = "periods_per_year") -> dict[str, float]:
+        """Return the square root of the number of returns per year of each asset.
+
+        Args:
+            periods: The number given by the caller, or None to infer it from
+                the returns of each asset.
+            name: Name of the parameter, for the error message.
+
+        Returns:
+            dict[str, float]: Asset name → annualisation factor of a ratio.
+
+        Raises:
+            ValueError: If *periods* is not positive and finite.
+
+        """
+        rows = self._data._periods_per_year
+        return {
+            col: _annualization_factor(resolve_periods(periods, returns_per_year(rows, series), name))
+            for col, series in self._data.items()
+        }
 
     def implied_volatility(self, periods: int | None = None, annualize: bool = True) -> pl.DataFrame | dict[str, float]:
         """Calculate implied volatility using log returns.
@@ -64,11 +85,11 @@ class _RollingStatsMixin:
         check_compoundable(self.all, self._data.assets)
         if annualize:
             window = max(2, round(ppy)) if periods is None else periods
-            scale = _annualization_factor(ppy)
+            scale = self._scales(periods, "periods")
             return self.all.select(
                 [pl.col(name) for name in self._data.date_col]
                 + [
-                    (rolling_std((1.0 + pl.col(col)).log(math.e), window) * scale).alias(col)
+                    (rolling_std((1.0 + pl.col(col)).log(math.e), window) * scale[col]).alias(col)
                     for col, _ in self._data.items()
                 ]
             )
@@ -152,13 +173,12 @@ class _RollingStatsMixin:
         """
         if not isinstance(rolling_period, int) or rolling_period <= 0:
             raise NonPositiveWindowError("rolling_period")
-        ppy = resolve_periods(periods_per_year, self._data._periods_per_year, "periods_per_year")
-        scale = _annualization_factor(ppy)
+        scale = self._scales(periods_per_year)
         exprs: list[pl.Expr] = []
         for col, _ in self._data.items():
             mean_ret = rolling_mean(pl.col(col), rolling_period)
             downside = rolling_mean(pl.col(col).clip(upper_bound=0.0) ** 2, rolling_period)
-            exprs.append(((mean_ret / downside.sqrt()) * scale).alias(col))
+            exprs.append(((mean_ret / downside.sqrt()) * scale[col]).alias(col))
         return self.all.select([pl.col(name) for name in self._data.date_col] + exprs)
 
     def rolling_sharpe(
@@ -181,15 +201,14 @@ class _RollingStatsMixin:
 
         """
         actual_window = rolling_period
-        actual_periods = resolve_periods(periods_per_year, self._data._periods_per_year, "periods_per_year")
+        scale = self._scales(periods_per_year)
         if not isinstance(actual_window, int) or actual_window <= 0:
             raise NonPositiveWindowError("rolling_period")
-        scale = _annualization_factor(actual_periods)
         return self.all.select(
             [pl.col(name) for name in self._data.date_col]
             + [
                 undefined_if_constant(
-                    rolling_mean(pl.col(col), actual_window) / rolling_std(pl.col(col), actual_window) * scale,
+                    rolling_mean(pl.col(col), actual_window) / rolling_std(pl.col(col), actual_window) * scale[col],
                     pl.col(col),
                     actual_window,
                 ).alias(col)
@@ -232,12 +251,13 @@ class _RollingStatsMixin:
         if not isinstance(rolling_period, int) or rolling_period <= 0:
             raise NonPositiveWindowError("rolling_period")
 
-        ppy = resolve_periods(periods_per_year, self._data._periods_per_year, "periods_per_year")
         all_df = self.all
         bench_col = benchmark or self._data.benchmark.columns[0]
 
         exprs: list[pl.Expr] = []
-        for col, _ in self._data.items():
+        for col, series in self._data.items():
+            annual = returns_per_year(self._data._periods_per_year, series)
+            ppy = resolve_periods(periods_per_year, annual, "periods_per_year")
             alpha, beta = rolling_alpha_beta(col, bench_col, rolling_period)
             exprs.extend([beta.alias(f"{col}_beta"), (alpha * ppy).alias(f"{col}_alpha")])
 
@@ -266,11 +286,13 @@ class _RollingStatsMixin:
 
         """
         actual_window = rolling_period
-        actual_periods = resolve_periods(periods_per_year, self._data._periods_per_year, "periods_per_year")
+        scale = self._scales(periods_per_year)
         if not isinstance(actual_window, int) or actual_window <= 0:
             raise NonPositiveWindowError("rolling_period")
-        factor = _annualization_factor(actual_periods) if annualize else 1.0
         return self.all.select(
             [pl.col(name) for name in self._data.date_col]
-            + [(rolling_std(pl.col(col), actual_window) * factor).alias(col) for col, _ in self._data.items()]
+            + [
+                (rolling_std(pl.col(col), actual_window) * (scale[col] if annualize else 1.0)).alias(col)
+                for col, _ in self._data.items()
+            ]
         )

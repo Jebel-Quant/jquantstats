@@ -7,9 +7,12 @@ why they carry the largest block of cross-mixin type stubs in the package.
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any, cast
 
 import polars as pl
+
+from .._periods import returns_per_year
 
 if TYPE_CHECKING:
     from ..data import Data
@@ -60,7 +63,7 @@ class _SummaryStatsMixin:
         def worst(self) -> dict[str, float | None]:
             """Defined on _BasicStatsMixin."""
 
-        def volatility(self, *, periods: float | None = None) -> dict[str, float]:
+        def volatility(self, *, annualize: bool = True) -> dict[str, float]:
             """Defined on _BasicStatsMixin."""
 
         def sharpe(self, *, periods: float | None = None) -> dict[str, float]:
@@ -141,7 +144,7 @@ class _SummaryStatsMixin:
         sub_benchmark = sub_all.select(self._data.benchmark.columns) if self._data.benchmark is not None else None
         sub_data = data_factory(returns=sub_returns, index=sub_all.select(index_cols), benchmark=sub_benchmark)
         # A short period says little about the frequency, so use that of all data.
-        summary: pl.DataFrame = cast(Any, type(self))(sub_data)._summary_table(self._data._periods_per_year)
+        summary: pl.DataFrame = cast(Any, type(self))(sub_data)._summary_table(*self._frequency())
         return summary.with_columns(pl.lit(label).alias("year"))
 
     @staticmethod
@@ -197,18 +200,25 @@ class _SummaryStatsMixin:
             for the data (e.g. no temporal index or a zero denominator).
             Errors in a metric propagate.
         """
-        return self._summary_table(self._data._periods_per_year)
+        return self._summary_table(*self._frequency())
 
-    def _summary_table(self, periods: float) -> pl.DataFrame:
+    def _frequency(self) -> tuple[float, dict[str, float]]:
+        """Return the number of rows per year, and the number of returns per year of each asset."""
+        rows = self._data._periods_per_year
+        return rows, {col: returns_per_year(rows, series) for col, series in self._data.items()}
+
+    def _summary_table(self, rows: float, returns: dict[str, float]) -> pl.DataFrame:
         """Build the `summary` table.
 
         Args:
-            periods: Periods per year for the annualised metrics.
+            rows: Rows per year, for metrics that depend on time.
+            returns: Returns per year of each asset, for volatility and Sharpe ratio.
 
         Returns:
             pl.DataFrame: One row per metric and one column per asset.
         """
         assets = [col for col, _ in self._data.items()]
+        scale = {asset: math.sqrt(returns[asset]) for asset in assets}
 
         metrics: dict[str, dict[str, Any]] = {
             "avg_return": self.avg_return(),
@@ -220,8 +230,8 @@ class _SummaryStatsMixin:
             "monthly_win_rate": self.monthly_win_rate(),
             "best": self.best(),
             "worst": self.worst(),
-            "volatility": self.volatility(periods=periods),
-            "sharpe": self.sharpe(periods=periods),
+            "volatility": {k: v * scale[k] for k, v in self.volatility(annualize=False).items()},
+            "sharpe": {k: v * scale[k] for k, v in self.sharpe(periods=1).items()},
             "skew": self.skew(),
             "kurtosis": self.kurtosis(),
             "value_at_risk": self.value_at_risk(),
@@ -229,11 +239,11 @@ class _SummaryStatsMixin:
             "max_drawdown": self.max_drawdown(),
             "avg_drawdown": self.avg_drawdown(),
             "max_drawdown_duration": self.max_drawdown_duration(),
-            "calmar": self.calmar(periods=periods),
+            "calmar": self.calmar(periods=rows),
             "recovery_factor": self.recovery_factor(),
         }
 
-        rows: list[dict[str, Any]] = [
+        table: list[dict[str, Any]] = [
             {"metric": name, **{asset: values.get(asset) for asset in assets}} for name, values in metrics.items()
         ]
-        return pl.DataFrame(rows)
+        return pl.DataFrame(table)
