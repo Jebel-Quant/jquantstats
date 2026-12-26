@@ -13,6 +13,7 @@ nav:
   - Getting Started: getting_started.md
   - Chart Gallery: gallery.md
   - Guides:
+    - Upgrading to 0.14: upgrading_0.14.md
     - Cost Models: cost_models.md
     - Migration from QuantStats: MIGRATION.md
     - QuantStats Parity Benchmark: benchmark.md
