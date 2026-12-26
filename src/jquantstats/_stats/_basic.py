@@ -85,6 +85,8 @@ class _BasicStatsMixin(_BasicCoreMixin):
     def consecutive_wins(self, series: pl.Series) -> int:
         """Calculate the maximum number of consecutive winning periods.
 
+        Missing returns are skipped, while a return of zero ends a streak.
+
         Args:
             series (pl.Series): The series to calculate consecutive wins for.
 
@@ -92,11 +94,13 @@ class _BasicStatsMixin(_BasicCoreMixin):
             int: Maximum number of consecutive winning periods.
 
         """
-        return self._max_consecutive(series > 0)
+        return self._max_consecutive(series.drop_nulls() > 0)
 
     @columnwise_stat
     def consecutive_losses(self, series: pl.Series) -> int:
         """Calculate the maximum number of consecutive losing periods.
+
+        Missing returns are skipped, while a return of zero ends a streak.
 
         Args:
             series (pl.Series): The series to calculate consecutive losses for.
@@ -105,7 +109,7 @@ class _BasicStatsMixin(_BasicCoreMixin):
             int: Maximum number of consecutive losing periods.
 
         """
-        return self._max_consecutive(series < 0)
+        return self._max_consecutive(series.drop_nulls() < 0)
 
     @columnwise_stat
     def risk_of_ruin(self, series: pl.Series) -> float:
