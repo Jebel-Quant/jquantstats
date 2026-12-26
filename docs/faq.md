@@ -348,6 +348,12 @@ See the [migration guide](MIGRATION.md) — it maps every QuantStats function
 to its jquantstats equivalent and lists the intentional behavioral
 differences.
 
+### Why did my numbers change after an upgrade?
+
+Version 0.14.0 corrects many metrics, mainly for data with missing values and for
+data that is not daily. [Upgrading to 0.14](upgrading_0.14.md) lists what changes
+and which inputs now raise an error.
+
 ### Which imports are stable?
 
 Only top-level imports (`from jquantstats import Portfolio, Data, CostModel`)
