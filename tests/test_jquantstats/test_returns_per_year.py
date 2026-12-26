@@ -119,6 +119,15 @@ def test_metrics_that_depend_on_time_count_rows(gaps: Data, dense: Data) -> None
         assert result == pytest.approx(expected, rel=2e-3)
 
 
+@pytest.mark.parametrize("compounded", [True, False])
+@pytest.mark.parametrize("periods", [None, 365])
+def test_cagr_subtracts_the_full_risk_free_rate(gaps: Data, dense: Data, periods: int | None, compounded: bool) -> None:
+    """The risk-free rate is spread over the returns that exist (#1244)."""
+    # The same number of years, whether counted in 365 rows or in 261 returns.
+    result = gaps.stats.cagr(rf=0.05, periods=periods, compounded=compounded)["A"]
+    assert result == pytest.approx(dense.stats.cagr(rf=0.05, compounded=compounded)["A"], rel=2e-3)
+
+
 def test_summary_and_breakdown(gaps: Data, dense: Data) -> None:
     """The summary and every year of the breakdown use the number of returns per year of all data."""
     for table in ("summary", "annual_breakdown"):
