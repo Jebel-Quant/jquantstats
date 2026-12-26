@@ -425,7 +425,8 @@ class FigureSpec:
         figsize: Optional ``(width, height)`` in pixels, overriding *height*.
             Pixels for both backends; the matplotlib renderer converts to
             inches so one public signature means the same thing either way.
-        date_range_selector: Offer the Plotly range-selector buttons. Ignored
+        date_range_selector: Offer the Plotly range-selector buttons, unless
+            the x-axis holds row numbers instead of dates. Ignored
             by matplotlib, which has no interactive widgets.
         chrome: How much surrounding furniture the chart carries.
         arrangement: How the panels are laid out.

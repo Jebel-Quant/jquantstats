@@ -149,9 +149,8 @@ need a `pl.Date` or `pl.Datetime` column:
 `stats.monthly_win_rate` is NaN without dates. `stats.annual_breakdown` works, and
 counts every 252 rows as a year. A report leaves out the charts that need dates.
 
-In a `Portfolio` without dates, the charts `snapshot`, `lagged_performance_plot`,
-`smoothed_holdings_performance_plot` and `monthly_returns_heatmap` do not work, nor
-does the table `monthly`. The correlation heatmap does.
+In a `Portfolio`, only the table `monthly` and the chart `monthly_returns_heatmap`
+need dates. All other charts are drawn over row numbers without them.
 
 ---
 

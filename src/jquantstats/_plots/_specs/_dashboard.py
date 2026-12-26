@@ -65,6 +65,20 @@ def _split_columns(frame: pl.DataFrame) -> tuple[str, list[str]]:
     return date_col, [c for c in frame.columns if c != date_col]
 
 
+def _dates(frame: pl.DataFrame) -> pl.Series | None:
+    """Return the dates of a portfolio frame.
+
+    Args:
+        frame: A frame that may have a ``'date'`` column.
+
+    Returns:
+        pl.Series | None: The dates, or None without them. The renderer then
+        numbers the points.
+
+    """
+    return frame["date"] if "date" in frame.columns else None
+
+
 def data_snapshot_spec(data: DataLike, log_scale: bool) -> FigureSpec:
     """Describe the three-panel returns dashboard.
 
@@ -219,7 +233,7 @@ def portfolio_snapshot_spec(portfolio: PortfolioLike, log_scale: bool) -> Figure
         ("Timing", portfolio.timing.nav_accumulated),
     ]
     lines = [
-        LineSeries(name=name, x=frame["date"], y=frame["NAV_accumulated"], show_legend=False)
+        LineSeries(name=name, x=_dates(frame), y=frame["NAV_accumulated"], show_legend=False)
         for name, frame in components
     ]
 
@@ -228,9 +242,7 @@ def portfolio_snapshot_spec(portfolio: PortfolioLike, log_scale: bool) -> Figure
         lines.append(
             LineSeries(
                 name="Net-of-Cost NAV",
-                # The frame may not carry a date column; the renderer then
-                # numbers the points, matching what this chart already did.
-                x=net["date"] if "date" in net.columns else None,
+                x=_dates(net),
                 y=net["NAV_accumulated_net"],
                 dash="dash",
                 show_legend=True,
@@ -249,7 +261,7 @@ def portfolio_snapshot_spec(portfolio: PortfolioLike, log_scale: bool) -> Figure
         lines=(
             LineSeries(
                 name="Drawdown",
-                x=drawdown["date"],
+                x=_dates(drawdown),
                 y=drawdown["drawdown_pct"],
                 fill=True,
                 show_legend=False,
@@ -289,7 +301,7 @@ def _nav_comparison_spec(
     """
     panel = Panel(
         lines=tuple(
-            LineSeries(name=label, x=frame["date"], y=frame["NAV_accumulated"], width=_NAV_WIDTH)
+            LineSeries(name=label, x=_dates(frame), y=frame["NAV_accumulated"], width=_NAV_WIDTH)
             for label, frame in curves
         ),
         yaxis=Axis(title="NAV (accumulated)", log=log_scale),

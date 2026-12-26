@@ -11,7 +11,7 @@ from ._periods import aggregate_periods
 from ._portfolio_base import _PortfolioMembers
 from ._portfolio_dates import _asset_columns
 from ._price_gaps import _row_label
-from .exceptions import InfinitePositionError, MissingDateColumnError, NoAssetColumnsError, UnpricedAssetError
+from .exceptions import DatesRequiredError, InfinitePositionError, NoAssetColumnsError, UnpricedAssetError
 
 
 def _check_profit_inputs(prices: pl.DataFrame, positions: pl.DataFrame, asset: str) -> None:
@@ -202,11 +202,10 @@ class PortfolioNavMixin(_PortfolioMembers):
         - ``month_name``: abbreviated month name (e.g., ``"Jan"``, ``"Feb"``)
 
         Raises:
-            MissingDateColumnError: If the portfolio data has no ``'date'``
-                column.
+            DatesRequiredError: If the portfolio has no dates.
         """
         if "date" not in self.prices.columns or not self.prices["date"].dtype.is_temporal():
-            raise MissingDateColumnError("monthly")
+            raise DatesRequiredError("monthly")
         daily = self.returns.select(["date", "returns", "profit", "NAV_accumulated"])
         monthly = (
             aggregate_periods(

@@ -11,7 +11,7 @@ import polars as pl
 import pytest
 
 from jquantstats import Data, Portfolio
-from jquantstats.exceptions import DatesRequiredError, MissingDateColumnError
+from jquantstats.exceptions import DatesRequiredError
 
 FAQ = Path(__file__).parents[2] / "docs" / "faq.md"
 
@@ -57,7 +57,7 @@ def test_yearly_and_monthly_statistics_without_dates(undated: Data) -> None:
 
 
 def test_portfolio_without_dates() -> None:
-    """The four charts and the monthly table fail, all other charts work."""
+    """The monthly heatmap and the monthly table fail, all other charts work."""
     returns = np.random.default_rng(0).normal(0.001, 0.01, (600, 2))
     prices = pl.DataFrame(100 * np.cumprod(1 + returns, axis=0), schema=["A", "B"])
     portfolio = Portfolio.from_position(prices=prices, position=prices * 0 + 1.0, aum=1e6)
@@ -67,16 +67,10 @@ def test_portfolio_without_dates() -> None:
         if callable(chart):
             try:
                 chart()
-            except (MissingDateColumnError, pl.exceptions.ColumnNotFoundError):
+            except DatesRequiredError:
                 failed.add(name)
-    assert failed == {
-        "snapshot",
-        "lagged_performance_plot",
-        "smoothed_holdings_performance_plot",
-        "monthly_returns_heatmap",
-    }
-    assert portfolio.plots.correlation_heatmap() is not None
-    with pytest.raises(MissingDateColumnError):
+    assert failed == {"monthly_returns_heatmap"}
+    with pytest.raises(DatesRequiredError):
         _ = portfolio.monthly
 
 

@@ -10,7 +10,7 @@ import polars.testing as pt
 import pytest
 
 from jquantstats import Portfolio
-from jquantstats.exceptions import IntegerIndexBoundError, MissingDateColumnError
+from jquantstats.exceptions import DatesRequiredError, IntegerIndexBoundError
 
 from ..tolerances import TOL_PARITY, TOL_PINNED
 
@@ -211,8 +211,8 @@ def test_truncate_integer_indexed_raises_on_non_int_end(int_portfolio):
 
 
 def test_monthly_raises_without_date_column(int_portfolio):
-    """Portfolio.monthly raises MissingDateColumnError when no 'date' column is present."""
-    with pytest.raises(MissingDateColumnError, match="missing the required 'date' column"):
+    """Portfolio.monthly raises DatesRequiredError when no 'date' column is present."""
+    with pytest.raises(DatesRequiredError, match="monthly needs dates"):
         _ = int_portfolio.monthly
 
 
