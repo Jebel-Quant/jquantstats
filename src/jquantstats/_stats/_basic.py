@@ -419,15 +419,15 @@ class _BasicStatsMixin(_BasicCoreMixin):
 
         Args:
             series (pl.Series): The input series.
-            lag (int): Number of positions to shift.
+            lag (int): Number of returns to shift. Missing ones are left out.
 
         Returns:
             float: Pearson correlation coefficient, or NaN if no valid pairs remain.
 
         """
-        shifted = series.shift(lag)
-        paired = pl.DataFrame({"x": series, "y": shifted}).drop_nulls()
-        # Large lags or null-only overlap can leave no aligned observations to correlate.
+        returns = series.drop_nulls()
+        paired = pl.DataFrame({"x": returns, "y": returns.shift(lag)}).drop_nulls()
+        # A lag as long as the series, or a series without returns, can leave no aligned observations to correlate.
         if paired.is_empty():
             return float("nan")
         return float(np.corrcoef(paired["x"].to_numpy(), paired["y"].to_numpy())[0, 1])
@@ -435,6 +435,9 @@ class _BasicStatsMixin(_BasicCoreMixin):
     @columnwise_stat
     def autocorr(self, series: pl.Series, lag: int = 1) -> float:
         """Compute lag-n autocorrelation of returns.
+
+        A lag counts returns, so missing ones are skipped: if weekends are
+        empty, Friday and Monday are one lag apart.
 
         Args:
             series (pl.Series): The series to calculate autocorrelation for.
@@ -458,6 +461,8 @@ class _BasicStatsMixin(_BasicCoreMixin):
 
     def acf(self, nlags: int = 20) -> pl.DataFrame:
         """Compute the autocorrelation function up to nlags.
+
+        A lag counts returns, so missing ones are skipped, as in `autocorr`.
 
         Args:
             nlags (int): Maximum number of lags to include. Default is 20.
