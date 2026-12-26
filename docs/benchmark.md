@@ -78,4 +78,4 @@ Both libraries return a **raw (non-annualised)** information ratio by default,
 so the values agree without adjustment.  jquantstats additionally accepts
 `annualise=True`, which scales the ratio by `sqrt(periods_per_year)`; QuantStats
 has no equivalent option.  See the
-[Migration guide](MIGRATION.md#information_ratio-annualisation).
+[Migration guide](MIGRATION.md#information_ratio--annualisation).
