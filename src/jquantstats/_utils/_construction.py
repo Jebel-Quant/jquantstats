@@ -25,6 +25,7 @@ from ..exceptions import (
     MissingRiskFreeRateError,
     NonNumericColumnError,
     NullsInReturnsError,
+    TimeZoneMismatchError,
     UnusablePriceError,
 )
 
@@ -382,6 +383,41 @@ def _reject_duplicate_dates(frame: pl.DataFrame, frame_name: str, date_col: str)
         raise DuplicateDateError(frame_name, date_col, repeated[0])
 
 
+def _match_dates(dates: pl.Series, dtype: pl.DataType, frame_name: str, reference_name: str) -> pl.Series:
+    """Convert *dates* to the date type of another frame, so that both can be joined.
+
+    A date equals the datetime at midnight of that day, in the time zone of
+    the datetime. A datetime that *dtype* cannot hold exactly, such as 16:00
+    as a date, equals none of the other dates and becomes null.
+
+    Args:
+        dates: The date column of the frame to align.
+        dtype: The type of the date column it is joined with.
+        frame_name: Descriptive name of the frame, used in the error.
+        reference_name: Descriptive name of the other frame, used in the error.
+
+    Returns:
+        pl.Series: The dates as *dtype*, or unchanged if either is a row number.
+
+    Raises:
+        TimeZoneMismatchError: If only one of the two has datetimes with a time zone.
+    """
+    source = dates.dtype
+    if source == dtype or not all(isinstance(kind, pl.Date | pl.Datetime) for kind in (source, dtype)):
+        return dates
+    if isinstance(source, pl.Datetime) and isinstance(dtype, pl.Datetime):
+        if (source.time_zone is None) != (dtype.time_zone is None):
+            raise TimeZoneMismatchError(frame_name, source.time_zone, reference_name, dtype.time_zone)
+    elif isinstance(dtype, pl.Datetime):
+        midnight = dates.cast(pl.Datetime(dtype.time_unit))
+        return midnight.dt.replace_time_zone(dtype.time_zone, ambiguous="earliest", non_existent="null")
+    else:
+        dates = dates.dt.replace_time_zone(None)
+    converted = dates.cast(dtype)
+    exact = converted.cast(dates.dtype) == dates
+    return converted.to_frame("date").select(pl.when(exact).then("date")).to_series().alias(dates.name)
+
+
 def _align_returns_benchmark(
     returns_pl: pl.DataFrame, benchmark_pl: pl.DataFrame, date_col: str
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
@@ -465,6 +501,7 @@ def _handle_missing_prices(
     Raises:
         ValueError: If *null_strategy* is anything else.
         NullsInReturnsError: If *null_strategy* is ``"raise"`` and a price is missing.
+        TimeZoneMismatchError: If only one of the frames has datetimes with a time zone.
     """
     if null_strategy is None:
         return prices, benchmark
@@ -474,18 +511,22 @@ def _handle_missing_prices(
             "To fill short gaps, pass max_gap."
         )
     frames = {"prices": prices} if benchmark is None else {"prices": prices, "benchmark": benchmark}
-    gaps = []
+    gaps: dict[str, pl.Series] = {}
     for name, frame in frames.items():
         value_cols = _value_columns(frame, date_col)
         cols_with_nulls = _columns_with_nulls(frame, value_cols)
         if cols_with_nulls and null_strategy == "raise":
             raise NullsInReturnsError(name, cols_with_nulls, prices=True)
-        gaps.append(frame.filter(pl.any_horizontal(pl.col(value_cols).is_null())).select(date_col))
-    missing = pl.concat(gaps)
-    prices = prices.join(missing, on=date_col, how="anti", maintain_order="left")
-    if benchmark is not None:
-        benchmark = benchmark.join(missing, on=date_col, how="anti", maintain_order="left")
-    return prices, benchmark
+        gaps[name] = frame.filter(pl.any_horizontal(pl.col(value_cols).is_null()))[date_col]
+
+    def without_gaps(name: str, frame: pl.DataFrame) -> pl.DataFrame:
+        """Drop the dates on which either frame misses a price."""
+        for other, dates in gaps.items():
+            missing = _match_dates(dates, frame.schema[date_col], other, name).to_frame()
+            frame = frame.join(missing, on=date_col, how="anti", maintain_order="left")
+        return frame
+
+    return without_gaps("prices", prices), None if benchmark is None else without_gaps("benchmark", benchmark)
 
 
 def _prices_to_returns(frame: pl.DataFrame, date_col: str) -> pl.DataFrame:

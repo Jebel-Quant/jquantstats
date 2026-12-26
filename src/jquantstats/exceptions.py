@@ -897,6 +897,41 @@ class DuplicateDateError(JQuantStatsError, ValueError):
         self.value = value
 
 
+class TimeZoneMismatchError(JQuantStatsError, ValueError):
+    """Raised when only one of two frames has datetimes with a time zone.
+
+    Without knowing the time zone of the other frame, it is unclear which
+    datetimes are the same.
+
+    Args:
+        frame_name: Name of the frame that is aligned (e.g. ``"benchmark"``).
+        time_zone: Its time zone, or None if it has none.
+        reference_name: Name of the frame it is aligned with (e.g. ``"returns"``).
+        reference_time_zone: The time zone of that frame, or None if it has none.
+
+    Examples:
+        >>> raise TimeZoneMismatchError("benchmark", "UTC", "returns", None)  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.TimeZoneMismatchError: ...
+    """
+
+    def __init__(
+        self, frame_name: str, time_zone: str | None, reference_name: str, reference_time_zone: str | None
+    ) -> None:
+        """Initialize with both frames and their time zones."""
+        aware, naive = (frame_name, reference_name) if time_zone is not None else (reference_name, frame_name)
+        super().__init__(
+            f"The dates of {aware!r} have the time zone {time_zone or reference_time_zone}, those of {naive!r} have "
+            f"none, so they cannot be matched. Remove it from {aware!r} with .dt.replace_time_zone(None), "
+            f"or set the time zone of {naive!r} in the same way."
+        )
+        self.frame_name = frame_name
+        self.time_zone = time_zone
+        self.reference_name = reference_name
+        self.reference_time_zone = reference_time_zone
+
+
 class NoBenchmarkError(JQuantStatsError, AttributeError):
     """Raised when a benchmark-dependent statistic is requested without a benchmark.
 
