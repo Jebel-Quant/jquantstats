@@ -8,10 +8,12 @@ them. The marks are the same either way, which is why they share a module.
 from __future__ import annotations
 
 import math
+from numbers import Integral
 from typing import TYPE_CHECKING
 
 import polars as pl
 
+from jquantstats._periods import resolve_periods
 from jquantstats._windows import undefined_if_constant
 from jquantstats.exceptions import NoBenchmarkError
 
@@ -58,7 +60,7 @@ def _split_columns(frame: pl.DataFrame) -> tuple[str, list[str]]:
     return date_col, [c for c in frame.columns if c != date_col]
 
 
-def validate_window(window: int) -> None:
+def validate_window(window: int, name: str = "window") -> None:
     """Reject a non-positive or non-integer rolling window.
 
     Lives in the builder rather than a renderer so both backends reject the
@@ -66,13 +68,14 @@ def validate_window(window: int) -> None:
 
     Args:
         window: The candidate rolling-window size.
+        name: Name of the parameter, for the error message.
 
     Raises:
         ValueError: If *window* is not a positive integer.
 
     """
-    if not isinstance(window, int) or window <= 0:
-        raise ValueError(f"window must be a positive integer, got {window!r}")  # noqa: TRY003
+    if not isinstance(window, Integral) or window <= 0:
+        raise ValueError(f"{name} must be a positive integer, got {window!r}")  # noqa: TRY003
 
 
 def rolling_beta_expr(asset: str, bench_col: str, window: int) -> pl.Expr:
@@ -143,10 +146,14 @@ def rolling_sharpe_spec(data: DataLike, rolling_period: int, periods_per_year: f
     Returns:
         FigureSpec: One line per column, with a break-even marker.
 
+    Raises:
+        ValueError: If *rolling_period* or *periods_per_year* is not positive.
+
     """
+    validate_window(rolling_period, "rolling_period")
+    scale = math.sqrt(resolve_periods(periods_per_year, data._periods_per_year, "periods_per_year"))
     df = data.all
     date_col, tickers = _split_columns(df)
-    scale = math.sqrt(data._periods_per_year if periods_per_year is None else periods_per_year)
 
     rolling = df.with_columns(
         [
@@ -184,10 +191,14 @@ def rolling_sortino_spec(data: DataLike, rolling_period: int, periods_per_year: 
     Returns:
         FigureSpec: One line per column, with a break-even marker.
 
+    Raises:
+        ValueError: If *rolling_period* or *periods_per_year* is not positive.
+
     """
+    validate_window(rolling_period, "rolling_period")
+    scale = math.sqrt(resolve_periods(periods_per_year, data._periods_per_year, "periods_per_year"))
     df = data.all
     date_col, tickers = _split_columns(df)
-    scale = math.sqrt(data._periods_per_year if periods_per_year is None else periods_per_year)
 
     exprs = []
     for t in tickers:
@@ -222,10 +233,14 @@ def rolling_volatility_spec(
         FigureSpec: One line per column. Volatility cannot be negative, so
         there is no break-even marker.
 
+    Raises:
+        ValueError: If *rolling_period* or *periods_per_year* is not positive.
+
     """
+    validate_window(rolling_period, "rolling_period")
+    scale = math.sqrt(resolve_periods(periods_per_year, data._periods_per_year, "periods_per_year"))
     df = data.all
     date_col, tickers = _split_columns(df)
-    scale = math.sqrt(data._periods_per_year if periods_per_year is None else periods_per_year)
 
     rolling = df.with_columns([(pl.col(t).rolling_std(window_size=rolling_period) * scale).alias(t) for t in tickers])
 
@@ -280,8 +295,12 @@ def rolling_beta_spec(
 
     Raises:
         NoBenchmarkError: If the data carries no benchmark columns.
+        ValueError: If a window is not a positive integer.
 
     """
+    validate_window(rolling_period, "rolling_period")
+    if rolling_period2 is not None:
+        validate_window(rolling_period2, "rolling_period2")
     df = data.all
     date_col, _ = _split_columns(df)
 
