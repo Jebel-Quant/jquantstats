@@ -422,8 +422,9 @@ class _BasicCoreMixin:
     @staticmethod
     def _ulcer_index_series(series: pl.Series) -> float:
         """Compute ulcer index for a single returns series, NaN for fewer than two rows."""
-        dd = _drawdown_series(series)
-        n = len(_track_record(series))
+        # On an empty row the asset is still in the drawdown of the row before.
+        dd = _track_record(_drawdown_series(series)).forward_fill()
+        n = len(dd)
         if n < 2:
             return float("nan")
         return float(np.sqrt(float((dd**2).sum()) / (n - 1)))
@@ -433,7 +434,8 @@ class _BasicCoreMixin:
         """Calculate the Ulcer Index (downside risk measurement).
 
         Measures the depth and duration of drawdowns as the root mean square
-        of squared drawdowns: sqrt(sum(dd²) / (n - 1)).
+        of squared drawdowns: sqrt(sum(dd²) / (n - 1)). A row without a return
+        keeps the drawdown of the row before.
 
         Args:
             series (pl.Series): The series to calculate ulcer index for.
