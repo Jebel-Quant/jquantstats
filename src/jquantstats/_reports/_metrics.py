@@ -276,14 +276,14 @@ def _add_full_mode_rows(
     rows.append(("Best Day", _pct(_safe(s.best))))
     rows.append(("Worst Day", _pct(_safe(s.worst))))
 
-    _append_benchmark_greeks(rows, s)
+    _append_benchmark_greeks(rows, s, ppy)
     _append_correlation(rows, data, all_df, date_col, asset_cols)
 
     rows.append(("R²", _safe(s.r_squared)))
     rows.append(("Treynor Ratio", _safe(excess.treynor_ratio, periods=ppy)))
 
 
-def _append_benchmark_greeks(rows: list[tuple[str, dict[str, Any]]], s: Any) -> None:
+def _append_benchmark_greeks(rows: list[tuple[str, dict[str, Any]]], s: Any, ppy: float | None) -> None:
     """Append benchmark Beta/Alpha rows when a benchmark is present.
 
     Without a benchmark, ``s.greeks()`` reaches ``benchmark_data.columns`` on a
@@ -294,10 +294,11 @@ def _append_benchmark_greeks(rows: list[tuple[str, dict[str, Any]]], s: Any) -> 
     Args:
         rows: Accumulator list of ``(label, values)`` tuples.
         s: Stats object providing ``greeks()``.
+        ppy: Periods per year for annualisation, or None to infer them.
 
     """
     try:
-        greeks = s.greeks()
+        greeks = s.greeks(periods_per_year=ppy)
         if greeks:  # pragma: no branch — greeks() raises without a benchmark, so falsy is unreachable
             beta = {k: v["beta"] for k, v in greeks.items()}
             alpha = {k: v["alpha"] * 100.0 for k, v in greeks.items()}
