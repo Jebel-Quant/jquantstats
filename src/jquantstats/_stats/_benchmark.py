@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 import polars as pl
 
-from .._periods import resolve_periods
+from .._periods import resolve_periods, returns_per_year
 from ..exceptions import NoBenchmarkError
 from ._core import _mean, _std_is_negligible, columnwise_stat
 from ._internals import _comp_return, _track_record
@@ -145,7 +145,8 @@ class _BenchmarkStatsMixin:
         if self._data.benchmark is None:
             raise NoBenchmarkError
 
-        ppy = resolve_periods(periods_per_year, self._data._periods_per_year, "periods_per_year")
+        rows_per_year = self._data._periods_per_year
+        ppy = resolve_periods(periods_per_year, returns_per_year(rows_per_year, series), "periods_per_year")
 
         benchmark_col = benchmark or self._data.benchmark.columns[0]
         all_series = self.all
@@ -186,7 +187,8 @@ class _BenchmarkStatsMixin:
         if self._data.benchmark is None:
             raise NoBenchmarkError
 
-        ppy = resolve_periods(periods_per_year, self._data._periods_per_year, "periods_per_year")
+        rows_per_year = self._data._periods_per_year
+        ppy = resolve_periods(periods_per_year, returns_per_year(rows_per_year, series), "periods_per_year")
 
         benchmark_col = benchmark or self._data.benchmark.columns[0]
 

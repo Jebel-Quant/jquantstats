@@ -133,7 +133,10 @@ data.reports.metrics()
 
 QuantStats annualises with 252 periods per year unless told otherwise. jquantstats
 infers the number from your dates, so weekly or monthly data needs no extra
-argument. For the QuantStats numbers, pass it explicitly:
+argument. Rows without a return do not count for metrics that scale a mean or a
+standard deviation, such as Sharpe ratio and volatility: with a row for every
+calendar day and no returns on weekends, they use about 261 periods. The number can
+therefore differ between assets. For the QuantStats numbers, pass it explicitly:
 `data.reports.metrics(periods_per_year=252)`, `data.stats.sharpe(periods=252)`.
 
 You can also construct from prices:
@@ -316,7 +319,7 @@ These methods have **no QuantStats equivalent** and are unique to jquantstats.
 | `data.stats.max_drawdown_duration()` | Duration of the longest drawdown in calendar days |
 | `data.stats.min_track_record_length()` | Observations needed for the Sharpe ratio to be significant (Bailey & López de Prado, 2012) |
 | `data.stats.monthly_win_rate()` | Win rate computed on monthly aggregated returns |
-| `data.stats.periods_per_year` | Inferred annualisation factor (property) |
+| `data.stats.periods_per_year` | Inferred number of rows per year (property) |
 | `data.stats.sharpe_variance()` | Estimation variance of the Sharpe ratio (Bailey & López de Prado, 2012) |
 | `data.stats.summary()` | Composite stats summary as a `pl.DataFrame` |
 | `data.stats.up_capture()` | Upside capture ratio vs benchmark |

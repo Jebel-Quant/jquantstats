@@ -13,7 +13,7 @@ import polars as pl
 from scipy.stats import norm
 
 from .._compounding import check_compoundable
-from .._periods import require_fraction, resolve_periods
+from .._periods import require_fraction, resolve_periods, returns_per_year
 from ._core import _drawdown_series, _mean, columnwise_stat
 from ._internals import _annualization_factor, _comp_return, _track_record
 
@@ -177,7 +177,7 @@ class _BasicCoreMixin:
             ``float("nan")`` when the series has no non-null observations or the
             compounded return ``product(1 + r)`` is non-positive.
         """
-        raw_periods = resolve_periods(periods, self._data._periods_per_year)
+        raw_periods = resolve_periods(periods, returns_per_year(self._data._periods_per_year, series))
         clean = series.drop_nulls().cast(pl.Float64)
         n = clean.len()
         if n == 0:
@@ -208,7 +208,7 @@ class _BasicCoreMixin:
             float: The volatility value.
 
         """
-        raw_periods = resolve_periods(periods, self._data._periods_per_year)
+        raw_periods = resolve_periods(periods, returns_per_year(self._data._periods_per_year, series))
 
         factor = _annualization_factor(raw_periods) if annualize else 1.0
         std_val = cast(float, series.std())
@@ -232,7 +232,7 @@ class _BasicCoreMixin:
         Returns:
             float: The MAD value.
         """
-        raw_periods = resolve_periods(periods, self._data._periods_per_year)
+        raw_periods = resolve_periods(periods, returns_per_year(self._data._periods_per_year, series))
 
         factor = _annualization_factor(raw_periods) if annualize else 1.0
         mean_val = _mean(series)

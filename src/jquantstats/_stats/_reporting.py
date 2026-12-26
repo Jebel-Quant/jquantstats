@@ -48,10 +48,14 @@ class _ReportingStatsMixin:
 
     @property
     def periods_per_year(self) -> float:
-        """Estimate the number of periods per year from the data index spacing.
+        """Estimate the number of rows per year from the data index spacing.
+
+        Rows without a return count as well. Metrics that scale a mean or a
+        standard deviation, such as `sharpe`, use the number of returns per
+        year of each asset instead.
 
         Returns:
-            float: Estimated number of observations per calendar year.
+            float: Estimated number of rows per calendar year.
         """
         return self._data._periods_per_year
 

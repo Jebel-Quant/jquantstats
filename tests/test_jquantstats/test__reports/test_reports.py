@@ -154,7 +154,7 @@ def test_add_recent_returns_rows_appends_eight_rows():
     )
     s = _make_stub_stats(cagr={"ret": 0.05})
     rows: list = []
-    _add_recent_returns_rows(rows, df, "Date", ["ret"], 252.0, s)
+    _add_recent_returns_rows(rows, df, "Date", ["ret"], {"ret": 252.0}, 252.0, s)
     labels = [r[0] for r in rows]
     assert labels == ["MTD", "3M", "6M", "YTD", "1Y", "3Y (ann.)", "5Y (ann.)", "All-time (ann.)"]
 
@@ -243,7 +243,7 @@ def test_comp_since_empty_window():
 def test_cagr_since_single_observation():
     """Fewer than 2 observations returns nan."""
     df = pl.DataFrame({"Date": [date(2023, 1, 1)], "ret": [0.01]}).with_columns(pl.col("Date").cast(pl.Date))
-    result = _cagr_since(df, "Date", ["ret"], date(2023, 1, 1), 252)
+    result = _cagr_since(df, "Date", ["ret"], date(2023, 1, 1), {"ret": 252})
     assert math.isnan(result["ret"])
 
 
@@ -257,7 +257,7 @@ def test_cagr_since_negative_total_return_is_negative():
     daily = 0.5 ** (1.0 / n) - 1.0  # compounds to exactly -50% over n periods
     days = [date(2023, 1, 1) + timedelta(days=i) for i in range(n)]
     df = pl.DataFrame({"Date": days, "ret": [daily] * n})
-    result = _cagr_since(df, "Date", ["ret"], date(2023, 1, 1), 252)
+    result = _cagr_since(df, "Date", ["ret"], date(2023, 1, 1), {"ret": 252})
     assert result["ret"] == pytest.approx(-0.5)
 
 
