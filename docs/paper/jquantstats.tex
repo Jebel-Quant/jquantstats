@@ -84,6 +84,8 @@
 % --------------------------------------------------------------------------
 % Document
 % --------------------------------------------------------------------------
+\emergencystretch=4em
+
 \begin{document}
 
 \title{%
@@ -91,7 +93,7 @@
   {\large A Companion Paper}
 }
 \author{Jebel Quant}
-\date{March 2026}
+\date{December 2026\\[0.3em] {\normalsize Version 0.14}}
 
 \maketitle
 
@@ -99,23 +101,20 @@
 \noindent
 \textbf{jQuantStats} is an open-source Python library for portfolio performance
 analytics designed for systematic traders and quantitative portfolio managers.
-It provides a comprehensive suite of over eighty risk and return metrics,
-interactive Plotly visualisations, and an HTML reporting engine, all built on a
-modern, Polars-native stack with zero pandas runtime dependency.
+It provides more than eighty risk and return metrics, interactive charts, and
+HTML reports, all built on Polars with zero pandas runtime dependency.
 
-The library exposes two entry points: \texttt{Portfolio}, which ingests raw
-price series and position sizes to compute transaction-cost-aware performance
-metrics, and \texttt{Data}, which operates on pre-computed return streams.
-Both surfaces share a unified \texttt{Stats} facade that covers descriptive
-statistics, drawdown analysis, risk-adjusted ratios, benchmark attribution, and
-rolling analytics.
+The library has two entry points: \texttt{Portfolio}, which starts from prices
+and positions, and \texttt{Data}, which starts from a series of returns.  Both
+share the same \texttt{Stats} facade, which covers descriptive statistics,
+drawdowns, risk-adjusted ratios, benchmark and factor analytics, and rolling
+metrics.
 
-This paper documents the design rationale, mathematical foundations, and
-practical usage of the library.  It serves as a reference for practitioners who
-wish to understand the precise definitions underlying each metric, the
-Brinson-style tilt/timing attribution model, the two-factor transaction cost
-framework, and the conventions used to annualise statistics across different
-return frequencies.
+This paper is a reference for practitioners who want to know exactly what each
+number means.  It defines the metrics as the library computes them, the
+treatment of missing prices and returns, the two attribution methods, the two
+transaction cost models, and the way statistics are annualised.  It describes
+version 0.14.
 \end{abstract}
 
 \tableofcontents
@@ -140,13 +139,13 @@ limitations of that generation of tools.
   \item \textbf{DataFrame backend.}  Pandas carries significant overhead for
     columnar workloads that arise in portfolio analytics.  jQuantStats uses
     Polars \citep{polars2024} as its primary engine, reducing memory usage and
-    improving throughput on large price histories.  The public API is mediated
-    through Narwhals \citep{narwhals2024}, a lightweight abstraction layer that
-    accepts both Polars and pandas frames at system boundaries.
+    improving throughput on large price histories.  \texttt{Data} also accepts
+    pandas frames, through the compatibility layer Narwhals
+    \citep{narwhals2024}.
   \item \textbf{Visualisation.}  Static matplotlib figures are unsuitable for
-    interactive analysis.  Every chart in jQuantStats is rendered with Plotly,
-    producing fully interactive HTML widgets that can be embedded in notebooks,
-    dashboards, or self-contained HTML reports.
+    interactive analysis.  Charts in jQuantStats are interactive Plotly figures
+    that can be embedded in notebooks, dashboards, or HTML reports.  For print,
+    the same charts can be drawn with matplotlib.
   \item \textbf{Type safety.}  The library targets Python~3.12+, is fully
     annotated, ships a \texttt{py.typed} marker, and achieves 100\% docstring
     coverage.  This makes IDE integration and downstream static analysis
@@ -154,15 +153,15 @@ limitations of that generation of tools.
 \end{enumerate}
 
 The remainder of this paper is structured as follows.
-Section~\ref{sec:arch} describes the two-class architecture and data model.
-Section~\ref{sec:stats} derives the mathematical definitions of every metric.
-Section~\ref{sec:attribution} presents the Brinson tilt/timing attribution
-framework.
+Section~\ref{sec:arch} describes the two entry points and the treatment of prices,
+positions and missing values.
+Section~\ref{sec:stats} defines the metrics.
+Section~\ref{sec:attribution} presents the attribution over time and by group.
 Section~\ref{sec:costs} documents the transaction cost models.
 Section~\ref{sec:plots} surveys the visualisation and reporting surfaces.
-Section~\ref{sec:usage} gives an end-to-end worked example.
 Section~\ref{sec:annualisation} discusses frequency detection and annualisation
 conventions.
+Section~\ref{sec:usage} gives an end-to-end worked example.
 Appendix~\ref{app:api} provides a compact API reference.
 
 % ==========================================================================
@@ -176,39 +175,56 @@ The public API consists of two classes.
 
 \paragraph{Portfolio.}
 \texttt{Portfolio} is the primary entry point for systematic strategies where
-the analyst controls both the signal and the position sizing.  It is constructed
-via
+the analyst knows the prices and what was held.
 
 \begin{lstlisting}[caption={Constructing a Portfolio from prices and positions.}]
 from jquantstats import Portfolio
 
 pf = Portfolio.from_cash_position(
-    prices=prices_df,       # Polars DataFrame, one column per instrument
-    cash_position=pos_df,   # signed cash notional per instrument per day
-    aum=1_000_000,          # total assets under management
-    cost_per_unit=0.0,      # optional: GBP per share traded
-    cost_bps=0.0,           # optional: basis points of AUM turnover
+    prices=prices,             # Polars DataFrame, one column per asset
+    cash_position=positions,   # signed cash value held per asset
+    aum=10_000_000,            # assets under management
+    cost_bps=5.0,              # optional: cost per unit of turnover
 )
 \end{lstlisting}
 
-\texttt{Portfolio} derives all downstream quantities—daily profit and loss,
-net asset value, returns, drawdown series, tilt/timing decomposition, and
-turnover—directly from the raw inputs without requiring the caller to pre-process
-data.
+Four constructors accept what is known about the positions:
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Constructor & Input per asset & An empty value \\
+\midrule
+\texttt{from\_cash\_position} & signed cash value & counts as zero \\
+\texttt{from\_risk\_position} & position in units of volatility & counts as zero \\
+\texttt{from\_position} & units, such as shares & keeps the units \\
+\texttt{from\_weights} & target weight & keeps the units \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\texttt{from\_risk\_position} divides the risk position by an exponentially
+weighted volatility of the returns.  \texttt{from\_weights} simulates the trades:
+at each rebalancing it buys $w_i V / p_i$ units, where $V$ is the NAV before the
+trade, and pays the costs from the cash of the portfolio.
 
 \paragraph{Data.}
-\texttt{Data} is a lighter entry point for analysts working with pre-computed
-return streams, for example when evaluating a signal provided by a third party.
+\texttt{Data} is the entry point for returns that already exist, for example those
+of a fund.
 
 \begin{lstlisting}[caption={Constructing a Data object from returns.}]
 from jquantstats import Data
 
 d = Data.from_returns(
-    returns=returns_series,     # Polars Series of period returns
-    rf=0.0,                     # risk-free rate (same frequency as returns)
-    benchmark=bench_series,     # optional benchmark returns
+    returns=returns,        # DataFrame with dates and returns
+    rf=0.0,                 # risk-free rate per period, or a DataFrame
+    benchmark=benchmark,    # optional DataFrame with benchmark returns
 )
 \end{lstlisting}
+
+The risk-free rate is subtracted from the returns and the benchmark.
+\texttt{Data.from\_prices} starts from prices instead.  \texttt{Portfolio.data}
+is the bridge from a portfolio to a \texttt{Data} object.
 
 \subsection{Internal Data Flow}
 
@@ -256,6 +272,54 @@ Figure~\ref{fig:dataflow} illustrates how raw inputs flow through the library.
 \label{fig:dataflow}
 \end{figure}
 
+\subsection{From Positions to Returns}
+\label{sec:nav}
+
+Let $C_{i,t}$ be the cash position in asset~$i$ after day~$t$ and $p_{i,t}$ its
+price.  The profit of day~$t$ comes from the position of the day before, so a
+position never earns the return of the day on which it is entered:
+\begin{equation}
+  P_t = \sum_i C_{i,t-1}\left(\frac{p_{i,t}}{p_{i,t-1}} - 1\right), \qquad
+  V_t = V_0 + \sum_{s \le t} P_s, \qquad
+  r_t = \frac{P_t}{B_t},
+\end{equation}
+where $V_0$ is the AUM.  The capital base $B_t$ depends on the way the strategy
+is sized:
+\begin{equation}
+  B_t = \begin{cases}
+    V_0 & \text{for positions sized on a constant AUM (\texttt{compounding=False}),} \\
+    V_{t-1} & \text{for positions that grow with the NAV (\texttt{compounding=True}).}
+  \end{cases}
+\end{equation}
+\texttt{from\_weights} compounds by default, the other constructors do not.
+
+\subsection{Dates and Missing Values}
+\label{sec:missing}
+
+Real data has gaps.  The library follows a few strict rules, so that a gap never
+turns into a wrong number without notice.
+
+\begin{itemize}
+  \item \textbf{Assets.}  Prices and positions must have the same assets.
+  \item \textbf{Dates.}  The dates must be in ascending order and unique.  The
+    dates of positions and weights must be dates of the prices, but may skip some
+    of them.
+  \item \textbf{Units are carried, not weights.}  Between two dates the units stay
+    the same, and cash positions and weights follow from the prices.  In
+    \texttt{from\_position} and \texttt{from\_weights} an empty value keeps the
+    units as well; only a zero closes a position.  In
+    \texttt{from\_cash\_position} and \texttt{from\_risk\_position} an empty value
+    in a given row counts as zero.
+  \item \textbf{Missing prices.}  A price that is missing while the asset is held
+    raises an error.  With \texttt{max\_gap=n} the last price is carried over gaps
+    of up to $n$ rows.  Prices are never interpolated, because that would use
+    the price at the end of the gap before it is known.
+  \item \textbf{Delisted assets.}  A position in an asset without further prices
+    keeps its last value.
+  \item \textbf{Missing returns.}  In \texttt{Data}, null and NaN both mean that a
+    return is not known.  The metrics skip it and do not treat it as zero.
+\end{itemize}
+
 \subsection{Facade Pattern}
 
 Both \texttt{Portfolio} and \texttt{Data} expose three facade properties:
@@ -269,84 +333,110 @@ providing rich secondary surfaces.
 \label{sec:stats}
 % ==========================================================================
 
-Let $\{r_t\}_{t=1}^{T}$ denote the time series of $T$ period returns and let
-$f$ denote the number of periods per year (e.g.\ $f = 252$ for daily returns,
-$f = 52$ for weekly, $f = 12$ for monthly).  Unless stated otherwise, all
-series are excess returns net of a risk-free rate $r_f$.
+Let $r_1, \dots, r_T$ denote the $T$ returns of a series, in excess of the
+risk-free rate if one was given.  Missing returns are skipped, so $T$ counts
+returns and not rows.  Let $\bar r$ be their mean and
+\begin{equation}
+  \hat\sigma = \sqrt{\frac{1}{T-1}\sum_{t=1}^{T}(r_t-\bar r)^2}
+\end{equation}
+their sample standard deviation.  $W = \{t : r_t > 0\}$ and
+$L = \{t : r_t < 0\}$ are the winning and losing periods.
+
+Two numbers annualise the metrics (Section~\ref{sec:annualisation}): $f$ is the
+number of returns per year, and $f_N$ the number of rows per year.  $N$ is the
+number of rows from the first to the last return.  Without missing returns,
+$f = f_N$ and $T = N$.
+
+Metrics that are a single number are returned as a dictionary with one value per
+series.
 
 \subsection{Descriptive Statistics}
 
-\paragraph{Average return.}
-\begin{equation}
-  \bar{r} = \frac{1}{T} \sum_{t=1}^{T} r_t.
-\end{equation}
-
 \paragraph{Volatility.}
-Annualised realised volatility is
 \begin{equation}
-  \sigma = \sqrt{f} \cdot \sqrt{\frac{1}{T-1} \sum_{t=1}^{T}(r_t - \bar{r})^2}.
+  \sigma = \sqrt{f}\;\hat\sigma.
 \end{equation}
 
 \paragraph{Skewness and excess kurtosis.}
-\begin{equation}
-  \text{skew} = \frac{1}{T}\sum_{t=1}^{T}\left(\frac{r_t - \bar{r}}{\hat\sigma}\right)^3,
-  \qquad
-  \text{kurt} = \frac{1}{T}\sum_{t=1}^{T}\left(\frac{r_t - \bar{r}}{\hat\sigma}\right)^4 - 3,
-\end{equation}
-where $\hat\sigma$ is the sample standard deviation (without the $\sqrt{f}$
-annualisation factor).
+With the central moments $m_k = T^{-1}\sum_t (r_t-\bar r)^k$, the library reports
+the bias-corrected estimators
+\begin{align}
+  \mathrm{skew} &= \frac{\sqrt{T(T-1)}}{T-2}\,\frac{m_3}{m_2^{3/2}}, \\
+  \mathrm{kurt} &= \frac{T-1}{(T-2)(T-3)}
+    \left[(T+1)\left(\frac{m_4}{m_2^2}-3\right) + 6\right].
+\end{align}
+
+\paragraph{Average return.}
+\texttt{avg\_return()} is the mean of the non-zero returns.  All ratios below
+use $\bar r$, the mean of all returns.
 
 \paragraph{Win rate.}
+Periods with a return of zero are left out:
 \begin{equation}
-  \text{WinRate} = \frac{|\{t : r_t > 0\}|}{T}.
+  \mathrm{WinRate} = \frac{|W|}{|W| + |L|}.
 \end{equation}
 
-\paragraph{Payoff and profit ratios.}
-Let $W = \{t : r_t > 0\}$ and $L = \{t : r_t < 0\}$.  Then
+\paragraph{Payoff ratio and profit factor.}
+With the conditional means $\bar r_W$ and $\bar r_L$,
 \begin{equation}
-  \text{PayoffRatio} = \frac{\bar{r}_W}{|\bar{r}_L|}, \qquad
-  \text{ProfitFactor} = \frac{\sum_{t \in W} r_t}{\left|\sum_{t \in L} r_t\right|},
+  \mathrm{PayoffRatio} = \frac{\bar{r}_W}{|\bar{r}_L|}, \qquad
+  \mathrm{ProfitFactor} = \frac{\sum_{t \in W} r_t}{\sum_{t \in L} |r_t|}.
 \end{equation}
-where $\bar{r}_W$ and $\bar{r}_L$ are the conditional averages over winning and
-losing periods respectively.
+The profit factor is infinite if there are wins and no losses.
 
 \paragraph{Gain-to-pain ratio.}
 \begin{equation}
-  \text{GtP} = \frac{\sum_{t=1}^{T} r_t}{\sum_{t \in L} |r_t|}.
+  \mathrm{GtP} = \frac{\sum_{t=1}^{T} r_t}{\sum_{t \in L} |r_t|}.
 \end{equation}
 
 \paragraph{Exposure.}
-The fraction of periods in which the strategy holds a non-zero position:
+The share of rows with a non-zero return, rounded up to a full percent:
 \begin{equation}
-  \text{Exposure} = \frac{|\{t : r_t \neq 0\}|}{T}.
+  \mathrm{Exposure} = \frac{|W| + |L|}{N}.
 \end{equation}
 
 \subsection{Risk Metrics}
 
 \paragraph{Value at Risk.}
-The parametric Cornish–Fisher VaR at confidence level $\alpha$ is
+The Value at Risk is the $\alpha$-quantile of a normal distribution that is
+fitted to the returns:
 \begin{equation}
-  \mathrm{VaR}_\alpha = -\left(\bar{r} + z_\alpha^{\mathrm{CF}} \cdot \hat\sigma\right),
+  \mathrm{VaR}_\alpha = \bar{r} + z_\alpha\,\hat\sigma,
 \end{equation}
-where the Cornish–Fisher expansion \citep{cornish1960} adjusts the standard
-normal quantile $z_\alpha$ for skewness $s$ and excess kurtosis $k$:
-\begin{equation}
-  z_\alpha^{\mathrm{CF}} = z_\alpha
-    + \frac{z_\alpha^2 - 1}{6}\,s
-    + \frac{z_\alpha^3 - 3z_\alpha}{24}\,k
-    - \frac{2z_\alpha^3 - 5z_\alpha}{36}\,s^2.
-\end{equation}
+where $z_\alpha = \Phi^{-1}(\alpha)$ and $\Phi$ is the standard normal
+distribution function.  The default is $\alpha = 5\%$.  The result is a return,
+so a loss is negative.
 
 \paragraph{Conditional Value at Risk (Expected Shortfall).}
+The mean return in the worst $\alpha$ of all cases \citep{rockafellar2000}, by
+default for the same normal distribution with density $\varphi$:
 \begin{equation}
-  \mathrm{CVaR}_\alpha = -\E[r_t \mid r_t \leq -\mathrm{VaR}_\alpha].
+  \mathrm{CVaR}_\alpha = \bar r - \hat\sigma\,\frac{\varphi(z_\alpha)}{\alpha}.
+\end{equation}
+With \texttt{method="historical"} it is the mean of the returns that do not
+exceed the empirical $\alpha$-quantile.
+
+\paragraph{Kelly criterion \citep{kelly1956}.}
+With the win rate $p$ and the payoff ratio $b$,
+\begin{equation}
+  k^* = p - \frac{1-p}{b}.
 \end{equation}
 
-\paragraph{Kelly criterion.}
-The continuous-time Kelly fraction under a Gaussian return assumption is
+\subsection{Compound Returns}
+
+\paragraph{Compound return and geometric mean.}
 \begin{equation}
-  k^* = \frac{\bar{r}}{\hat\sigma^2}.
+  \mathrm{Comp} = \prod_{t=1}^{T}(1 + r_t) - 1, \qquad
+  \mathrm{GeometricMean} = (1+\mathrm{Comp})^{1/T} - 1.
 \end{equation}
+
+\paragraph{Compound annual growth rate.}
+\begin{equation}
+  \mathrm{CAGR} = (1+\mathrm{Comp})^{f_N/N} - 1.
+\end{equation}
+The exponent is one over the number of years, so missing returns do not shorten
+the track record.  A return below $-100\%$ cannot be compounded and raises an
+error.
 
 \subsection{Drawdown Analysis}
 
@@ -366,259 +456,305 @@ capital, and the drawdown at time $t$ is
   \mathrm{MDD} = \max_{t \leq T}\, d_t.
 \end{equation}
 
-\paragraph{Maximum drawdown duration.}
-The longest continuous interval $[t_1, t_2]$ such that $p_t < h_{t_1-1}$ for
-all $t \in [t_1, t_2]$.
-
 \paragraph{Average drawdown.}
-The mean drawdown depth over all underwater periods.
+The mean of $d_t$ over the periods with $d_t > 0$.
+
+\paragraph{Sign.}
+\texttt{drawdown()} returns the series $d_t \ge 0$, while
+\texttt{max\_drawdown()} and \texttt{avg\_drawdown()} return $-\mathrm{MDD}$ and
+minus the average.
+
+\paragraph{Maximum drawdown duration.}
+The largest number of calendar days from the start of a drawdown to the day on
+which the high-water mark is reached again.  A drawdown that has not recovered
+is counted up to its last day.
+
+\paragraph{Ulcer index.}
+\begin{equation}
+  \mathrm{UI} = \sqrt{\frac{1}{N-1}\sum_t d_t^2}.
+\end{equation}
+The sum runs over the $N$ rows; a row without a return keeps the last drawdown.
 
 \subsection{Risk-Adjusted Ratios}
 
 \paragraph{Sharpe ratio \citep{sharpe1966}.}
 \begin{equation}
-  \mathrm{SR} = \frac{\bar{r}}{\hat\sigma / \sqrt{f}} = \frac{\bar{r}\,\sqrt{f}}{\hat\sigma}.
+  \mathrm{SR} = \sqrt{f}\;\frac{\bar{r}}{\hat\sigma}.
 \end{equation}
-
-\paragraph{Asymptotic Sharpe variance.}
-Under mild regularity conditions \citep{bailey2012} the sample Sharpe ratio
-$\sr$ has variance
-\begin{equation}
-  \Var(\sr) \approx \frac{1}{T-1}\left(1 - \mathrm{skew}\cdot\sr +
-  \frac{\mathrm{kurt}-1}{4}\cdot\sr^2\right),
-\end{equation}
-where $\sr$ is the per-period ratio and $\mathrm{kurt}$ the raw kurtosis ($3$
-for normal returns).
-
-\paragraph{Probabilistic Sharpe ratio.}
-The probability that the true Sharpe ratio exceeds a benchmark $\mathrm{SR}^*$:
-\begin{equation}
-  \mathrm{PSR}(\mathrm{SR}^*) = \Phi\!\left(
-    \frac{(\sr - \mathrm{SR}^*)\sqrt{T-1}}{\sqrt{1 - \mathrm{skew}\cdot\sr +
-    \frac{\mathrm{kurt}-1}{4}\cdot\sr^2}}
-  \right),
-\end{equation}
-where $\Phi$ is the standard normal CDF.
 
 \paragraph{Sortino ratio \citep{sortino1994}.}
 \begin{equation}
-  \mathrm{Sortino} = \frac{\bar{r}\,\sqrt{f}}{\sigma_d}, \qquad
+  \mathrm{Sortino} = \sqrt{f}\;\frac{\bar{r}}{\sigma_d}, \qquad
   \sigma_d = \sqrt{\frac{1}{T}\sum_{t=1}^{T}\min(r_t, 0)^2}.
 \end{equation}
 
 \paragraph{Calmar ratio \citep{calmar1991}.}
 \begin{equation}
-  \mathrm{Calmar} = \frac{\bar{r}\,f}{\mathrm{MDD}}.
+  \mathrm{Calmar} = \frac{\mathrm{CAGR}}{\mathrm{MDD}}.
 \end{equation}
 
 \paragraph{Recovery factor.}
+The sum of the returns, without compounding, over the maximum drawdown:
 \begin{equation}
-  \mathrm{RF} = \frac{p_T - 1}{\mathrm{MDD}}.
+  \mathrm{RF} = \frac{\sum_{t=1}^{T} r_t}{\mathrm{MDD}}.
 \end{equation}
 
-\paragraph{Risk–return ratio.}
+\paragraph{Risk--return ratio.}
+The Sharpe ratio per period, without annualisation:
 \begin{equation}
-  \mathrm{RRR} = \frac{\bar{r}}{\mathrm{CVaR}_\alpha}.
+  \mathrm{RRR} = \frac{\bar{r}}{\hat\sigma}.
 \end{equation}
+
+\paragraph{Omega ratio \citep{keating2002}.}
+For a required annual return $R$, the threshold per period is
+$\tau = (1+R)^{1/f}-1$ and
+\begin{equation}
+  \Omega = \frac{\sum_{t}\max(r_t - \tau, 0)}{\sum_{t}\max(\tau - r_t, 0)}.
+\end{equation}
+
+\subsection{How Reliable Is a Sharpe Ratio?}
+
+In this section $\sr = \bar r/\hat\sigma$ is the Sharpe ratio per period and
+$\kappa = \mathrm{kurt} + 3$ the raw kurtosis, which is $3$ for normal returns.
+
+\paragraph{Variance of the Sharpe ratio.}
+Under mild regularity conditions \citep{bailey2012},
+\begin{equation}
+  \label{eq:srvar}
+  \Var(\sr) \approx \frac{1}{T-1}\left(1 - \mathrm{skew}\cdot\sr +
+  \frac{\kappa-1}{4}\,\sr^2\right).
+\end{equation}
+\texttt{sharpe\_variance()} returns $f\,\Var(\sr)$, the variance of the
+annualised ratio.
+
+\paragraph{Probabilistic Sharpe ratio.}
+The probability that the true Sharpe ratio exceeds a benchmark $\mathrm{SR}^*$:
+\begin{equation}
+  \mathrm{PSR}(\mathrm{SR}^*) =
+  \Phi\!\left(\frac{\sr - \mathrm{SR}^*}{\sqrt{\Var(\sr)}}\right).
+\end{equation}
+\texttt{probabilistic\_sharpe\_ratio()} uses $\mathrm{SR}^* = 0$.
+
+\paragraph{Deflated Sharpe ratio \citep{bailey2014}.}
+The best of $K$ strategies has a high Sharpe ratio even if none of them has any
+skill.  The deflated Sharpe ratio is $\mathrm{PSR}(\mathrm{SR}_0)$ with the
+expected maximum of $K$ trials without skill as the benchmark:
+\begin{equation}
+  \mathrm{SR}_0 = \sqrt{V}\left[(1-\gamma)\,\Phi^{-1}\!\left(1-\frac{1}{K}\right)
+    + \gamma\,\Phi^{-1}\!\left(1-\frac{1}{K e}\right)\right],
+\end{equation}
+where $\gamma \approx 0.5772$ is the Euler--Mascheroni constant and $V$ the
+variance of the Sharpe ratios across the trials, by default $1/(T-1)$.
+
+\paragraph{Minimum track record length.}
+The number of returns after which $\mathrm{PSR}(\mathrm{SR}^*)$ reaches the
+confidence $c$:
+\begin{equation}
+  T_{\min} = 1 + \left(1 - \mathrm{skew}\cdot\sr + \frac{\kappa-1}{4}\,\sr^2\right)
+  \left(\frac{\Phi^{-1}(c)}{\sr-\mathrm{SR}^*}\right)^2 .
+\end{equation}
+It is infinite if $\sr \le \mathrm{SR}^*$.
+
+\paragraph{Autocorrelation penalty.}
+Serially correlated returns make the annualised Sharpe ratio too optimistic
+\citep{lo2002}.  With the autocorrelation at lag one, $\rho_1$, the penalty is
+\begin{equation}
+  \mathrm{penalty} = \sqrt{1 + 2\sum_{\ell=1}^{T-1}
+    \frac{T - \ell}{T}\,|\rho_1|^{\ell}}.
+\end{equation}
+\texttt{smart\_sharpe()} and \texttt{smart\_sortino()} divide the Sharpe and
+Sortino ratios by this factor.  \texttt{autocorr(lag)} is the Pearson correlation
+of $r_t$ and $r_{t-\ell}$.
+
+\paragraph{Monte Carlo simulation.}
+The \texttt{montecarlo} methods simulate the distribution of the compound
+return, Sharpe ratio, maximum drawdown and CAGR over $H$ periods.  They draw
+blocks of $\sqrt{H}$ consecutive returns (rounded), which keeps part of the
+serial dependence.  A \texttt{seed} makes the result repeatable.
 
 \subsection{Concentration Metrics}
 
-The Herfindahl--Hirschman Index \citep{herfindahl1950} applied to the
-cross-sectional distribution of signed returns:
+The Herfindahl--Hirschman Index \citep{herfindahl1950} of the winning returns,
+normalised to the range from 0 to 1:
 \begin{equation}
-  \mathrm{HHI}^+ = \sum_{t \in W}\left(\frac{r_t}{\sum_{s \in W} r_s}\right)^2,
-  \qquad
-  \mathrm{HHI}^- = \sum_{t \in L}\left(\frac{r_t}{\sum_{s \in L} r_s}\right)^2.
+  \mathrm{HHI}^+ = \frac{|W|\sum_{t\in W} w_t^2 - 1}{|W| - 1}, \qquad
+  w_t = \frac{r_t}{\sum_{s \in W} r_s}.
 \end{equation}
-Values close to $1/|W|$ (or $1/|L|$) indicate uniform dispersion; values
-close to~1 indicate concentration in a single period.
+$\mathrm{HHI}^-$ is the same for the losing returns.  Values close to~0 indicate
+equal contributions; values close to~1 indicate that a single period dominates.
+At least three returns are needed.
 
 \subsection{Benchmark and Factor Analytics}
 
-Let $\{b_t\}$ be a benchmark return series of the same length.  Define active
-returns $a_t = r_t - b_t$.
+Let $b_t$ be the returns of a benchmark.  Only periods in which both returns are
+known are used.  The active return is $a_t = r_t - b_t$.
 
 \paragraph{Information ratio.}
 \begin{equation}
-  \mathrm{IR} = \frac{\bar{a}\,\sqrt{f}}{\hat\sigma_a},
-  \qquad \hat\sigma_a = \sqrt{\frac{1}{T-1}\sum_t(a_t - \bar{a})^2}.
+  \mathrm{IR} = \frac{\bar{a}}{\hat\sigma_a}.
 \end{equation}
+With \texttt{annualise=True} it is multiplied by $\sqrt f$.
 
-\paragraph{Alpha and Beta \citep{jensen1968}.}
-Estimated by OLS of $r_t = \alpha + \beta\,b_t + \varepsilon_t$:
-\begin{align}
-  \hat\beta &= \frac{\Cov(r_t,\,b_t)}{\Var(b_t)}, \\
-  \hat\alpha &= \bar{r} - \hat\beta\,\bar{b}.
-\end{align}
-
-\paragraph{R-squared.}
+\paragraph{Alpha and beta \citep{jensen1968}.}
+From the regression $r_t = \alpha + \beta\,b_t + \varepsilon_t$:
 \begin{equation}
-  R^2 = 1 - \frac{\sum_t(r_t - \hat\alpha - \hat\beta\,b_t)^2}{\sum_t(r_t - \bar r)^2}.
+  \hat\beta = \frac{\Cov(r,b)}{\Var(b)}, \qquad
+  \hat\alpha = f\left(\bar{r} - \hat\beta\,\bar{b}\right).
+\end{equation}
+\texttt{r\_squared()} is the squared correlation of $r_t$ and $b_t$.
+
+\paragraph{Treynor ratio \citep{treynor1965}.}
+\begin{equation}
+  \mathrm{Treynor} = \frac{\mathrm{CAGR}}{\hat\beta}.
 \end{equation}
 
 \paragraph{Capture ratios.}
+The ratio of the geometric mean returns in the $n^+$ periods in which the
+benchmark rises:
 \begin{equation}
-  \mathrm{UpCapture} = \frac{\bar{r}_{b>0}}{\bar{b}_{b>0}}, \qquad
-  \mathrm{DownCapture} = \frac{\bar{r}_{b<0}}{\bar{b}_{b<0}},
+  \mathrm{UpCapture} =
+  \frac{\left(\prod_{b_t>0}(1+r_t)\right)^{1/n^+}-1}
+       {\left(\prod_{b_t>0}(1+b_t)\right)^{1/n^+}-1}.
 \end{equation}
-where subscripts denote conditioning on benchmark return sign.
+The down capture is the same for the periods with $b_t < 0$.
 
-\subsection{Compound Return Metrics}
-
-\paragraph{Compound return.}
+\paragraph{Factor regression.}
+\texttt{factor\_regression(factors)} regresses the returns on several factors,
+such as those of \citet{fama1993}:
 \begin{equation}
-  \mathrm{Comp} = \prod_{t=1}^{T}(1 + r_t) - 1.
+  r_t = \alpha + \sum_{j=1}^{k}\beta_j F_{j,t} + \varepsilon_t.
 \end{equation}
-
-\paragraph{Geometric holding period return (GHPR).}
-The per-period geometric mean return, equivalent to the $T$-th root of the
-terminal wealth ratio:
-\begin{equation}
-  \mathrm{GHPR} = \left(\prod_{t=1}^{T}(1 + r_t)\right)^{1/T} - 1.
-\end{equation}
-
-\paragraph{Compound annual growth rate.}
-\begin{equation}
-  \mathrm{CAGR} = \left(\prod_{t=1}^{T}(1 + r_t)\right)^{f/T} - 1.
-\end{equation}
-
-\subsection{Omega Ratio}
-
-The Omega ratio \citep{keating2002} measures the probability-weighted ratio of
-gains to losses relative to a threshold return $\tau$:
-\begin{equation}
-  \Omega(\tau) = \frac{\int_\tau^\infty [1 - F(r)]\,\mathrm{d}r}
-                      {\int_{-\infty}^\tau F(r)\,\mathrm{d}r},
-\end{equation}
-where $F$ is the empirical cumulative distribution of returns.  In the
-discrete-sample implementation with $\tau = r_f$:
-\begin{equation}
-  \Omega = \frac{\sum_{t : r_t > \tau}(r_t - \tau)}
-                {\sum_{t : r_t \leq \tau}(\tau - r_t)}.
-\end{equation}
-
-\subsection{Autocorrelation Metrics}
-
-\paragraph{Autocorrelation at lag $\ell$.}
-\begin{equation}
-  \rho(\ell) = \frac{\sum_{t=\ell+1}^{T}(r_t - \bar{r})(r_{t-\ell} - \bar{r})}
-                    {\sum_{t=1}^{T}(r_t - \bar{r})^2}.
-\end{equation}
-
-\paragraph{Autocorrelation penalty (Lo, 2002).}
-Under serially correlated returns, the Sharpe ratio estimator has inflated
-variance.  The autocorrelation penalty scales the Sharpe ratio to correct for
-this bias:
-\begin{equation}
-  \text{penalty} = \sqrt{1 + 2\sum_{\ell=1}^{\min(T-1,\,\lfloor T/5\rfloor)}
-    \rho(\ell)\,\frac{T - \ell}{T}}.
-\end{equation}
-\texttt{smart\_sharpe()} and \texttt{smart\_sortino()} divide the standard
-Sharpe and Sortino estimates by this factor.
+It reports the annualised alpha $f\hat\alpha$, the betas, the $t$-statistics of
+ordinary least squares, $R^2$ and the adjusted $R^2$.  Returns and factors are
+matched by date.
 
 \subsection{Rolling Analytics}
 
-jQuantStats computes rolling variants of the Sharpe ratio, Sortino ratio,
-volatility, and benchmark greeks (alpha and beta) over a configurable
-look-back window $w$:
+The Sharpe ratio, Sortino ratio, volatility, alpha and beta are also available
+over a rolling window of $w$ rows, for example
 \begin{equation}
-  \mathrm{SR}_t^{(w)} = \frac{\bar{r}_{t-w+1:t}\,\sqrt{f}}
+  \mathrm{SR}_t^{(w)} = \sqrt{f}\;\frac{\bar{r}_{t-w+1:t}}
                               {\hat\sigma_{t-w+1:t}}.
 \end{equation}
-Rolling computations are implemented via Polars' native
-\texttt{rolling\_mean} and \texttt{rolling\_std} operations, which execute in
-compiled Rust and avoid Python-level loops.
+The mean and the standard deviation use the returns that exist in the window, so a
+row without a return does not leave the result empty.
 
 % ==========================================================================
-\section{Tilt/Timing Attribution}
+\section{Attribution}
 \label{sec:attribution}
 % ==========================================================================
 
-The Brinson--Hood--Beebower \citep{brinson1986} framework decomposes active
-return into components attributable to asset allocation and security selection.
-jQuantStats adapts this to a time-series context and refers to the two
-components as \emph{tilt} and \emph{timing}.
+jQuantStats explains the result of a portfolio in two ways: over time, by
+comparing the positions with their own average, and across groups of assets, by
+comparing them with a benchmark.
 
-\paragraph{Setup.}
-Let $w_{i,t}$ denote the weight of instrument~$i$ on day~$t$ as a fraction of
-AUM, $w_{i,t}^b$ the benchmark weight, and $r_{i,t}$ the return of instrument~$i$.
-Portfolio return and benchmark return are
-\begin{equation}
-  r_t^p = \sum_i w_{i,t}\,r_{i,t}, \qquad r_t^b = \sum_i w_{i,t}^b\,r_{i,t}.
-\end{equation}
+\subsection{Tilt and Timing}
 
-\paragraph{Tilt.}
-The tilt component captures the contribution from holding average overweights
-or underweights relative to the benchmark:
+Let $C_{i,t}$ be the cash position in asset~$i$ after day~$t$ and
+$\bar C_i = T^{-1}\sum_t C_{i,t}$ its average over time.  \texttt{Portfolio.tilt} is the
+portfolio that always holds the average, and \texttt{Portfolio.timing} the one
+that holds the deviations from it:
 \begin{equation}
-  \text{Tilt}_t = \sum_i \bigl(\bar{w}_i - \bar{w}_i^b\bigr)\,r_{i,t},
+  C_{i,t} = \underbrace{\bar C_i}_{\text{tilt}} +
+            \underbrace{C_{i,t}-\bar C_i}_{\text{timing}}.
 \end{equation}
-where $\bar{w}_i = T^{-1}\sum_t w_{i,t}$ is the time-averaged weight.
-
-\paragraph{Timing.}
-The timing component captures the contribution from dynamic weight deviations
-around the time-average:
-\begin{equation}
-  \text{Timing}_t = \sum_i \bigl(w_{i,t} - \bar{w}_i\bigr)\,r_{i,t}.
-\end{equation}
+The profit is linear in the positions, so the profits of the two parts add up to
+the profit of the portfolio on every day (before the costs of
+\texttt{from\_weights}).  Both parts are portfolios themselves, with
+\texttt{.stats}, \texttt{.plots} and \texttt{.report}.  The table
+\texttt{Portfolio.tilt\_timing\_decomp} shows the three NAVs side by side.
 
 \begin{remark}
-By construction, $r_t^p - r_t^b = \text{Tilt}_t + \text{Timing}_t + \varepsilon_t$,
-where $\varepsilon_t$ is a residual driven by the benchmark's own active
-weight deviations.  For equal-weight benchmarks with $w_{i,t}^b \equiv 1/N$
-this residual vanishes.
+No benchmark is involved, and the average uses the whole history.  The split
+explains a result afterwards; the tilt portfolio could not have been traded.
 \end{remark}
 
-The library exposes this decomposition through \texttt{Portfolio.tilt},
-\texttt{Portfolio.timing}, and \texttt{Portfolio.tilt\_timing\_decomp()}.
+\subsection{Attribution by Group}
+
+The Brinson model \citep{brinson1986} explains the difference to a benchmark by
+groups of assets, such as sectors.  For group~$g$ on day~$t$, let $w_g$ and
+$w_g^b$ be the weights in the portfolio and the benchmark, $R_g$ and $R_g^b$ the
+returns within the group, and $R^b$ the return of the benchmark.  jQuantStats
+uses the version of \citet{brinson1985}:
+\begin{align}
+  \mathrm{Allocation}_g  &= (w_g - w_g^b)\,(R_g^b - R^b), \\
+  \mathrm{Selection}_g   &= w_g^b\,(R_g - R_g^b), \\
+  \mathrm{Interaction}_g &= (w_g - w_g^b)\,(R_g - R_g^b).
+\end{align}
+Capital that is not invested forms the group \texttt{cash} with a return of zero.
+The three effects, summed over all groups, are the active return of the day.
+
+The effects of several days cannot simply be added if the returns are compounded.
+\texttt{group\_attribution\_summary()} then links them with the logarithmic
+factors of \citet{carino1999}, so that they still add up to the total active
+return.  Without compounding, the effects are summed.  Without a benchmark, the
+tables show the weight and the contribution of each group.
+
+\begin{lstlisting}[caption={Attribution by group.}]
+sectors = {"AAPL": "Technology", "XOM": "Energy"}
+print(pf.group_attribution_summary(sectors))
+\end{lstlisting}
 
 % ==========================================================================
 \section{Transaction Cost Models}
 \label{sec:costs}
 % ==========================================================================
 
-jQuantStats implements two independent, additive transaction cost models
-encapsulated in \texttt{CostModel}.
+There are two cost models, encapsulated in \texttt{CostModel}.  Both count
+\emph{trades}: let $n_{i,t}$ be the units of asset~$i$, $p_{i,t}$ its price and
+$\Delta n_{i,t} = n_{i,t} - n_{i,t-1}$.  A price move alone changes the cash
+position but is not a trade and costs nothing.  Without a price nothing is
+traded, and the units are carried over such a day.
 
 \subsection{Model~A: Per-Unit Cost}
 
-Each time a position changes by $\Delta n_{i,t}$ units, a cost of
-$c_{\text{unit}}$ per unit is incurred:
+A cost of $c_{\text{unit}}$ for each unit bought or sold:
 \begin{equation}
-  C_t^A = c_{\text{unit}} \sum_i |\Delta n_{i,t}|.
+  K_t^A = c_{\text{unit}} \sum_i |\Delta n_{i,t}|.
 \end{equation}
-This model is appropriate for instruments with fixed brokerage commissions,
-stamp duty, or exchange fees quoted per share.  It is constructed with
-\texttt{CostModel.per\_unit(c)}.
+This model suits commissions or fees that are quoted per share.  It is
+constructed with \texttt{CostModel.per\_unit(c)}.  The costs are deducted in
+\texttt{Portfolio.net\_cost\_nav}.
 
 \subsection{Model~B: Turnover Basis Points}
 
-Each unit of one-way portfolio turnover incurs a cost of $c_{\text{bps}}$
-basis points of AUM:
+The turnover is the traded value relative to the capital base $B_t$ of
+Section~\ref{sec:nav}:
 \begin{equation}
-  C_t^B = \frac{c_{\text{bps}}}{10\,000} \cdot \mathrm{AUM}_t \cdot
-          \frac{\sum_i |\Delta w_{i,t}|}{2},
+  \mathrm{Turnover}_t = \frac{\sum_i |\Delta n_{i,t}|\,p_{i,t}}{B_t},
+  \qquad
+  r_t^{\text{net}} = r_t - \frac{c_{\text{bps}}}{10\,000}\,\mathrm{Turnover}_t.
 \end{equation}
-where $\Delta w_{i,t}$ is the change in weight of instrument~$i$.  This model
-is appropriate for strategies that are sized in terms of portfolio weight and
-where the dominant cost is the bid–offer spread.  It is constructed with
-\texttt{CostModel.turnover\_bps(c)}.
+Purchases and sales both count, so replacing one asset completely by another is
+a turnover of~2.  This model suits strategies whose main cost is the bid--offer
+spread.  It is constructed with \texttt{CostModel.turnover\_bps(c)}, and
+\texttt{Portfolio.cost\_adjusted\_returns()} returns $r_t^{\text{net}}$.
 
 \begin{remark}
-The two models are mutually exclusive at construction time: a \texttt{CostModel}
-may have a non-zero per-unit cost or a non-zero turnover-bps cost, but not both.
-This constraint avoids accidental double-counting.
+A \texttt{CostModel} uses one of the two models, never both, which avoids
+counting costs twice.  In both models the position on the first day is not
+charged.
 \end{remark}
 
-\subsection{Cost-Adjusted Returns}
+\subsection{Gross and Net Results}
 
-\texttt{Portfolio.cost\_adjusted\_returns()} subtracts $C_t / \mathrm{AUM}_t$
-from the gross return series to produce a net-of-cost return stream on which
-all downstream metrics are computed.  The method
-\texttt{Portfolio.trading\_cost\_impact\_plot(max\_bps)} sweeps the
-turnover-bps parameter from~0 to \texttt{max\_bps} and plots how key metrics
-(Sharpe ratio, Calmar ratio, annualised return) degrade with increasing cost,
-providing practitioners with a breakeven cost analysis.
+\texttt{Portfolio.returns} and \texttt{Portfolio.stats} are \emph{before} the
+costs of the two models.  Statistics after costs come from the
+adjusted returns:
+
+\begin{lstlisting}[caption={Statistics after costs.}]
+net = pf.as_data(pf.cost_adjusted_returns())
+print(net.stats.sharpe())
+\end{lstlisting}
+
+\texttt{from\_weights} is different.  It pays \texttt{cost\_bps} from the cash of
+the portfolio at each rebalancing, including the first, so all its results are
+after costs.
+
+\texttt{Portfolio.trading\_cost\_impact(max\_bps)} computes the Sharpe ratio for
+costs from~0 to \texttt{max\_bps} basis points, and
+\texttt{trading\_cost\_impact\_plot} draws it.  This shows at which cost a strategy
+stops being attractive.
 
 % ==========================================================================
 \section{Visualisation and Reporting}
@@ -627,82 +763,103 @@ providing practitioners with a breakeven cost analysis.
 
 \subsection{Data Plots}
 
-\texttt{DataPlots.plot\_snapshot()} renders a three-panel dashboard:
-\begin{enumerate}
-  \item Cumulative return (linear or log scale, switchable interactively).
-  \item Underwater drawdown chart.
-  \item Monthly returns heatmap with calendar layout.
-\end{enumerate}
+\texttt{Data.plots.snapshot()} renders a three-panel dashboard with the cumulative
+returns (on a linear or logarithmic scale), the drawdowns, and the monthly
+returns.  Further methods draw single charts, among them \texttt{drawdown},
+\texttt{histogram}, \texttt{monthly\_heatmap}, \texttt{rolling\_sharpe},
+\texttt{rolling\_beta} and \texttt{montecarlo}.
 
 \subsection{Portfolio Plots}
 
-\texttt{PortfolioPlots} exposes the following charts.
+\texttt{Portfolio.plots} offers the following charts.
 
 \begin{center}
 \begin{tabular}{@{}ll@{}}
 \toprule
 Method & Description \\
 \midrule
-\texttt{snapshot(log\_scale)} & NAV overlay with drawdown subplot \\
+\texttt{snapshot(log\_scale)} & NAV, tilt and timing, with a drawdown panel \\
 \texttt{rolling\_sharpe\_plot(window)} & Time series of $\mathrm{SR}_t^{(w)}$ \\
 \texttt{rolling\_volatility\_plot(window)} & Time series of $\sigma_t^{(w)}$ \\
 \texttt{annual\_sharpe\_plot()} & Per-year Sharpe ratio bar chart \\
-\texttt{monthly\_returns\_heatmap()} & Calendar-style return heat map \\
-\texttt{correlation\_heatmap()} & Cross-instrument correlation matrix \\
-\texttt{lead\_lag\_ir\_plot(start, end)} & IR as a function of signal lag $\ell$ \\
-\texttt{lagged\_performance\_plot(lags)} & Cumulative NAV for each lag $\ell$ \\
-\texttt{smoothed\_holdings\_performance\_plot()} & Smoothed position PnL \\
-\texttt{trading\_cost\_impact\_plot(max\_bps)} & Metric decay vs.\ cost sweep \\
+\texttt{monthly\_returns\_heatmap()} & Heat map of returns by year and month \\
+\texttt{correlation\_heatmap()} & Correlation of the assets and the portfolio \\
+\texttt{lead\_lag\_ir\_plot(start, end)} & Sharpe ratio for each lag $\ell$ \\
+\texttt{lagged\_performance\_plot(lags)} & NAV for each lag $\ell$ \\
+\texttt{smoothed\_holdings\_performance\_plot()} & NAV with smoothed positions \\
+\texttt{trading\_cost\_impact\_plot(max\_bps)} & Sharpe ratio for a range of costs \\
+\texttt{group\_attribution\_plot(groups)} & Contribution or active effects by group \\
 \bottomrule
 \end{tabular}
 \end{center}
 
 \paragraph{Lead-lag analysis.}
-Given a position matrix $w_{i,t}$ derived from a signal, the lead-lag IR plot
-re-evaluates portfolio performance under a lag of $\ell \in \{0,1,\ldots,L\}$
-days, replacing $w_{i,t}$ with $w_{i,t-\ell}$.  A sharp degradation at small
-lags confirms that the strategy's edge is genuinely predictive rather than
-capacity-constrained by execution timing.
+\texttt{Portfolio.lag(n)} holds the same units $n$ rows later, which shows what a
+delayed execution would have cost.  The lead-lag chart repeats this for a range of
+lags.  A Sharpe ratio that falls quickly with the lag belongs to a strategy that
+depends on fast execution.  Negative lags use positions before they were known
+and only serve as a comparison.
+
+\subsection{Rendering}
+
+Charts are Plotly figures by default.  \texttt{set\_plot\_backend("matplotlib")}
+or the argument \texttt{backend="matplotlib"} draws them with matplotlib instead,
+which is an optional dependency.
 
 \subsection{HTML Reports}
 
-Both \texttt{Portfolio} and \texttt{Data} expose a \texttt{.report} (or
-\texttt{.reports}) facade.  Calling \texttt{.to\_html(title)} produces a
-self-contained HTML file—embedding all Plotly charts inline as JavaScript—that
-can be shared without external dependencies.
+\texttt{Portfolio.report.to\_html(title, path)} and \texttt{Data.reports.full()}
+produce an HTML page with the metrics and charts.  The page is a single file.  It
+loads the Plotly library from the internet, so its charts need a connection when
+it is opened.  \texttt{Data.reports.metrics()} returns the table of metrics as a
+DataFrame.
 
 % ==========================================================================
 \section{Annualisation and Frequency Detection}
 \label{sec:annualisation}
 % ==========================================================================
 
-All ratio metrics require a value for $f$, the number of periods per year.
-jQuantStats infers $f$ automatically from the median observed gap between
-consecutive timestamps in the return series according to the following table.
+Annualised metrics need the number of periods per year.  jQuantStats measures it
+in the dates instead of asking for a frequency.  With the mean gap $\bar\delta$
+between consecutive rows in days,
+\begin{equation}
+  f_N = \frac{365}{\bar\delta}.
+\end{equation}
 
 \begin{center}
-\begin{tabular}{@{}lc@{}}
+\begin{tabular}{@{}lr@{}}
 \toprule
-Detected frequency & $f$ \\
+Dates & $f_N$ \\
 \midrule
-Daily         & 252 \\
-Weekly        & 52  \\
-Bi-weekly     & 26  \\
-Monthly       & 12  \\
-Quarterly     & 4   \\
-Annual        & 1   \\
+Every calendar day     & 365.0 \\
+Monday to Friday       & 260.7 \\
+Weekly                 & 52.1  \\
+Monthly                & 12.0  \\
+Quarterly              & 4.0   \\
+Annual                 & 1.0   \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-The caller may override $f$ by passing \texttt{periods=} to any method that
-accepts it.  When computing rolling statistics, the same $f$ is used for
-annualisation inside each window.
+An exchange calendar with about 252 trading days per year gives about 252,
+because its holidays widen the mean gap.  Data without dates is treated as
+daily, with $f_N = 252$.
+
+A series can have rows without a return, for example on weekends.  Metrics that
+scale the mean or the standard deviation then use the number of \emph{returns}
+per year,
+\begin{equation}
+  f = f_N\,\frac{T-1}{N-1},
+\end{equation}
+so empty rows do not change the Sharpe ratio.  The CAGR, Calmar and Treynor
+ratios depend on the length of the track record and use $f_N$ and $N$.
+
+The caller may set the number explicitly with \texttt{periods} or, in some
+methods, \texttt{periods\_per\_year}.  The rolling metrics use the same $f$ in every
+window.
 
 \begin{remark}
-Using 252 trading days rather than 365 calendar days is standard practice in
-equity portfolio analytics.  Practitioners working with futures or FX returns
-that accrue daily over weekends may wish to override to~365.
+Other tools often assume 252.  Pass \texttt{periods=252} to compare results.
 \end{remark}
 
 % ==========================================================================
@@ -710,82 +867,59 @@ that accrue daily over weekends may wish to override to~365.
 \label{sec:usage}
 % ==========================================================================
 
-The following listing demonstrates a representative workflow: loading data,
-constructing a \texttt{Portfolio}, inspecting key metrics, running attribution,
-and saving an HTML report.
+The following listing shows a representative workflow.  Metrics are
+returned as a dictionary with one value per series; for a portfolio the only key is
+\texttt{"returns"}.
 
 \begin{lstlisting}[caption={Complete usage example.}]
 import polars as pl
-from jquantstats import Portfolio, CostModel
+from jquantstats import CostModel, Data, Portfolio
 
-# ------------------------------------------------------------------ #
-# 1. Load price and position data (example: two instruments)         #
-# ------------------------------------------------------------------ #
+# 1. Prices and signed cash positions, columns: date, AAPL, XOM
 prices = pl.read_csv("prices.csv", try_parse_dates=True)
-# prices has columns: ["Date", "AAPL", "MSFT"]
-
 positions = pl.read_csv("positions.csv", try_parse_dates=True)
-# positions has columns: ["Date", "AAPL", "MSFT"]
-# values are signed cash notionals in GBP
 
-# ------------------------------------------------------------------ #
-# 2. Construct the Portfolio with a 5 bps/side cost model            #
-# ------------------------------------------------------------------ #
+# 2. A portfolio with a cost of 5 basis points of turnover
 pf = Portfolio.from_cash_position(
     prices=prices,
     cash_position=positions,
     aum=10_000_000,
-    cost_bps=5.0,          # 5 bps of AUM per unit of one-way turnover
+    cost_model=CostModel.turnover_bps(5.0),
 )
 
-# ------------------------------------------------------------------ #
-# 3. Inspect summary statistics                                       #
-# ------------------------------------------------------------------ #
+# 3. Statistics
 print(pf.stats.summary())
+print("Sharpe  :", pf.stats.sharpe()["returns"])
+print("Sortino :", pf.stats.sortino()["returns"])
+print("Calmar  :", pf.stats.calmar()["returns"])
+print("Max DD  :", pf.stats.max_drawdown()["returns"])
+print("CVaR 5% :", pf.stats.conditional_value_at_risk()["returns"])
 
-# ------------------------------------------------------------------ #
-# 4. Risk-adjusted ratios                                             #
-# ------------------------------------------------------------------ #
-print("Sharpe     :", round(pf.stats.sharpe(), 3))
-print("Sortino    :", round(pf.stats.sortino(), 3))
-print("Calmar     :", round(pf.stats.calmar(), 3))
-print("Max DD     :", round(pf.stats.max_drawdown(), 4))
-print("CVaR 5%    :", round(pf.stats.conditional_value_at_risk(), 4))
-print("Kelly      :", round(pf.stats.kelly_criterion(), 4))
+# 4. The Sharpe ratio after costs, and its reliability
+net = pf.as_data(pf.cost_adjusted_returns())
+print("Net     :", net.stats.sharpe()["returns"])
+print("PSR     :", net.stats.probabilistic_sharpe_ratio()["returns"])
+deflated = net.stats.deflated_sharpe_ratio(n_trials=20)
+print("DSR     :", deflated["returns"])
 
-# ------------------------------------------------------------------ #
-# 5. Benchmark attribution (if a benchmark is available)             #
-# ------------------------------------------------------------------ #
-bench = pl.read_csv("sp500.csv", try_parse_dates=True)["Return"]
-d = pf.data  # bridge to Data API
-d_with_bench = d.__class__.from_returns(d.returns, benchmark=bench)
-print("Alpha      :", round(d_with_bench.stats.greeks()["alpha"], 4))
-print("Beta       :", round(d_with_bench.stats.greeks()["beta"], 4))
-print("IR         :", round(d_with_bench.stats.information_ratio(), 3))
+# 5. Comparison with a benchmark, columns: date, SPX
+benchmark = pl.read_csv("benchmark.csv", try_parse_dates=True)
+returns = pf.returns.select("date", "returns")
+d = Data.from_returns(returns, benchmark=benchmark)
+print("Greeks  :", d.stats.greeks()["returns"])
+print("IR      :", d.stats.information_ratio(annualise=True)["returns"])
 
-# ------------------------------------------------------------------ #
-# 6. Tilt / Timing decomposition                                      #
-# ------------------------------------------------------------------ #
-tilt, timing = pf.tilt, pf.timing
-print("Tilt Sharpe  :", round(tilt.stats.sharpe(), 3))
-print("Timing Sharpe:", round(timing.stats.sharpe(), 3))
+# 6. Attribution over time and by group
+print("Tilt    :", pf.tilt.stats.sharpe()["returns"])
+print("Timing  :", pf.timing.stats.sharpe()["returns"])
+sectors = {"AAPL": "Technology", "XOM": "Energy"}
+print(pf.group_attribution_summary(sectors))
 
-# ------------------------------------------------------------------ #
-# 7. Turnover summary                                                 #
-# ------------------------------------------------------------------ #
+# 7. Turnover, charts and report
 print(pf.turnover_summary())
-
-# ------------------------------------------------------------------ #
-# 8. Interactive plots                                                #
-# ------------------------------------------------------------------ #
-pf.plots.snapshot().show()
-pf.plots.rolling_sharpe_plot(window=63).show()
-pf.plots.trading_cost_impact_plot(max_bps=20).show()
-
-# ------------------------------------------------------------------ #
-# 9. Save self-contained HTML report                                  #
-# ------------------------------------------------------------------ #
-pf.report.save("strategy_report.html", title="My Strategy")
+pf.plots.snapshot().write_html("snapshot.html")
+pf.plots.trading_cost_impact_plot(max_bps=20).write_html("costs.html")
+pf.report.to_html(title="My Strategy", path="report.html")
 \end{lstlisting}
 
 % ==========================================================================
@@ -805,10 +939,17 @@ engine for the columnar operations that dominate portfolio analytics.
 \subsection{Narwhals Boundary Layer}
 
 Although the core is Polars-native, some users maintain existing pipelines in
-pandas.  The Narwhals boundary layer allows both pandas \texttt{DataFrame}s
-and Polars \texttt{DataFrame}s to be passed to factory methods.  Internally,
-the library immediately converts to Polars for all computations; the
-abstraction adds negligible overhead.
+pandas.  \texttt{Data.from\_returns} and \texttt{Data.from\_prices} accept pandas
+and Polars frames through Narwhals and convert them to Polars.  \texttt{Portfolio}
+expects Polars frames.
+
+\subsection{Errors Instead of Wrong Numbers}
+
+A wrong statistic looks as plausible as a right one.  Inputs that have no clear
+meaning therefore raise an error with a hint on how to correct them: assets that
+do not match, dates that the prices do not have, a missing price for an asset that
+is held, or a portfolio that has lost its whole capital.  A metric that is
+undefined, such as the Sharpe ratio of constant returns, is NaN.
 
 \subsection{Limitations}
 
@@ -817,13 +958,14 @@ abstraction adds negligible overhead.
     portfolios or FX hedging.  All cash flows are assumed to be denominated
     in a single base currency.
   \item \textbf{Linear cost models only.}  Market impact models (e.g.\
-    Almgren–Chriss) and non-linear fee schedules are not yet implemented.
+    Almgren--Chriss) and non-linear fee schedules are not yet implemented.
   \item \textbf{No live data integration.}  jQuantStats is a purely offline
     analytics library.  Real-time data feeds must be managed by the caller.
-  \item \textbf{Parametric VaR.}  The Cornish–Fisher expansion is an
-    approximation that may understate tail risk for highly non-Gaussian
-    return distributions.  Historical or Monte Carlo simulation-based VaR
-    is not implemented.
+  \item \textbf{Normal VaR.}  The Value at Risk assumes normally distributed
+    returns and can understate the risk of rare losses.  For the Expected
+    Shortfall a historical estimate is available.
+  \item \textbf{Costs of the first position.}  The two cost models charge changes
+    of a position, not its opening on the first day.
 \end{itemize}
 
 % ==========================================================================
@@ -831,20 +973,17 @@ abstraction adds negligible overhead.
 \label{sec:conclusion}
 % ==========================================================================
 
-jQuantStats provides a modern, type-safe, and performant foundation for
-portfolio analytics in Python.  By adopting Polars as the compute backend,
-Plotly as the visualisation layer, and a clean two-class public API, it
-addresses the limitations of the previous generation of pandas-based tools
-while retaining full compatibility via the Narwhals boundary layer.
+jQuantStats provides a type-safe foundation for portfolio analytics in Python,
+with Polars for the computation and two entry points, one for positions and one
+for returns.
 
-The mathematical definitions in Section~\ref{sec:stats} give practitioners
-an unambiguous reference for the precise computation of each metric.  The
-Brinson-style tilt/timing decomposition in Section~\ref{sec:attribution} and
-the two-factor cost model in Section~\ref{sec:costs} extend the library beyond
-simple performance measurement into attribution and cost analysis.
+The definitions in Section~\ref{sec:stats} describe what the library computes, so
+that a number in a report can be reproduced by hand.  Starting from positions
+instead of returns makes further questions possible: what a delayed execution
+costs, which part of the result comes from timing, which group of assets
+contributed, and at which trading cost the strategy stops working.
 
-Future development priorities include multi-currency support, non-linear cost
-modelling, and expanded factor attribution capabilities.
+Possible future work includes several currencies and non-linear cost models.
 
 % ==========================================================================
 % Bibliography
@@ -860,39 +999,48 @@ modelling, and expanded factor attribution capabilities.
 \section{API Quick Reference}
 \label{app:api}
 
-\subsection{Portfolio — Key Properties and Methods}
+\subsection{Portfolio --- Key Properties and Methods}
 
-\begin{longtable}{@{}p{5.5cm}p{8.5cm}@{}}
+\begingroup\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{7.9cm}>{\raggedright\arraybackslash}p{7.3cm}@{}}
 \toprule
 Property / Method & Description \\
 \midrule
 \endhead
+\texttt{.lag(n)} & The same units held $n$ rows later \\
+\texttt{.smoothed\_holding(n)} & Units averaged over $n+1$ rows \\
+\texttt{.units}, \texttt{.weights} & Units held and weights \\
 \texttt{.profits} & Per-instrument daily PnL DataFrame \\
 \texttt{.profit} & Aggregate daily PnL series \\
-\texttt{.nav\_accumulated} & Linearly accumulated NAV series \\
-\texttt{.nav\_compounded} & Compounded NAV series \\
+\texttt{.nav\_accumulated} & AUM plus the sum of the profits, $V_t$ \\
+\texttt{.nav\_compounded} & AUM times the compounded returns \\
 \texttt{.returns} & Daily return series \\
 \texttt{.monthly} & Monthly return series \\
 \texttt{.drawdown} & Drawdown series \\
 \texttt{.highwater} & High-water mark series \\
-\texttt{.tilt} & Tilt return stream (Data object) \\
-\texttt{.timing} & Timing return stream (Data object) \\
-\texttt{.tilt\_timing\_decomp()} & Full Brinson decomposition table \\
-\texttt{.turnover} & Daily one-way turnover series \\
+\texttt{.tilt} & Portfolio with the average positions \\
+\texttt{.timing} & Portfolio with the deviations from the average \\
+\texttt{.tilt\_timing\_decomp} & NAVs of the portfolio, tilt and timing \\
+\texttt{.group\_attribution(groups)} & Attribution by group and day \\
+\texttt{.group\_attribution\_summary(groups)} & Attribution by group over the whole period \\
+\texttt{.turnover} & Traded value over the capital base, per day \\
 \texttt{.turnover\_weekly} & Weekly aggregate turnover \\
 \texttt{.turnover\_summary()} & Summary statistics of turnover \\
-\texttt{.cost\_adjusted\_returns()} & Net-of-cost return series \\
-\texttt{.trading\_cost\_impact(max\_bps)} & Metric table across cost sweep \\
-\texttt{.correlation()} & Cross-instrument return correlation matrix \\
+\texttt{.net\_cost\_nav} & NAV after per-unit costs (Model~A) \\
+\texttt{.cost\_adjusted\_returns()} & Returns after turnover costs (Model~B) \\
+\texttt{.trading\_cost\_impact(max\_bps)} & Sharpe ratio for costs from 0 to \texttt{max\_bps} \\
+\texttt{.correlation(frame)} & Correlation of the assets and the portfolio \\
 \texttt{.stats} & Stats facade (see below) \\
 \texttt{.plots} & Plots facade (see Section~\ref{sec:plots}) \\
 \texttt{.report} & Report facade \\
 \bottomrule
 \end{longtable}
+\endgroup
 
-\subsection{Stats Facade — Key Methods}
+\subsection{Stats Facade --- Key Methods}
 
-\begin{longtable}{@{}p{5.5cm}p{8.5cm}@{}}
+\begingroup\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{7.9cm}>{\raggedright\arraybackslash}p{7.3cm}@{}}
 \toprule
 Method & Returns \\
 \midrule
@@ -900,7 +1048,7 @@ Method & Returns \\
 \texttt{.summary()} & Comprehensive statistics DataFrame \\
 \midrule
 \multicolumn{2}{@{}l@{}}{\textit{Return metrics}} \\
-\texttt{.avg\_return()} & Mean period return \\
+\texttt{.avg\_return()} & Mean of the non-zero returns \\
 \texttt{.avg\_win()} & Mean positive-period return \\
 \texttt{.avg\_loss()} & Mean negative-period return \\
 \texttt{.best()} & Best single-period return \\
@@ -908,43 +1056,45 @@ Method & Returns \\
 \texttt{.comp()} & Compound cumulative return \\
 \texttt{.geometric\_mean()} & Geometric mean period return \\
 \texttt{.cagr()} & Compound annual growth rate \\
-\texttt{.ghpr()} & Geometric holding period return \\
 \texttt{.expected\_return(aggregate)} & Expected return (optionally aggregated) \\
-\texttt{.win\_rate()} & Fraction of positive-return periods \\
+\texttt{.win\_rate()} & Share of winning periods among the non-zero returns \\
 \texttt{.payoff\_ratio()} & Avg win / avg loss \\
 \texttt{.profit\_factor()} & Gross profit / gross loss \\
-\texttt{.gain\_to\_pain\_ratio()} & Cumulative return / sum of losses \\
-\texttt{.exposure()} & Fraction of non-zero return periods \\
+\texttt{.gain\_to\_pain\_ratio()} & Sum of returns / sum of losses \\
+\texttt{.exposure()} & Share of rows with a non-zero return \\
 \midrule
 \multicolumn{2}{@{}l@{}}{\textit{Risk and volatility}} \\
-\texttt{.volatility(series, periods, annualize)} & Realised annualised volatility \\
-\texttt{.value\_at\_risk(series, sigma, alpha)} & Cornish--Fisher VaR \\
-\texttt{.conditional\_value\_at\_risk()} & Expected Shortfall \\
-\texttt{.kelly\_criterion()} & Optimal Kelly fraction \\
+\texttt{.volatility(periods, annualize)} & Realised annualised volatility \\
+\texttt{.value\_at\_risk(sigma, alpha)} & Value at Risk of a fitted normal distribution \\
+\texttt{.conditional\_value\_at\_risk()} & Expected Shortfall, parametric or historical \\
+\texttt{.kelly\_criterion()} & Kelly fraction from win rate and payoff ratio \\
 \texttt{.tail\_ratio(cutoff)} & Ratio of upper to lower tail \\
 \texttt{.skew()} & Return distribution skewness \\
 \texttt{.kurtosis()} & Return distribution excess kurtosis \\
-\texttt{.outliers(quantile)} & Return outlier periods \\
-\texttt{.remove\_outliers(quantile)} & Return series with outliers removed \\
-\texttt{.outlier\_win\_ratio(quantile)} & Fraction of returns above upper quantile \\
-\texttt{.outlier\_loss\_ratio(quantile)} & Fraction of returns below lower quantile \\
+\texttt{.outliers(quantile)} & Returns above the quantile \\
+\texttt{.remove\_outliers(quantile)} & Returns below the quantile \\
+\texttt{.outlier\_win\_ratio(quantile)} & Upper quantile / mean of the gains \\
+\texttt{.outlier\_loss\_ratio(quantile)} & Lower quantile / mean of the losses \\
 \midrule
 \multicolumn{2}{@{}l@{}}{\textit{Drawdown}} \\
-\texttt{.max\_drawdown(series)} & Maximum drawdown \\
-\texttt{.max\_drawdown\_duration()} & Duration of worst drawdown \\
-\texttt{.avg\_drawdown(series)} & Mean drawdown over underwater periods \\
+\texttt{.max\_drawdown()} & Maximum drawdown, as a negative number \\
+\texttt{.max\_drawdown\_duration()} & Longest drawdown in calendar days \\
+\texttt{.avg\_drawdown()} & Mean drawdown over underwater periods, negative \\
 \texttt{.drawdown\_details()} & Per-drawdown-period table per asset \\
-\texttt{.calmar(series, periods)} & Calmar ratio \\
-\texttt{.recovery\_factor(series)} & Total return / max drawdown \\
+\texttt{.calmar(periods)} & Calmar ratio \\
+\texttt{.recovery\_factor()} & Sum of returns / maximum drawdown \\
+\texttt{.conditional\_drawdown\_at\_risk()} & Mean of the deepest drawdowns \\
 \midrule
 \multicolumn{2}{@{}l@{}}{\textit{Risk-adjusted ratios}} \\
-\texttt{.sharpe(series, periods)} & Annualised Sharpe ratio \\
-\texttt{.sharpe\_variance()} & Asymptotic variance of Sharpe estimate \\
-\texttt{.probabilistic\_sharpe\_ratio(sr*)} & Probabilistic Sharpe ratio \\
+\texttt{.sharpe(periods)} & Annualised Sharpe ratio \\
+\texttt{.sharpe\_variance()} & Variance of the annualised Sharpe ratio \\
+\texttt{.probabilistic\_sharpe\_ratio()} & Probabilistic Sharpe ratio against zero \\
+\texttt{.deflated\_sharpe\_ratio(n\_trials)} & Sharpe ratio corrected for the number of trials \\
+\texttt{.min\_track\_record\_length()} & Returns needed for a significant Sharpe ratio \\
 \texttt{.probabilistic\_sortino\_ratio()} & Probabilistic Sortino ratio \\
 \texttt{.probabilistic\_adjusted\_sortino\_ratio()} & Probabilistic adjusted Sortino ratio \\
 \texttt{.probabilistic\_ratio(base)} & Generalised probabilistic ratio \\
-\texttt{.sortino(series, periods)} & Annualised Sortino ratio \\
+\texttt{.sortino(periods)} & Annualised Sortino ratio \\
 \texttt{.adjusted\_sortino()} & Sortino / $\sqrt{2}$ \\
 \texttt{.smart\_sharpe()} & Sharpe with autocorrelation penalty \\
 \texttt{.smart\_sortino()} & Sortino with autocorrelation penalty \\
@@ -956,11 +1106,12 @@ Method & Returns \\
 \texttt{.cpc\_index()} & CPC Index \\
 \midrule
 \multicolumn{2}{@{}l@{}}{\textit{Benchmark and factor analytics}} \\
-\texttt{.information\_ratio()} & Information ratio vs benchmark \\
-\texttt{.greeks()} & Dict with alpha and beta \\
-\texttt{.r\_squared(series, bench)} & $R^2$ of return regression \\
-\texttt{.up\_capture()} & Return capture during up-market periods \\
-\texttt{.down\_capture()} & Return capture during down-market periods \\
+\texttt{.information\_ratio()} & Information ratio, not annualised by default \\
+\texttt{.factor\_regression(factors)} & Alpha, betas and $t$-statistics \\
+\texttt{.greeks()} & Annualised alpha, and beta \\
+\texttt{.r\_squared(benchmark)} & $R^2$ of return regression \\
+\texttt{.up\_capture(benchmark)} & Return capture during up-market periods \\
+\texttt{.down\_capture(benchmark)} & Return capture during down-market periods \\
 \midrule
 \multicolumn{2}{@{}l@{}}{\textit{Autocorrelation and serial dependence}} \\
 \texttt{.autocorr(lag)} & Pearson autocorrelation at lag $\ell$ \\
@@ -971,11 +1122,17 @@ Method & Returns \\
 \texttt{.hhi\_positive()} & HHI concentration of gains \\
 \texttt{.hhi\_negative()} & HHI concentration of losses \\
 \midrule
+\multicolumn{2}{@{}l@{}}{\textit{Monte Carlo simulation}} \\
+\texttt{.montecarlo(n, period, seed)} & Simulated compound returns \\
+\texttt{.montecarlo\_sharpe(...)} & Simulated Sharpe ratios \\
+\texttt{.montecarlo\_drawdown(...)} & Simulated maximum drawdowns \\
+\texttt{.montecarlo\_cagr(...)} & Simulated growth rates \\
+\midrule
 \multicolumn{2}{@{}l@{}}{\textit{Rolling analytics}} \\
-\texttt{.rolling\_sharpe(window)} & Rolling Sharpe ratio series \\
-\texttt{.rolling\_sortino(window)} & Rolling Sortino ratio series \\
-\texttt{.rolling\_volatility(window)} & Rolling volatility series \\
-\texttt{.rolling\_greeks(window)} & Rolling alpha/beta vs benchmark \\
+\texttt{.rolling\_sharpe(rolling\_period)} & Rolling Sharpe ratio series \\
+\texttt{.rolling\_sortino(rolling\_period)} & Rolling Sortino ratio series \\
+\texttt{.rolling\_volatility(rolling\_period)} & Rolling volatility series \\
+\texttt{.rolling\_greeks(rolling\_period)} & Rolling alpha/beta vs benchmark \\
 \midrule
 \multicolumn{2}{@{}l@{}}{\textit{Period breakdown}} \\
 \texttt{.monthly\_returns(eoy, compounded)} & Per-month return table \\
@@ -985,16 +1142,17 @@ Method & Returns \\
 \texttt{.compare(aggregate)} & Strategy vs benchmark return table \\
 \bottomrule
 \end{longtable}
+\endgroup
 
-\subsection{CostModel — Factory Methods}
+\subsection{CostModel --- Factory Methods}
 
 \begin{center}
-\begin{tabular}{@{}p{5.5cm}p{8.5cm}@{}}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{7.9cm}>{\raggedright\arraybackslash}p{7.3cm}@{}}
 \toprule
 Factory & Description \\
 \midrule
-\texttt{CostModel.per\_unit(c)} & £$c$ per share traded (Model A) \\
-\texttt{CostModel.turnover\_bps(c)} & $c$ bps of AUM per unit of one-way turnover (Model B) \\
+\texttt{CostModel.per\_unit(c)} & $c$ per unit traded, in the currency of the prices (Model A) \\
+\texttt{CostModel.turnover\_bps(c)} & $c$ basis points of the traded value (Model B) \\
 \bottomrule
 \end{tabular}
 \end{center}
