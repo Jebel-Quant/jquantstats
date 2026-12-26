@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from jquantstats._periods import resolve_periods
-from jquantstats._windows import undefined_if_constant
+from jquantstats._windows import rolling_alpha_beta, rolling_mean, rolling_std, undefined_if_constant
 from jquantstats.exceptions import NoBenchmarkError
 
 from .._spec import Axis, BarSeries, Dash, FigureSpec, HoverSpec, LineSeries, Panel, RefLine, TickFormat
@@ -82,7 +82,8 @@ def rolling_beta_expr(asset: str, bench_col: str, window: int) -> pl.Expr:
     """Trailing-window OLS beta of *asset* against *bench_col*.
 
     Beta is ``cov(asset, bench) / var(bench)``, expanded into rolling means so
-    the whole estimate is a single Polars expression.
+    the whole estimate is a single Polars expression. Only rows on which both
+    have a return are used.
 
     Args:
         asset: Asset column name.
@@ -94,12 +95,8 @@ def rolling_beta_expr(asset: str, bench_col: str, window: int) -> pl.Expr:
         constant benchmark.
 
     """
-    mean_x = pl.col(asset).rolling_mean(window_size=window)
-    mean_y = pl.col(bench_col).rolling_mean(window_size=window)
-    mean_xy = (pl.col(asset) * pl.col(bench_col)).rolling_mean(window_size=window)
-    mean_y2 = (pl.col(bench_col) ** 2).rolling_mean(window_size=window)
-    beta = (mean_xy - mean_x * mean_y) / (mean_y2 - mean_y**2)
-    return undefined_if_constant(beta, bench_col, window).alias("beta")
+    _, beta = rolling_alpha_beta(asset, bench_col, window)
+    return beta.alias("beta")
 
 
 def _metric_lines(
@@ -158,10 +155,8 @@ def rolling_sharpe_spec(data: DataLike, rolling_period: int, periods_per_year: f
     rolling = df.with_columns(
         [
             undefined_if_constant(
-                pl.col(t).rolling_mean(window_size=rolling_period)
-                / pl.col(t).rolling_std(window_size=rolling_period)
-                * scale,
-                t,
+                rolling_mean(pl.col(t), rolling_period) / rolling_std(pl.col(t), rolling_period) * scale,
+                pl.col(t),
                 rolling_period,
             ).alias(t)
             for t in tickers
@@ -202,10 +197,8 @@ def rolling_sortino_spec(data: DataLike, rolling_period: int, periods_per_year: 
 
     exprs = []
     for t in tickers:
-        mean_r = pl.col(t).rolling_mean(window_size=rolling_period)
-        downside = (
-            pl.when(pl.col(t) < 0).then(pl.col(t) ** 2).otherwise(0.0).rolling_mean(window_size=rolling_period).sqrt()
-        )
+        mean_r = rolling_mean(pl.col(t), rolling_period)
+        downside = rolling_mean(pl.col(t).clip(upper_bound=0.0) ** 2, rolling_period).sqrt()
         exprs.append((mean_r / downside * scale).alias(t))
 
     rolling = df.with_columns(exprs)
@@ -242,7 +235,7 @@ def rolling_volatility_spec(
     df = data.all
     date_col, tickers = _split_columns(df)
 
-    rolling = df.with_columns([(pl.col(t).rolling_std(window_size=rolling_period) * scale).alias(t) for t in tickers])
+    rolling = df.with_columns([(rolling_std(pl.col(t), rolling_period) * scale).alias(t) for t in tickers])
 
     panel = Panel(
         lines=_metric_lines(rolling, date_col, tickers, "percent2"),

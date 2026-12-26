@@ -13,6 +13,7 @@ from jquantstats._protocol import DataLike
 
 from .._compounding import check_compoundable
 from .._periods import aggregate_periods, period_interval, period_return, require_dates, resolve_periods
+from .._windows import rolling_mean, rolling_std
 from ..exceptions import NonPositiveWindowError
 
 __all__ = ["DataUtils"]
@@ -105,8 +106,8 @@ class DataUtils:
         Divides each return by a lagged volatility estimate to avoid
         look-ahead bias: ``vol_adjusted_r_t = r_t / vol(r_{t-1})``.
 
-        By default the volatility estimate is
-        ``pl.Expr.rolling_std(window)``.  Pass *vol_estimator* to
+        By default the volatility estimate is the standard deviation of the
+        returns that exist in the last *window* rows.  Pass *vol_estimator* to
         override with any function that maps a ``pl.Expr`` to a
         ``pl.Expr`` (e.g. an EWMA standard deviation).
 
@@ -118,7 +119,7 @@ class DataUtils:
                 Defaults to ``60``.
             vol_estimator: A callable ``(pl.Expr) -> pl.Expr`` that
                 produces a volatility series from a returns expression.
-                Defaults to ``None`` (uses ``rolling_std(window)``).
+                Defaults to ``None`` (a rolling standard deviation).
 
         Returns:
             DataFrame with the same columns as the input returns, values
@@ -133,7 +134,7 @@ class DataUtils:
 
             def vol_estimator(expr: pl.Expr) -> pl.Expr:
                 """Return rolling standard deviation over *window*."""
-                return expr.rolling_std(window)
+                return rolling_std(expr, window)
 
         asset_cols = self._asset_cols()
         return self._combined().with_columns([pl.col(c) / vol_estimator(pl.col(c)).shift(1) for c in asset_cols])
@@ -171,8 +172,8 @@ class DataUtils:
         """Winsorise returns by clipping to within *n_sigma* rolling standard deviations.
 
         For each asset column, values outside
-        ``rolling_mean ± n_sigma * rolling_std`` (computed over *window*)
-        are clipped to the respective bound.
+        ``rolling_mean ± n_sigma * rolling_std`` (computed over the returns
+        that exist in the last *window* rows) are clipped to the respective bound.
 
         Args:
             window: Rolling lookback for mean and standard deviation.
@@ -196,8 +197,8 @@ class DataUtils:
         exprs = []
         for c in asset_cols:
             col = pl.col(c)
-            r_mean = col.rolling_mean(window).shift(1)
-            r_std = col.rolling_std(window).shift(1)
+            r_mean = rolling_mean(col, window).shift(1)
+            r_std = rolling_std(col, window).shift(1)
             lower = r_mean - n_sigma * r_std
             upper = r_mean + n_sigma * r_std
             exprs.append(col.clip(lower_bound=lower, upper_bound=upper).alias(c))

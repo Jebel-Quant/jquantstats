@@ -10,7 +10,7 @@ import polars as pl
 
 from .._compounding import check_compoundable
 from .._periods import resolve_periods
-from .._windows import undefined_if_constant
+from .._windows import in_full_window, rolling_alpha_beta, rolling_mean, rolling_std, undefined_if_constant
 from ..exceptions import NoBenchmarkError, NonPositiveWindowError
 from ._core import _to_float
 from ._drawdown import _DrawdownMixin
@@ -68,7 +68,7 @@ class _RollingStatsMixin:
             return self.all.select(
                 [pl.col(name) for name in self._data.date_col]
                 + [
-                    ((1.0 + pl.col(col)).log(math.e).rolling_std(window_size=window) * scale).alias(col)
+                    (rolling_std((1.0 + pl.col(col)).log(math.e), window) * scale).alias(col)
                     for col, _ in self._data.items()
                 ]
             )
@@ -79,16 +79,16 @@ class _RollingStatsMixin:
 
     @staticmethod
     def _pct_rank_series(s: pl.Series) -> float:
-        """Percentile rank of the last element among all elements (pandas average method).
+        """Percentile rank of the last price among all prices (pandas average method).
 
         Args:
-            s (pl.Series): Window of price values.
+            s (pl.Series): Window of price values, of which missing ones are left out.
 
         Returns:
-            float: Rank of s[-1] in [0, 100].
+            float: Rank of the last price in [0, 100].
 
         """
-        arr = s.to_numpy()
+        arr = s.drop_nulls().to_numpy()
         current = arr[-1]
         n = len(arr)
         below = float(np.sum(arr < current))
@@ -104,10 +104,12 @@ class _RollingStatsMixin:
         ``rank(pct=True)`` with ``method='average'``).
 
         Args:
-            window (int): Rolling window size. Defaults to 60.
+            window (int): Rolling window size in rows, of which those without a
+                return are left out. Defaults to 60.
 
         Returns:
-            pl.DataFrame: Date column(s) plus one percentile-rank column per asset.
+            pl.DataFrame: Date column(s) plus one percentile-rank column per
+                asset, null on rows without a return.
 
         Raises:
             ValueError: If window is not a positive integer.
@@ -122,8 +124,10 @@ class _RollingStatsMixin:
             ranked = prices.rolling_map(
                 function=self._pct_rank_series,
                 window_size=window,
-            ).alias(col)
-            cols.append(ranked)
+                min_samples=1,
+            )
+            full = in_full_window(pl.lit(ranked), pl.lit(prices), window)
+            cols.append(pl.when(pl.lit(prices).is_not_null()).then(full).alias(col))
 
         return self.all.select(cols)
 
@@ -152,9 +156,8 @@ class _RollingStatsMixin:
         scale = _annualization_factor(ppy)
         exprs: list[pl.Expr] = []
         for col, _ in self._data.items():
-            mean_ret = pl.col(col).rolling_mean(window_size=rolling_period)
-            negative_squared = pl.when(pl.col(col) < 0).then(pl.col(col) ** 2).otherwise(0.0)
-            downside = negative_squared.rolling_mean(window_size=rolling_period)
+            mean_ret = rolling_mean(pl.col(col), rolling_period)
+            downside = rolling_mean(pl.col(col).clip(upper_bound=0.0) ** 2, rolling_period)
             exprs.append(((mean_ret / downside.sqrt()) * scale).alias(col))
         return self.all.select([pl.col(name) for name in self._data.date_col] + exprs)
 
@@ -186,10 +189,8 @@ class _RollingStatsMixin:
             [pl.col(name) for name in self._data.date_col]
             + [
                 undefined_if_constant(
-                    pl.col(col).rolling_mean(window_size=actual_window)
-                    / pl.col(col).rolling_std(window_size=actual_window)
-                    * scale,
-                    col,
+                    rolling_mean(pl.col(col), actual_window) / rolling_std(pl.col(col), actual_window) * scale,
+                    pl.col(col),
                     actual_window,
                 ).alias(col)
                 for col, _ in self._data.items()
@@ -208,6 +209,7 @@ class _RollingStatsMixin:
         benchmark using a trailing window.  Beta is estimated via the standard
         OLS formula: ``cov(asset, bench) / var(bench)``.  Alpha is the
         per-period intercept annualised by multiplying by *periods_per_year*.
+        Only rows on which both the asset and the benchmark have a return are used.
 
         Args:
             rolling_period (int): Trailing window size. Defaults to 126.
@@ -234,24 +236,10 @@ class _RollingStatsMixin:
         all_df = self.all
         bench_col = benchmark or self._data.benchmark.columns[0]
 
-        w = rolling_period
         exprs: list[pl.Expr] = []
         for col, _ in self._data.items():
-            mean_x = pl.col(col).rolling_mean(window_size=w)
-            mean_y = pl.col(bench_col).rolling_mean(window_size=w)
-            mean_xy = (pl.col(col) * pl.col(bench_col)).rolling_mean(window_size=w)
-            mean_y2 = (pl.col(bench_col) ** 2).rolling_mean(window_size=w)
-
-            bench_var = mean_y2 - mean_y**2
-            bench_cov = mean_xy - mean_x * mean_y
-
-            # beta = cov(asset, bench) / var(bench); NaN when the benchmark is constant
-            beta = undefined_if_constant(bench_cov / bench_var, bench_col, w)
-            beta_expr = beta.alias(f"{col}_beta")
-            # alpha (per period) = mean(asset) - beta * mean(bench), annualised
-            alpha_expr = ((mean_x - beta * mean_y) * ppy).alias(f"{col}_alpha")
-
-            exprs.extend([beta_expr, alpha_expr])
+            alpha, beta = rolling_alpha_beta(col, bench_col, rolling_period)
+            exprs.extend([beta.alias(f"{col}_beta"), (alpha * ppy).alias(f"{col}_alpha")])
 
         return all_df.select([pl.col(name) for name in self._data.date_col] + exprs)
 
@@ -284,8 +272,5 @@ class _RollingStatsMixin:
         factor = _annualization_factor(actual_periods) if annualize else 1.0
         return self.all.select(
             [pl.col(name) for name in self._data.date_col]
-            + [
-                (pl.col(col).rolling_std(window_size=actual_window) * factor).alias(col)
-                for col, _ in self._data.items()
-            ]
+            + [(rolling_std(pl.col(col), actual_window) * factor).alias(col) for col, _ in self._data.items()]
         )
