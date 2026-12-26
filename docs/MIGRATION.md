@@ -414,6 +414,11 @@ time, such as `cagr`, `calmar`, `exposure` and `ulcer_index`, only count the row
 from its first to its last return. Missing returns in between count as time that
 has passed.
 
+Rolling metrics follow the same rule. A window counts rows, and its value is computed
+from the returns that exist in it. If the data has a row for every calendar day and
+no returns on weekends, a window of 126 rows therefore holds about 90 returns. Pass
+`null_strategy="drop"` to remove these rows, so that the window counts returns.
+
 > **Note:** in Polars, `null` (a missing entry, equivalent to pandas `NaN`)
 > and `NaN` (IEEE-754 "Not a Number") are distinct. jquantstats turns every `NaN`
 > in the data that you pass in into `null`, so both count as missing.
