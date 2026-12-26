@@ -241,7 +241,7 @@ def _chart_divs(pf: PortfolioLike) -> dict[str, str]:
     plots = pf.plots
     # Template variable, chart, and whether the chart needs a date column.
     charts: list[tuple[str, Callable[[], go.Figure], bool]] = [
-        ("snapshot_div", plots.snapshot, True),
+        ("snapshot_div", plots.snapshot, False),
         ("rolling_sharpe_div", plots.rolling_sharpe_plot, False),
         ("rolling_vol_div", plots.rolling_volatility_plot, False),
         ("annual_sharpe_div", plots.annual_sharpe_plot, True),

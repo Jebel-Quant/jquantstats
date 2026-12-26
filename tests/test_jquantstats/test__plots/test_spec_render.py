@@ -10,6 +10,7 @@ the properties it must *not* emit when a builder left them unset.
 from __future__ import annotations
 
 import json
+from datetime import date
 
 import plotly.graph_objects as go
 import polars as pl
@@ -347,7 +348,8 @@ def test_range_selector_can_be_suppressed() -> None:
 
 def test_range_selector_is_attached_by_default() -> None:
     """Date-axis charts get the 6m/1y/3y/YTD/All buttons."""
-    fig = render_plotly(_spec(Panel(lines=(_line(),))))
+    dates = pl.Series("date", [date(2024, 1, day) for day in (1, 2, 3)])
+    fig = render_plotly(_spec(Panel(lines=(_line(x=dates),))))
     assert json.loads(fig.to_json())["layout"]["xaxis"]["rangeselector"]["buttons"]
 
 

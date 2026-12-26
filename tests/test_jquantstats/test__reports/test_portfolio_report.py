@@ -426,5 +426,5 @@ def test_to_html_dateless_portfolio_explains_missing_charts(dateless_portfolio, 
     """Charts that need dates name the missing column, and nothing is logged."""
     html = dateless_portfolio.report.to_html()
     notice = f"Chart unavailable: {escape(str(MissingDateColumnError('prices')))}"
-    assert html.count(notice) == 3
+    assert html.count(notice) == 2
     assert not [r for r in caplog.records if r.name == _REPORT_LOGGER]

@@ -18,6 +18,7 @@ from typing import Any
 
 import plotly.graph_objects as go
 import plotly.io as pio
+import polars as pl
 from plotly.subplots import make_subplots
 
 from .._spec import (
@@ -34,6 +35,7 @@ from .._spec import (
     Panel,
     RefLine,
     TickFormat,
+    Values,
 )
 
 __all__ = ["render_plotly"]
@@ -72,17 +74,47 @@ _COLORSCALES: dict[ColorScale, list[list[float | str]] | str] = {
 _BAR_OUTLINE = {"width": 0}
 
 
-def _hovertemplate(hover: HoverSpec) -> str:
+def _is_row_numbers(x: Values | None) -> bool:
+    """Return whether the x-values of a series are numbers instead of dates.
+
+    Args:
+        x: The positions, or None if Plotly numbers the points.
+
+    Returns:
+        bool: True for numbers and for None.
+
+    """
+    return x is None or pl.Series(x).dtype.is_numeric()
+
+
+def _is_over_row_numbers(spec: FigureSpec) -> bool:
+    """Return whether all lines and bars of a chart are placed by numbers.
+
+    Args:
+        spec: The chart being rendered.
+
+    Returns:
+        bool: False if any of them has dates, or if there are none.
+
+    """
+    positions = [line.x for panel in spec.panels for line in panel.lines]
+    positions += [bar.x for panel in spec.panels for bar in panel.bars]
+    return bool(positions) and all(_is_row_numbers(x) for x in positions)
+
+
+def _hovertemplate(hover: HoverSpec, *, row_numbers: bool = False) -> str:
     """Build a Plotly hovertemplate from a structural hover description.
 
     Args:
         hover: What the tooltip should say.
+        row_numbers: Whether the heading shows a row number instead of a month.
 
     Returns:
         str: A hovertemplate string.
 
     """
-    header = "<b>%{x|%b %Y}</b><br>" if hover.date_header else ""
+    heading = "%{x}" if row_numbers else "%{x|%b %Y}"
+    header = f"<b>{heading}</b><br>" if hover.date_header else ""
     value = f"%{{{hover.axis}:{_D3_FORMATS[hover.value_format]}}}"
     extra = "<extra></extra>" if hover.hide_extra else ""
     return f"{header}{hover.label}: {hover.prefix}{value}{hover.suffix}{extra}"
@@ -123,7 +155,7 @@ def _scatter(line: LineSeries) -> go.Scatter:
 
     trace = go.Scatter(x=line.x, y=line.y, mode=mode, name=line.name, line=style, **fill, **grouping)
     if line.hover is not None:
-        trace.update(hovertemplate=_hovertemplate(line.hover))
+        trace.update(hovertemplate=_hovertemplate(line.hover, row_numbers=_is_row_numbers(line.x)))
     return trace
 
 
@@ -151,7 +183,7 @@ def _bar(bar: BarSeries) -> go.Bar:
 
     trace = go.Bar(x=bar.x, y=bar.y, name=bar.name, **styling)
     if bar.hover is not None:
-        trace.update(hovertemplate=_hovertemplate(bar.hover))
+        trace.update(hovertemplate=_hovertemplate(bar.hover, row_numbers=_is_row_numbers(bar.x)))
     return trace
 
 
@@ -410,7 +442,8 @@ def _apply_layout(fig: go.Figure, spec: FigureSpec) -> None:
 
     """
     if spec.chrome == "timeseries":
-        _apply_base_layout(fig, spec.title, height=spec.height, with_range_selector=spec.date_range_selector)
+        with_range_selector = spec.date_range_selector and not _is_over_row_numbers(spec)
+        _apply_base_layout(fig, spec.title, height=spec.height, with_range_selector=with_range_selector)
     elif spec.chrome == "panels":
         # Small multiples: the legend names the categories repeated in every
         # panel, so it sits a little clear of the subplot titles.

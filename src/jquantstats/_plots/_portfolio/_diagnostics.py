@@ -134,6 +134,9 @@ class _DiagnosticPlotsMixin:
         Returns:
             Figure: A calendar heatmap of monthly returns.
 
+        Raises:
+            DatesRequiredError: If the portfolio has no dates.
+
         """
         return render(monthly_returns_heatmap_spec(self._portfolio), backend)
 
