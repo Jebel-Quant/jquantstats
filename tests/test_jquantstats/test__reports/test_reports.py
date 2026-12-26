@@ -4,6 +4,7 @@ import logging
 import math
 from datetime import date, timedelta
 
+import numpy as np
 import plotly.graph_objects as go
 import polars as pl
 import pytest
@@ -664,7 +665,7 @@ def test_metrics_full_mode_greeks_raises(data):
             """Delegate to the wrapped Stats object."""
             return getattr(self._real, name)
 
-        def greeks(self) -> dict:
+        def greeks(self, periods_per_year: float | None = None) -> dict:
             """Always raise to simulate missing benchmark."""
             raise AttributeError("no benchmark")  # noqa: TRY003
 
@@ -765,7 +766,7 @@ def test_full_mode_unexpected_greeks_error_propagates(data):
             """Delegate every other attribute to the wrapped Stats object."""
             return getattr(self._real, name)
 
-        def greeks(self) -> dict:
+        def greeks(self, periods_per_year: float | None = None) -> dict:
             """Simulate a genuine bug in the beta/alpha computation."""
             raise ValueError("boom")
 
@@ -919,3 +920,17 @@ def test_avg_underwater_drawdown_row(data, reports):
     assert value == pytest.approx(100 * data.stats.avg_drawdown()["AAPL"])
     html = _metrics_table_html(df)
     assert f'<td class="metric-name">Avg Underwater Drawdown</td><td class="metric-value">{value:.2f}%</td>' in html
+
+
+@pytest.mark.parametrize("periods", [None, 100])
+def test_alpha_uses_the_periods_per_year(periods: int | None) -> None:
+    """The Alpha row is annualised with the number that is passed to the report (#1248)."""
+    dates = [date(2024, 1, 1) + timedelta(days=i) for i in range(60)]
+    values = np.random.default_rng(1).normal(0.0, 0.01, (60, 2))
+    data = Data.from_returns(
+        returns=pl.DataFrame({"date": dates, "A": values[:, 0]}),
+        benchmark=pl.DataFrame({"date": dates, "M": values[:, 1]}),
+    )
+    metrics = data.reports.metrics(mode="full", periods_per_year=periods)
+    alpha = metrics.filter(pl.col("Metric") == "Alpha")["A"].item()
+    assert alpha == pytest.approx(data.stats.greeks(periods_per_year=periods)["A"]["alpha"] * 100.0)
