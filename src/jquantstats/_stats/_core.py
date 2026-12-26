@@ -34,6 +34,8 @@ from typing import Any, Concatenate, ParamSpec, TypeVar, cast, overload
 
 import polars as pl
 
+from .._compounding import check_compoundable
+
 P = ParamSpec("P")
 R = TypeVar("R")
 
@@ -71,6 +73,7 @@ def _drawdown_series(series: pl.Series) -> pl.Series:
         >>> [round(x, 10) for x in _drawdown_series(pl.Series([-0.5, 0.1])).to_list()]
         [0.5, 0.45]
     """
+    check_compoundable(series)
     nav = (1.0 + series.cast(pl.Float64)).cum_prod()
     # Starting from the initial capital also keeps the division defined after a
     # -100 % return: hwm >= 1.0 throughout.

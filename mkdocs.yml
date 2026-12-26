@@ -29,6 +29,7 @@ nav:
     - Analytics Demo: notebooks/analytics_demo.html
     - Plots and Reports: notebooks/plots_and_reports.html
     - Portfolio Construction: notebooks/portfolio_construction.html
+    - Positions Step by Step: notebooks/positions_step_by_step.html
     - Risk Metrics: notebooks/risk_metrics.html
     - Monte Carlo: notebooks/monte_carlo.html
   - Reports:

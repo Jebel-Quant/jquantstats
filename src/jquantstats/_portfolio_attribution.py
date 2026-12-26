@@ -10,8 +10,10 @@ import polars as pl
 
 from . import _group_attribution as _ga
 from ._cache import cached_in_slot
+from ._portfolio_alignment import _align_to_prices
 from ._portfolio_base import _PortfolioMembers
-from .exceptions import RowCountMismatchError
+from ._portfolio_dates import _normalise_date_column
+from ._price_gaps import _fill_empty_positions
 
 if TYPE_CHECKING:
     from ._cost_model import CostModel
@@ -30,29 +32,35 @@ def _held(frame: pl.DataFrame, assets: list[str]) -> np.ndarray:
     return frame.select(pl.col(a).cast(pl.Float64).shift(1).fill_null(0.0) for a in assets).to_numpy()
 
 
-def _benchmark_holdings(weights: pl.DataFrame, assets: list[str], height: int) -> np.ndarray:
-    """Validate benchmark weights and return what the benchmark held over each period.
+def _benchmark_table(weights: pl.DataFrame, assets: list[str], prices: pl.DataFrame) -> pl.DataFrame:
+    """Validate benchmark weights and bring them to the rows of the prices.
 
     Args:
-        weights: Benchmark weights per asset; a date column is ignored, and
-            assets without a column get zero weight.
+        weights: Benchmark weights per asset. An asset without a column and an
+            empty value get zero weight.
         assets: The portfolio's assets.
-        height: The number of rows expected.
+        prices: The portfolio's prices. The dates of *weights* may be some of
+            their dates; without dates the two are paired by row.
 
     Returns:
-        The lagged weights, as from `_held`.
+        One row per row of *prices* and one column per asset, null on the dates
+        that *weights* skips, and with the date column if there is one.
 
     Raises:
-        RowCountMismatchError: If *weights* does not have *height* rows.
+        RowCountMismatchError: If one has no dates and the lengths differ.
+        DateMismatchError: If *weights* has a date that *prices* does not have.
         ValueError: If *weights* has columns that are not assets.
     """
-    if weights.height != height:
-        raise RowCountMismatchError(height, weights.height, "benchmark_weights")
-    columns = [c for c, dtype in weights.schema.items() if not dtype.is_temporal()]
+    weights = _normalise_date_column(weights, "benchmark_weights")
+    columns = [c for c, dtype in weights.schema.items() if c != "date" and not dtype.is_temporal()]
     unknown = [c for c in columns if c not in assets]
     if unknown:
         raise ValueError(f"benchmark_weights has columns that are not portfolio assets: {unknown}")  # noqa: TRY003
-    return _held(weights.with_columns(pl.lit(0.0).alias(a) for a in assets if a not in columns), assets)
+    filled = weights.with_columns(
+        (pl.col(a).cast(pl.Float64).fill_nan(None).fill_null(0.0) if a in columns else pl.lit(0.0)).alias(a)
+        for a in assets
+    )
+    return _align_to_prices(prices, filled, "benchmark_weights", carry_forward=False)
 
 
 class PortfolioAttributionMixin(_PortfolioMembers):
@@ -87,14 +95,30 @@ class PortfolioAttributionMixin(_PortfolioMembers):
             """Create a Portfolio directly from cash positions aligned with prices."""
             ...
 
+        @classmethod
+        def from_weights(
+            cls,
+            prices: pl.DataFrame,
+            weights: pl.DataFrame | pl.Expr,
+            aum: float,
+            cost_bps: float = 0.0,
+            compounding: bool = True,
+            annual_fee: float = 0.0,
+            max_gap: int = 0,
+        ) -> Self:
+            """Create a Portfolio that rebalances to target weights on sparse dates."""
+            ...
+
     @property
     @cached_in_slot("_tilt_cache")
     def tilt(self) -> Self:
         """Return the 'tilt' portfolio with constant average weights.
 
-        Computes the time-average of each asset's cash position (ignoring
-        nulls/NaNs) and builds a new Portfolio with those constant weights
-        applied across time. Prices and AUM are preserved.
+        Computes the time-average of each asset's cash position and builds a
+        new Portfolio with those constant weights applied across time, on
+        every day with a price. An empty position counts as zero in the
+        average, and days without a price are left out. Prices and AUM are
+        preserved.
 
         The result is cached after first access so repeated calls are O(1).
 
@@ -104,8 +128,8 @@ class PortfolioAttributionMixin(_PortfolioMembers):
             incorrect results because each thread stores the same deterministic
             value.
         """
-        const_position = self.cashposition.with_columns(
-            pl.col(col).drop_nulls().drop_nans().mean().alias(col) for col in self.assets
+        const_position = _fill_empty_positions(self.prices, self.cashposition).with_columns(
+            pl.col(col).mean() for col in self.assets
         )
         return type(self).from_cash_position(
             self.prices,
@@ -124,9 +148,14 @@ class PortfolioAttributionMixin(_PortfolioMembers):
         Constructs weights as original cash positions minus the tilt's
         constant positions, per asset. This isolates timing (alloc-demeaned)
         effects. Prices and AUM are preserved.
+
+        Before costs and fees, and without compounding, the profits of tilt
+        and timing add up to the portfolio's profit.
         """
         const_position = self.tilt.cashposition
-        position = self.cashposition.with_columns((pl.col(col) - const_position[col]).alias(col) for col in self.assets)
+        position = _fill_empty_positions(self.prices, self.cashposition).with_columns(
+            (pl.col(col) - const_position[col]).alias(col) for col in self.assets
+        )
         return type(self).from_cash_position(
             self.prices,
             position,
@@ -169,6 +198,27 @@ class PortfolioAttributionMixin(_PortfolioMembers):
 
     # ── Group attribution ─────────────────────────────────────────────────────
 
+    def _benchmark_holdings(self, weights: pl.DataFrame) -> np.ndarray:
+        """Return what the benchmark held over each period.
+
+        Args:
+            weights: Benchmark weights per asset. On dates they skip the
+                benchmark keeps its units, so that its weights drift with the
+                prices.
+
+        Returns:
+            The lagged weights, as from `_held`.
+
+        Raises:
+            RowCountMismatchError: If one frame has no dates and the lengths differ.
+            DateMismatchError: If *weights* has a date without prices.
+            ValueError: If *weights* has columns that are not assets.
+        """
+        table = _benchmark_table(weights, self.assets, self.prices)
+        if weights.height < self.prices.height:
+            table = type(self).from_weights(self.prices, table.select("date", *self.assets), aum=1.0).weights
+        return _held(table, self.assets)
+
     def _group_attribution_arrays(
         self, groups: Mapping[str, str], benchmark_weights: pl.DataFrame | None
     ) -> tuple[list[str], dict[str, np.ndarray]]:
@@ -185,15 +235,16 @@ class PortfolioAttributionMixin(_PortfolioMembers):
         Raises:
             ValueError: If an asset has no group, a group is named ``"cash"``,
                 or *benchmark_weights* has columns that are not assets.
-            RowCountMismatchError: If *benchmark_weights* and ``prices`` differ
-                in height.
+            RowCountMismatchError: If *benchmark_weights* or ``prices`` has no
+                dates and they differ in height.
+            DateMismatchError: If *benchmark_weights* has a date without prices.
+            RebalancePriceError: If *benchmark_weights* skips dates and a price
+                it needs is zero, negative or infinite.
         """
         assets = self.assets
         labels, membership = _ga.resolve_groups(assets, groups)
 
-        bench = (
-            None if benchmark_weights is None else _benchmark_holdings(benchmark_weights, assets, self.prices.height)
-        )
+        bench = None if benchmark_weights is None else self._benchmark_holdings(benchmark_weights)
 
         returns = self.prices.select(pl.col(a).pct_change().fill_null(0.0).fill_nan(0.0) for a in assets).to_numpy()
         returns[~np.isfinite(returns)] = 0.0
@@ -234,9 +285,12 @@ class PortfolioAttributionMixin(_PortfolioMembers):
         Args:
             groups: Group label for every asset. Keys for assets the portfolio
                 does not hold are ignored. ``"cash"`` is reserved.
-            benchmark_weights: Benchmark weight per asset and row, aligned with
-                ``prices``. Columns must be portfolio assets; assets missing
-                from it get zero weight. A date column is allowed and ignored.
+            benchmark_weights: Benchmark weight per asset and row. Columns must
+                be portfolio assets; an asset missing from it and an empty value
+                get zero weight. It may have fewer dates than ``prices``: on
+                the others the benchmark keeps its units, as in `from_weights`,
+                so its weights drift with the prices. Before the first row it
+                holds cash. Without dates it needs one row per price.
 
         Returns:
             pl.DataFrame: One row per period and group (cash last), with the
@@ -248,8 +302,11 @@ class PortfolioAttributionMixin(_PortfolioMembers):
         Raises:
             ValueError: If an asset has no group, a group is named ``"cash"``,
                 or *benchmark_weights* has columns that are not assets.
-            RowCountMismatchError: If *benchmark_weights* and ``prices`` differ
-                in height.
+            RowCountMismatchError: If *benchmark_weights* or ``prices`` has no
+                dates and they differ in height.
+            DateMismatchError: If *benchmark_weights* has a date without prices.
+            RebalancePriceError: If *benchmark_weights* skips dates and a price
+                it needs is zero, negative or infinite.
 
         Note:
             Within a long/short group whose net weight is close to zero the

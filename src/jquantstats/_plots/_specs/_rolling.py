@@ -8,10 +8,13 @@ them. The marks are the same either way, which is why they share a module.
 from __future__ import annotations
 
 import math
+from numbers import Integral
 from typing import TYPE_CHECKING
 
 import polars as pl
 
+from jquantstats._periods import resolve_periods, returns_per_year
+from jquantstats._windows import rolling_alpha_beta, rolling_mean, rolling_std, undefined_if_constant
 from jquantstats.exceptions import NoBenchmarkError
 
 from .._spec import Axis, BarSeries, Dash, FigureSpec, HoverSpec, LineSeries, Panel, RefLine, TickFormat
@@ -57,7 +60,7 @@ def _split_columns(frame: pl.DataFrame) -> tuple[str, list[str]]:
     return date_col, [c for c in frame.columns if c != date_col]
 
 
-def validate_window(window: int) -> None:
+def validate_window(window: int, name: str = "window") -> None:
     """Reject a non-positive or non-integer rolling window.
 
     Lives in the builder rather than a renderer so both backends reject the
@@ -65,20 +68,45 @@ def validate_window(window: int) -> None:
 
     Args:
         window: The candidate rolling-window size.
+        name: Name of the parameter, for the error message.
 
     Raises:
         ValueError: If *window* is not a positive integer.
 
     """
-    if not isinstance(window, int) or window <= 0:
-        raise ValueError(f"window must be a positive integer, got {window!r}")  # noqa: TRY003
+    if not isinstance(window, Integral) or window <= 0:
+        raise ValueError(f"{name} must be a positive integer, got {window!r}")  # noqa: TRY003
+
+
+def _scales(data: DataLike, tickers: list[str], periods_per_year: float | None) -> dict[str, float]:
+    """Return the square root of the number of returns per year of each column.
+
+    Args:
+        data: The dataset to plot.
+        tickers: The return columns.
+        periods_per_year: The number given by the caller, or None to infer it
+            from the returns of each column.
+
+    Returns:
+        dict[str, float]: Column name → annualisation factor.
+
+    Raises:
+        ValueError: If *periods_per_year* is not positive.
+
+    """
+    rows, df = data._periods_per_year, data.all
+    return {
+        t: math.sqrt(resolve_periods(periods_per_year, returns_per_year(rows, df[t]), "periods_per_year"))
+        for t in tickers
+    }
 
 
 def rolling_beta_expr(asset: str, bench_col: str, window: int) -> pl.Expr:
     """Trailing-window OLS beta of *asset* against *bench_col*.
 
     Beta is ``cov(asset, bench) / var(bench)``, expanded into rolling means so
-    the whole estimate is a single Polars expression.
+    the whole estimate is a single Polars expression. Only rows on which both
+    have a return are used.
 
     Args:
         asset: Asset column name.
@@ -86,14 +114,12 @@ def rolling_beta_expr(asset: str, bench_col: str, window: int) -> pl.Expr:
         window: Trailing window size in rows.
 
     Returns:
-        pl.Expr: An expression aliased ``beta``.
+        pl.Expr: An expression aliased ``beta``, NaN for windows with a
+        constant benchmark.
 
     """
-    mean_x = pl.col(asset).rolling_mean(window_size=window)
-    mean_y = pl.col(bench_col).rolling_mean(window_size=window)
-    mean_xy = (pl.col(asset) * pl.col(bench_col)).rolling_mean(window_size=window)
-    mean_y2 = (pl.col(bench_col) ** 2).rolling_mean(window_size=window)
-    return ((mean_xy - mean_x * mean_y) / (mean_y2 - mean_y**2)).alias("beta")
+    _, beta = rolling_alpha_beta(asset, bench_col, window)
+    return beta.alias("beta")
 
 
 def _metric_lines(
@@ -128,29 +154,33 @@ def _metric_lines(
     )
 
 
-def rolling_sharpe_spec(data: DataLike, rolling_period: int, periods_per_year: int, title: str) -> FigureSpec:
+def rolling_sharpe_spec(data: DataLike, rolling_period: int, periods_per_year: float | None, title: str) -> FigureSpec:
     """Describe the rolling Sharpe-ratio chart.
 
     Args:
         data: The dataset to plot.
         rolling_period: Trailing window size in rows.
-        periods_per_year: Annualisation factor.
+        periods_per_year: Annualisation factor, or ``None`` to infer it from the dates.
         title: Chart title.
 
     Returns:
         FigureSpec: One line per column, with a break-even marker.
 
+    Raises:
+        ValueError: If *rolling_period* or *periods_per_year* is not positive.
+
     """
+    validate_window(rolling_period, "rolling_period")
     df = data.all
     date_col, tickers = _split_columns(df)
-    scale = math.sqrt(periods_per_year)
+    scale = _scales(data, tickers, periods_per_year)
 
     rolling = df.with_columns(
         [
-            (
-                pl.col(t).rolling_mean(window_size=rolling_period)
-                / pl.col(t).rolling_std(window_size=rolling_period)
-                * scale
+            undefined_if_constant(
+                rolling_mean(pl.col(t), rolling_period) / rolling_std(pl.col(t), rolling_period) * scale[t],
+                pl.col(t),
+                rolling_period,
             ).alias(t)
             for t in tickers
         ]
@@ -164,7 +194,7 @@ def rolling_sharpe_spec(data: DataLike, rolling_period: int, periods_per_year: i
     return FigureSpec(title=title, panels=(panel,))
 
 
-def rolling_sortino_spec(data: DataLike, rolling_period: int, periods_per_year: int, title: str) -> FigureSpec:
+def rolling_sortino_spec(data: DataLike, rolling_period: int, periods_per_year: float | None, title: str) -> FigureSpec:
     """Describe the rolling Sortino-ratio chart.
 
     Sortino divides by downside deviation rather than total volatility, so only
@@ -173,24 +203,26 @@ def rolling_sortino_spec(data: DataLike, rolling_period: int, periods_per_year: 
     Args:
         data: The dataset to plot.
         rolling_period: Trailing window size in rows.
-        periods_per_year: Annualisation factor.
+        periods_per_year: Annualisation factor, or ``None`` to infer it from the dates.
         title: Chart title.
 
     Returns:
         FigureSpec: One line per column, with a break-even marker.
 
+    Raises:
+        ValueError: If *rolling_period* or *periods_per_year* is not positive.
+
     """
+    validate_window(rolling_period, "rolling_period")
     df = data.all
     date_col, tickers = _split_columns(df)
-    scale = math.sqrt(periods_per_year)
+    scale = _scales(data, tickers, periods_per_year)
 
     exprs = []
     for t in tickers:
-        mean_r = pl.col(t).rolling_mean(window_size=rolling_period)
-        downside = (
-            pl.when(pl.col(t) < 0).then(pl.col(t) ** 2).otherwise(0.0).rolling_mean(window_size=rolling_period).sqrt()
-        )
-        exprs.append((mean_r / downside * scale).alias(t))
+        mean_r = rolling_mean(pl.col(t), rolling_period)
+        downside = rolling_mean(pl.col(t).clip(upper_bound=0.0) ** 2, rolling_period).sqrt()
+        exprs.append((mean_r / downside * scale[t]).alias(t))
 
     rolling = df.with_columns(exprs)
 
@@ -202,25 +234,31 @@ def rolling_sortino_spec(data: DataLike, rolling_period: int, periods_per_year: 
     return FigureSpec(title=title, panels=(panel,))
 
 
-def rolling_volatility_spec(data: DataLike, rolling_period: int, periods_per_year: int, title: str) -> FigureSpec:
+def rolling_volatility_spec(
+    data: DataLike, rolling_period: int, periods_per_year: float | None, title: str
+) -> FigureSpec:
     """Describe the rolling-volatility chart.
 
     Args:
         data: The dataset to plot.
         rolling_period: Trailing window size in rows.
-        periods_per_year: Annualisation factor.
+        periods_per_year: Annualisation factor, or ``None`` to infer it from the dates.
         title: Chart title.
 
     Returns:
         FigureSpec: One line per column. Volatility cannot be negative, so
         there is no break-even marker.
 
+    Raises:
+        ValueError: If *rolling_period* or *periods_per_year* is not positive.
+
     """
+    validate_window(rolling_period, "rolling_period")
     df = data.all
     date_col, tickers = _split_columns(df)
-    scale = math.sqrt(periods_per_year)
+    scale = _scales(data, tickers, periods_per_year)
 
-    rolling = df.with_columns([(pl.col(t).rolling_std(window_size=rolling_period) * scale).alias(t) for t in tickers])
+    rolling = df.with_columns([(rolling_std(pl.col(t), rolling_period) * scale[t]).alias(t) for t in tickers])
 
     panel = Panel(
         lines=_metric_lines(rolling, date_col, tickers, "percent2"),
@@ -273,8 +311,12 @@ def rolling_beta_spec(
 
     Raises:
         NoBenchmarkError: If the data carries no benchmark columns.
+        ValueError: If a window is not a positive integer.
 
     """
+    validate_window(rolling_period, "rolling_period")
+    if rolling_period2 is not None:
+        validate_window(rolling_period2, "rolling_period2")
     df = data.all
     date_col, _ = _split_columns(df)
 

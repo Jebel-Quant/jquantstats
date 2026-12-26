@@ -6,9 +6,11 @@ from datetime import date
 import numpy as np
 import polars as pl
 import pytest
+from polars.testing import assert_frame_equal
 from scipy.stats import norm
 
-from jquantstats.exceptions import BenchmarkAlignmentWarning
+from jquantstats import Data
+from jquantstats.exceptions import BenchmarkAlignmentWarning, DatesRequiredError
 
 
 @pytest.fixture
@@ -221,7 +223,7 @@ def test_mad_invalid_periods_type(stats):
     Verifies:
         A TypeError is raised when periods is not an int or float.
     """
-    with pytest.raises(TypeError, match="Expected int or float for periods"):
+    with pytest.raises(TypeError, match=r"^periods must be a number, got str$"):
         stats.mad(periods="invalid")
 
 
@@ -557,11 +559,11 @@ def test_exposure(stats):
         stats: The stats fixture containing a Stats object.
 
     Verifies:
-        The exposure value for META matches the expected value.
+        META is always invested, counted from its first return in 2012.
 
     """
     result = stats.exposure()
-    assert result["META"] == pytest.approx(0.40)
+    assert result["META"] == pytest.approx(1.0)
 
 
 def test_autocorrelation(stats):
@@ -712,42 +714,51 @@ def test_sharpe(stats):
     assert result["META"] == pytest.approx(0.7158755672867543)
 
 
-def test_sharpe_var(stats):
-    """Tests that the sharpe_var method calculates Sharpe ratio variance correctly.
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_sharpe_variance_matches_simulation(sign):
+    """sharpe_variance() predicts the spread of the Sharpe ratio across simulated samples.
 
-    Args:
-        stats: The stats fixture containing a Stats object.
-
-    Verifies:
-        The Sharpe ratio variance value for META matches the expected value.
-
+    The returns are shifted gamma draws with skewness of -1 or +1 and a
+    per-period Sharpe ratio of 0.3, where skewness changes the variance most.
     """
-    result = stats.sharpe_variance()
-    skew = stats.skew()["META"]
-    kurt = stats.kurtosis()["META"]
-    # Get unannualized Sharpe ratio
-    sr = stats.sharpe(periods=1)["META"]
-    t_meta_not_nan = stats.returns["META"].drop_nulls().shape[0]
-    period = stats.periods_per_year
-    # Expected base variance (unannualized)
-    expected_base_var = (1 + (skew * sr) / 2 + ((kurt - 3) / 4) * sr**2) / t_meta_not_nan
-    # Expected annualized variance
-    expected_var = period * expected_base_var
-    assert result["META"] == pytest.approx(expected_var)
+    rng = np.random.default_rng(0)
+    n_samples, n_obs = 20_000, 250
+    draws = 0.3 + sign * (rng.gamma(4.0, 1.0, (n_samples, n_obs)) - 4.0) / 2.0
+    simulated = (draws.mean(axis=1) / draws.std(axis=1, ddof=1)).var()
+
+    long_sample = draws[:800].ravel()
+    returns = pl.DataFrame({"step": np.arange(long_sample.size), "asset": long_sample})
+    variance = Data.from_returns(returns=returns, date_col="step").stats.sharpe_variance(periods=1)["asset"]
+    predicted = variance * (long_sample.size - 1) / (n_obs - 1)
+    assert predicted == pytest.approx(simulated, rel=0.05)
+
+
+def test_sharpe_variance_is_annualised(stats):
+    """The variance scales linearly with the number of periods per year."""
+    assert stats.sharpe_variance(periods=252)["META"] == pytest.approx(252 * stats.sharpe_variance(periods=1)["META"])
+
+
+def test_sharpe_variance_non_positive_is_nan():
+    """The variance is NaN when the estimator gives a non-positive value on a tiny sample."""
+    returns = pl.DataFrame({"step": [0, 1, 2, 3], "asset": [0.1, 0.1, 1.0, 1.0]})
+    result = Data.from_returns(returns=returns, date_col="step").stats.sharpe_variance(periods=1)
+    assert np.isnan(result["asset"])
 
 
 def test_prob_sharpe_ratio(stats):
-    """Tests that the prob_sharpe_ratio method calculates probabilistic Sharpe ratio correctly."""
+    """The PSR equals the deflated Sharpe ratio of a single trial."""
     result = stats.probabilistic_sharpe_ratio()
-    # Unannualized Sharpe ratio
-    observed_sr = stats.sharpe(periods=1)["META"]
-    skew = stats.skew()["META"]
-    kurt = stats.kurtosis()["META"]
-    t_meta_not_nan = stats.returns["META"].drop_nulls().shape[0]
-    benchmark_sr = 0.0
-    var_bench_sr = (1 + (float(skew) * benchmark_sr) / 2 + ((float(kurt) - 3) / 4) * benchmark_sr**2) / t_meta_not_nan
-    expected_prob_sr = norm.cdf((observed_sr - benchmark_sr) / np.sqrt(var_bench_sr))
-    assert result["META"] == pytest.approx(expected_prob_sr)
+    assert result == pytest.approx(stats.deflated_sharpe_ratio(n_trials=1), rel=1e-12)
+
+
+def test_prob_sharpe_ratio_depends_on_skewness():
+    """At the same Sharpe ratio, negative skewness lowers the PSR and positive skewness raises it."""
+    draws = np.random.default_rng(5).gamma(1.0, 1.0, 250)
+    shape = (draws - draws.mean()) / draws.std(ddof=1)
+    returns = pl.DataFrame({"step": np.arange(250), "neg": 0.1 - shape, "pos": 0.1 + shape})
+    result = Data.from_returns(returns=returns, date_col="step").stats.probabilistic_sharpe_ratio()
+    unadjusted = norm.cdf(0.1 * np.sqrt(249))
+    assert result["neg"] < unadjusted < result["pos"]
 
 
 def test_hhi_positive(stats):
@@ -1536,7 +1547,7 @@ def test_rolling_sortino_invalid_window_raises(stats):
 
 def test_rolling_volatility_invalid_periods_type_raises(stats):
     """rolling_volatility raises TypeError for non-numeric periods_per_year."""
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match=r"^periods_per_year must be a number, got str$"):
         stats.rolling_volatility(rolling_period=5, periods_per_year="252")  # type: ignore[arg-type]
 
 
@@ -1666,8 +1677,7 @@ def test_compare_round_vals(stats):
 
 def test_montecarlo_shape(stats):
     """Montecarlo returns one simulated terminal return per simulation and asset."""
-    np.random.seed(7)
-    result = stats.montecarlo(n=32, period=30)
+    result = stats.montecarlo(n=32, period=30, seed=7)
     assert isinstance(result, pl.DataFrame)
     assert result.shape == (32, len(stats.assets))
     assert result.columns == stats.assets
@@ -1675,8 +1685,7 @@ def test_montecarlo_shape(stats):
 
 def test_montecarlo_sharpe_shape(stats):
     """montecarlo_sharpe returns one simulated Sharpe ratio per simulation and asset."""
-    np.random.seed(7)
-    result = stats.montecarlo_sharpe(n=32, period=30, periods_per_year=252)
+    result = stats.montecarlo_sharpe(n=32, period=30, periods_per_year=252, seed=7)
     assert result.shape == (32, len(stats.assets))
     for col in result.columns:
         assert np.isfinite(result[col].to_numpy()).all()
@@ -1684,8 +1693,7 @@ def test_montecarlo_sharpe_shape(stats):
 
 def test_montecarlo_drawdown_range(stats):
     """montecarlo_drawdown values are valid drawdowns in [-1, 0]."""
-    np.random.seed(7)
-    result = stats.montecarlo_drawdown(n=32, period=30)
+    result = stats.montecarlo_drawdown(n=32, period=30, seed=7)
     assert result.shape == (32, len(stats.assets))
     for col in result.columns:
         assert (result[col] <= 0.0).all()
@@ -1694,11 +1702,33 @@ def test_montecarlo_drawdown_range(stats):
 
 def test_montecarlo_cagr_shape(stats):
     """montecarlo_cagr returns one simulated CAGR per simulation and asset."""
-    np.random.seed(7)
-    result = stats.montecarlo_cagr(n=32, period=30, periods_per_year=252)
+    result = stats.montecarlo_cagr(n=32, period=30, periods_per_year=252, seed=7)
     assert result.shape == (32, len(stats.assets))
     for col in result.columns:
         assert np.isfinite(result[col].to_numpy()).all()
+
+
+@pytest.mark.parametrize("method", ["montecarlo", "montecarlo_sharpe", "montecarlo_drawdown", "montecarlo_cagr"])
+def test_montecarlo_seed_makes_results_reproducible(stats, method):
+    """The same seed repeats a simulation, a different one changes it (issue #1115)."""
+    simulate = getattr(stats, method)
+    first = simulate(n=16, period=30, seed=1)
+    assert_frame_equal(first, simulate(n=16, period=30, seed=1))
+    assert_frame_equal(first, simulate(n=16, period=30, seed=np.random.default_rng(1)))
+    assert not first.equals(simulate(n=16, period=30, seed=2))
+
+
+@pytest.mark.parametrize("method", ["montecarlo", "montecarlo_sharpe", "montecarlo_drawdown", "montecarlo_cagr"])
+def test_montecarlo_leaves_the_global_random_state_alone(stats, method):
+    """Simulating neither reads nor advances NumPy's global random state."""
+    simulate = getattr(stats, method)
+    np.random.seed(3)
+    expected = np.random.random()
+    np.random.seed(3)
+    first = simulate(n=8, period=20)
+    assert np.random.random() == expected
+    np.random.seed(3)
+    assert not first.equals(simulate(n=8, period=20))
 
 
 def test_montecarlo_all_null_data(all_null_data):
@@ -1729,8 +1759,9 @@ def test_block_bootstrap_draws_every_observation_equally(stats):
     Using ``values = arange(n_obs)`` makes every resampled value its own index.
     """
     n_obs, block = 20, 5
-    np.random.seed(20261010)
-    paths = stats._block_bootstrap_paths(np.arange(n_obs, dtype=np.float64), n=20_000, period=20, block_size=block)
+    paths = stats._block_bootstrap_paths(
+        np.arange(n_obs, dtype=np.float64), n=20_000, period=20, block_size=block, rng=np.random.default_rng(20261010)
+    )
     counts = np.bincount(paths.astype(np.int64).ravel(), minlength=n_obs)
     expected = paths.size / n_obs
     assert np.all(np.abs(counts / expected - 1.0) < 0.05)
@@ -1738,8 +1769,9 @@ def test_block_bootstrap_draws_every_observation_equally(stats):
 
 def test_block_bootstrap_blocks_wrap_around_the_sample_end(stats):
     """A block starting near the end continues from the start instead of stopping short of it."""
-    np.random.seed(0)
-    paths = stats._block_bootstrap_paths(np.arange(10, dtype=np.float64), n=2_000, period=4, block_size=4)
+    paths = stats._block_bootstrap_paths(
+        np.arange(10, dtype=np.float64), n=2_000, period=4, block_size=4, rng=np.random.default_rng(0)
+    )
     steps = np.diff(paths, axis=1)
     assert set(np.unique(steps)) <= {1.0, -9.0}
     assert (steps == -9.0).any()
@@ -2070,10 +2102,9 @@ def test_expected_return_invalid_aggregate_raises(stats):
 
 
 def test_expected_return_non_temporal_index_with_aggregate(no_temporal_data):
-    """expected_return falls back to per-period mean when index is not temporal."""
-    result = no_temporal_data.stats.expected_return(aggregate="monthly")
-    assert isinstance(result, dict)
-    assert all(isinstance(v, float) for v in result.values())
+    """expected_return raises instead of returning the figure per row as a monthly one."""
+    with pytest.raises(DatesRequiredError, match="expected_return with an aggregate needs dates"):
+        no_temporal_data.stats.expected_return(aggregate="monthly")
 
 
 # ── compare with aggregate ────────────────────────────────────────────────────

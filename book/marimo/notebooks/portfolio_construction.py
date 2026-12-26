@@ -160,9 +160,9 @@ def cell_build_portfolios(prices, cash_position, unit_position, risk_position):
 
 
 @app.cell
-def cell_nav_comparison(pf_cash, pf_unit, pf_risk):
+def cell_nav_comparison(pf_cash, pf_unit, pf_risk) -> None:
     """Plot NAV curves for all three portfolios."""
-    fig = go.Figure()
+    _fig = go.Figure()
 
     for _label, _pf in [
         ("from_cash_position", pf_cash),
@@ -172,7 +172,7 @@ def cell_nav_comparison(pf_cash, pf_unit, pf_risk):
         _nav = _pf.nav_accumulated
         _date_col = _nav.columns[0]
         _nav_col = "NAV_accumulated"
-        fig.add_trace(
+        _fig.add_trace(
             go.Scatter(
                 x=_nav[_date_col].to_list(),
                 y=_nav[_nav_col].to_list(),
@@ -181,19 +181,13 @@ def cell_nav_comparison(pf_cash, pf_unit, pf_risk):
             )
         )
 
-    fig.update_layout(
+    _fig.update_layout(
         title="NAV Comparison — Three Portfolio Constructors",
         xaxis_title="Date",
         yaxis_title="Cumulative NAV ($)",
         height=440,
     )
-    return (fig,)
-
-
-@app.cell
-def cell_nav_comparison_show(fig) -> None:
-    """Display NAV comparison chart."""
-    fig
+    _fig
     return
 
 

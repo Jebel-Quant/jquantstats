@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import math
 from collections.abc import Iterator
 from datetime import timedelta
 from typing import Literal, cast
@@ -11,6 +12,7 @@ import polars as pl
 
 from ._data_reshape import _ReshapeMixin
 from ._plots import DataPlots
+from ._price_gaps import _fill_short_gaps, _validate_max_gap
 from ._reports import Reports
 from ._stats import Stats
 from ._types import NativeFrame, NativeFrameOrScalar
@@ -20,9 +22,17 @@ from ._utils._construction import (
     _align_returns_benchmark,
     _apply_null_strategy,
     _canonicalise_date_column,
+    _handle_missing_prices,
+    _match_dates,
+    _nan_to_null,
+    _parse_date_column,
     _prices_to_returns,
+    _reject_duplicate_dates,
+    _reject_non_numeric_columns,
+    _reject_unusable_prices,
     _subtract_risk_free,
     _to_polars,
+    _value_columns,
 )
 from ._utils._construction import (
     interpolate as interpolate,  # re-exported for `from jquantstats import interpolate`
@@ -60,17 +70,22 @@ class Data(_ReshapeMixin):
     benchmark: pl.DataFrame | None = None
 
     def __post_init__(self) -> None:
-        """Normalise the index column name and validate the Data object."""
+        """Normalise the index column name and missing values, and validate the Data object."""
+        object.__setattr__(self, "returns", _nan_to_null(self.returns))
+        if self.benchmark is not None:
+            object.__setattr__(self, "benchmark", _nan_to_null(self.benchmark))
         self._canonicalise_index()
         self._validate_index()
         self._validate_row_counts()
 
     def _canonicalise_index(self) -> None:
-        """Rename the first temporal index column to ``'date'``.
+        """Parse a text index into dates and rename the first temporal column to ``'date'``.
 
         Canonicalise here rather than in the constructors alone, so a Data built
         by hand (or rebuilt by a reshape) carries the same index column name.
         """
+        if self.index.width:
+            object.__setattr__(self, "index", _parse_date_column(self.index, "index", self.index.columns[0]))
         temporal = [name for name, dtype in self.index.schema.items() if dtype.is_temporal()]
         if temporal and temporal[0] != DATE_COLUMN:
             object.__setattr__(self, "index", self.index.rename({temporal[0]: DATE_COLUMN}))
@@ -122,27 +137,32 @@ class Data(_ReshapeMixin):
                 risk-free rate adjustment).
 
                 - If float: Constant risk-free rate applied to all dates.
-                - If NativeFrame: Time-varying risk-free rate with dates
-                  matching returns.
+                - If NativeFrame: Time-varying risk-free rate with a rate for
+                  every date of the returns. More dates are fine.
 
             benchmark (NativeFrame | None): Benchmark returns. Defaults to
                 None (no benchmark). First column should be the date column,
                 remaining columns are benchmark returns. Returns and
                 benchmark are aligned on their common dates; if either frame
                 contains dates the other lacks, those rows are dropped and a
-                `BenchmarkAlignmentWarning` is emitted.
+                `BenchmarkAlignmentWarning` is emitted. Dates and datetimes
+                can be mixed: a date equals midnight of that day, and the
+                result has the date type of the returns.
             date_col (str | None): Name of the date column in the DataFrames.
                 Defaults to ``None``, which auto-detects the first temporal
                 column of each frame. Pass a name to nominate a column
-                explicitly — required for a non-temporal (e.g. integer) index,
-                which auto-detection will not find. Whichever column is used,
-                it is renamed to ``'date'`` on the resulting object.
+                explicitly — required for dates stored as text and for an
+                integer row index, which auto-detection will not find.
+                Year-first text (``2023-12-31``) is parsed; other text and
+                whole numbers that look like dates (``20231231``) raise
+                `InvalidDateColumnError`. A date column is renamed to
+                ``'date'`` on the resulting object.
             null_strategy ({"raise", "drop", "forward_fill"} | None): How to
-                handle ``null`` (missing) values in *returns* and *benchmark*.
-                Defaults to ``None`` (nulls propagate through calculations).
+                handle missing values, null or NaN, in *returns* and
+                *benchmark*. Defaults to ``None``.
 
-                - ``None`` — no null checking; nulls propagate through all
-                  downstream calculations.
+                - ``None`` — no null checking; missing values stay in the
+                  data as null, and the statistics skip them.
                 - ``"raise"`` — raise `NullsInReturnsError` if any null is
                   found.
                 - ``"drop"`` — silently drop every row that contains at least
@@ -150,9 +170,8 @@ class Data(_ReshapeMixin):
                 - ``"forward_fill"`` — fill each null with the most recent
                   non-null value in the same column.
 
-                Note: Affects only Polars ``null`` values (i.e. ``None`` /
-                missing entries). IEEE-754 ``NaN`` values are **not** affected
-                and continue to propagate as per IEEE-754 semantics.
+                Note: NaN counts as missing and is turned into null, with
+                every strategy.
 
         Returns:
             Data: Object containing excess returns and benchmark (if any),
@@ -160,6 +179,7 @@ class Data(_ReshapeMixin):
             and ``plots`` properties.
 
         Raises:
+            ValueError: If *rf* is NaN or infinite.
             MissingDateColumnError: If *date_col* is not a column of
                 *returns*, *benchmark*, or a DataFrame-valued *rf* — or, when
                 *date_col* is ``None``, if one of those frames has no temporal
@@ -167,6 +187,12 @@ class Data(_ReshapeMixin):
                 offending frame is named explicitly.
             NullsInReturnsError: If *null_strategy* is ``"raise"`` and the
                 data contains null values.
+            NonNumericColumnError: If a column other than the dates is not
+                numeric.
+            MissingRiskFreeRateError: If a frame-valued *rf* has no rate for a
+                date of the returns.
+            TimeZoneMismatchError: If only some of the frames have datetimes
+                with a time zone.
             ValueError: If there are no overlapping dates between returns and
                 benchmark.
 
@@ -211,6 +237,9 @@ class Data(_ReshapeMixin):
             [0.01, 0.01, 0.03]
 
         """
+        if isinstance(rf, int | float) and not math.isfinite(rf):
+            raise ValueError(f"rf must be finite, got {rf}")  # noqa: TRY003
+
         # Resolve the date column once, up front: a temporal axis is renamed to the
         # canonical 'date' on every frame, so the joins below — and the resulting
         # object — speak one column name whatever the caller's frames were labelled.
@@ -226,9 +255,26 @@ class Data(_ReshapeMixin):
             float(rf) if isinstance(rf, int | float) else _canonicalise_date_column(_to_polars(rf), "rf", date_col)[0]
         )
 
+        _reject_non_numeric_columns(returns_pl, "returns", resolved_col)
+        if benchmark_pl is not None:
+            _reject_non_numeric_columns(benchmark_pl, "benchmark", resolved_col)
+        if isinstance(rf_converted, pl.DataFrame):
+            _reject_non_numeric_columns(rf_converted, "rf", resolved_col)
+
         returns_pl = _apply_null_strategy(returns_pl, resolved_col, "returns", null_strategy)
+        _reject_duplicate_dates(returns_pl, "returns", resolved_col)
+        date_type = returns_pl.schema[resolved_col]
+        if isinstance(rf_converted, pl.DataFrame):
+            _reject_duplicate_dates(rf_converted, "rf", resolved_col)
+            rf_converted = rf_converted.with_columns(
+                _match_dates(rf_converted[resolved_col], date_type, "rf", "returns")
+            )
         if benchmark_pl is not None:
             benchmark_pl = _apply_null_strategy(benchmark_pl, resolved_col, "benchmark", null_strategy)
+            _reject_duplicate_dates(benchmark_pl, "benchmark", resolved_col)
+            benchmark_pl = benchmark_pl.with_columns(
+                _match_dates(benchmark_pl[resolved_col], date_type, "benchmark", "returns")
+            )
             returns_pl, benchmark_pl = _align_returns_benchmark(returns_pl, benchmark_pl, resolved_col)
 
         index = returns_pl.select(resolved_col)
@@ -248,7 +294,8 @@ class Data(_ReshapeMixin):
         rf: NativeFrameOrScalar = 0.0,
         benchmark: NativeFrame | None = None,
         date_col: str | None = None,
-        null_strategy: Literal["raise", "drop", "forward_fill"] | None = None,
+        null_strategy: Literal["raise", "drop"] | None = None,
+        max_gap: int = 0,
     ) -> Data:
         """Create a Data object from prices and optional benchmark.
 
@@ -271,22 +318,25 @@ class Data(_ReshapeMixin):
                 column of each frame. Forwarded unchanged to `from_returns`;
                 whichever column is used is renamed to ``'date'`` on the
                 resulting object.
-            null_strategy ({"raise", "drop", "forward_fill"} | None): How to
-                handle ``null`` (missing) values after converting prices to
-                returns. Forwarded unchanged to `from_returns`. Defaults to
-                ``None`` (nulls propagate through calculations).
+            null_strategy ({"raise", "drop"} | None): How to
+                handle missing prices, null or NaN. It is applied to the prices,
+                before they become returns. Gaps that *max_gap* fills
+                no longer count as missing. Defaults to ``None``.
 
-                - ``None`` — no null checking; nulls propagate.
-                - ``"raise"`` — raise `NullsInReturnsError` if any null is
-                  found in the derived returns.
-                - ``"drop"`` — silently drop every row that contains at least
-                  one null.
-                - ``"forward_fill"`` — fill each null with the most recent
-                  non-null value.
-
-                Note: Prices that contain nulls will produce null returns via
-                ``pct_change()``. If you expect missing price entries, pass
-                ``null_strategy="drop"`` or ``null_strategy="forward_fill"``.
+                - ``None`` — no null checking. A missing price gives two null
+                  returns, and the price move across the gap is lost.
+                - ``"raise"`` — raise `NullsInReturnsError` if any price is
+                  missing.
+                - ``"drop"`` — drop every date on which a price is missing,
+                  for an asset or the benchmark. The next return covers the
+                  whole gap.
+            max_gap (int): The longest gap to fill, as the number of
+                consecutive missing prices of an asset or the benchmark. The
+                last price is carried forward, so the return is zero in the
+                gap, and the move is booked when the price returns. A longer
+                gap is not filled at all, nor are missing prices before the
+                first or after the last one. Null and NaN both count as
+                missing. Defaults to 0, which fills nothing.
 
         Returns:
             Data: Object containing excess returns derived from the supplied
@@ -298,6 +348,18 @@ class Data(_ReshapeMixin):
                 or *benchmark* — or, when *date_col* is ``None``, if either
                 frame has no temporal column to auto-detect. Raised before
                 returns are derived so the offending frame is named explicitly.
+            TypeError: If *max_gap* is not an integer.
+            ValueError: If *null_strategy* is not one of these values, if
+                *max_gap* is negative, or if *rf* is NaN or infinite.
+            UnusablePriceError: If a price is zero or infinite.
+            NullsInReturnsError: If *null_strategy* is ``"raise"`` and a price
+                is missing.
+            NonNumericColumnError: If a column other than the dates is not
+                numeric.
+            MissingRiskFreeRateError: If a frame-valued *rf* has no rate for a
+                date of the returns.
+            TimeZoneMismatchError: If only some of the frames have datetimes
+                with a time zone.
 
         Examples:
             Prices become returns, so the first row is consumed:
@@ -313,14 +375,36 @@ class Data(_ReshapeMixin):
             >>> [round(r, 6) for r in data.returns["Asset1"].to_list()]
             [0.01, -0.019802]
 
-        """
-        prices_pl, resolved_col = _canonicalise_date_column(_to_polars(prices), "prices", date_col)
-        returns_pl = _prices_to_returns(prices_pl, resolved_col)
+            If a date without a price is dropped, the move across the gap is kept, here from 100 to 99:
 
-        benchmark_returns: NativeFrame | None = None
+            >>> gap = pl.DataFrame({"Date": pl.date_range(pl.date(2023, 1, 1), pl.date(2023, 1, 4), eager=True)})
+            >>> gap = gap.with_columns(Asset1=pl.Series([100.0, None, 99.0, 99.0]))
+            >>> [round(r, 6) for r in Data.from_prices(gap, null_strategy="drop").returns["Asset1"].to_list()]
+            [-0.01, 0.0]
+
+            With ``max_gap`` the last price is carried over a short gap instead:
+
+            >>> [round(r, 6) for r in Data.from_prices(gap, max_gap=1).returns["Asset1"].to_list()]
+            [0.0, -0.01, 0.0]
+
+        """
+        _validate_max_gap(max_gap)
+        prices_pl, resolved_col = _canonicalise_date_column(_to_polars(prices), "prices", date_col)
+        _reject_non_numeric_columns(prices_pl, "prices", resolved_col)
+        _reject_unusable_prices(prices_pl, "prices", resolved_col)
+        if max_gap:
+            prices_pl = _fill_short_gaps(prices_pl, _value_columns(prices_pl, resolved_col), max_gap)
+        benchmark_pl: pl.DataFrame | None = None
         if benchmark is not None:
-            benchmark_pl, _ = _canonicalise_date_column(_to_polars(benchmark), "benchmark", date_col)
-            benchmark_returns = _prices_to_returns(benchmark_pl, resolved_col)
+            benchmark_pl, benchmark_col = _canonicalise_date_column(_to_polars(benchmark), "benchmark", date_col)
+            _reject_non_numeric_columns(benchmark_pl, "benchmark", benchmark_col)
+            _reject_unusable_prices(benchmark_pl, "benchmark", benchmark_col)
+            if max_gap:
+                benchmark_pl = _fill_short_gaps(benchmark_pl, _value_columns(benchmark_pl, benchmark_col), max_gap)
+
+        prices_pl, benchmark_pl = _handle_missing_prices(prices_pl, benchmark_pl, resolved_col, null_strategy)
+        returns_pl = _prices_to_returns(prices_pl, resolved_col)
+        benchmark_returns = None if benchmark_pl is None else _prices_to_returns(benchmark_pl, resolved_col)
 
         # A frame-valued rf is canonicalised here too, since the frames handed on
         # below are resolved already and date_col no longer describes them.
@@ -335,7 +419,6 @@ class Data(_ReshapeMixin):
             rf=rf_forwarded,
             benchmark=benchmark_returns,
             date_col=resolved_col,
-            null_strategy=null_strategy,
         )
 
     def __repr__(self) -> str:

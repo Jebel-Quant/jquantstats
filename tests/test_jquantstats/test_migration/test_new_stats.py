@@ -248,9 +248,15 @@ def test_sharpe_variance_returns_dict(stats):
 
 
 # ── probabilistic_ratio generic ───────────────────────────────────────────────
-# The generic probabilistic_ratio() evaluates variance at the observed ratio,
-# while the specialized methods (probabilistic_sharpe_ratio etc.) evaluate
-# variance at benchmark SR = 0.  The formulas differ; no cross-comparison.
+# The generic probabilistic_ratio() and the specialized methods
+# (probabilistic_sharpe_ratio etc.) share one formula, so they must agree.
+
+
+@pytest.mark.parametrize("base", ["sharpe", "sortino", "adjusted_sortino"])
+def test_probabilistic_ratio_matches_specialized_method(stats, base):
+    """probabilistic_ratio(base) equals the method dedicated to that base ratio."""
+    specialized = getattr(stats, f"probabilistic_{base}_ratio")()
+    assert stats.probabilistic_ratio(base) == pytest.approx(specialized, rel=1e-12)
 
 
 def test_probabilistic_ratio_sharpe_in_range(stats):

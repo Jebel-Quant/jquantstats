@@ -59,10 +59,11 @@ frames at its edges while keeping a **zero-pandas runtime** internally. There is
 no per-version compatibility shim layer because Polars' API is more stable and
 the narwhals abstraction isolates engine differences.
 
-A concrete consequence is **null semantics**: jquantstats distinguishes Polars
-`null` from IEEE-754 `NaN` and forces an explicit choice at ingestion
-(`null_strategy={"raise","drop","forward_fill"}`), whereas QuantStats inherits
-pandas' `NaN`-conflates-everything conventions.
+A concrete consequence is **null semantics**: in jquantstats a missing value is
+`null`, and `NaN` as a result means "undefined". A `NaN` in the input counts as
+missing. The caller can reject, remove or fill missing values at ingestion
+(`null_strategy={"raise","drop","forward_fill"}`), whereas in QuantStats pandas'
+`NaN` stands for both.
 
 ---
 

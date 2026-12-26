@@ -13,13 +13,104 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING, Self, cast
 
 import polars as pl
-import polars.selectors as cs
 
 from ._portfolio_base import _PortfolioMembers
+from ._portfolio_dates import _asset_columns
 
 if TYPE_CHECKING:
     from ._cost_model import CostModel
 from ._truncate import resolve_bounds
+
+
+def _priced_units(prices: pl.Series, cash: pl.Series) -> tuple[pl.Series, pl.Series]:
+    """Return the units of an asset, and on which rows its price can value them.
+
+    Args:
+        prices: Prices of the asset.
+        cash: Its cash positions, with the same number of rows. A missing value
+            on a day with a price means zero.
+
+    Returns:
+        The units, null where the price is missing, zero or infinite, and a mask
+        that is True on the other rows.
+    """
+    price, position = (series.cast(pl.Float64).fill_nan(None) for series in (prices, cash))
+    usable = (price.is_finite() & (price != 0.0)).fill_null(False)
+    return pl.select(pl.when(usable).then(position.fill_null(0.0) / price)).to_series(), usable
+
+
+def _smooth_units(prices: pl.Series, cash: pl.Series, window: int) -> pl.Series:
+    """Average the units of an asset over *window* rows and value them at the prices of the last one.
+
+    Args:
+        prices: Prices of the asset.
+        cash: Its cash positions, with the same number of rows.
+        window: Number of rows, of which those without a price are left out.
+
+    Returns:
+        The new cash positions, under the name of *cash*. On a zero or infinite
+        price they are averaged instead, so that the profit still reports the
+        price of an asset that is held.
+    """
+    units, usable = _priced_units(prices, cash)
+    position = cash.cast(pl.Float64).fill_nan(None).fill_null(0.0)
+    mean_units, mean_position = (series.rolling_mean(window, min_samples=1) for series in (units, position))
+    smoothed = pl.when(usable).then(mean_units * prices.cast(pl.Float64)).otherwise(mean_position)
+    return pl.select(smoothed.alias(cash.name)).to_series()
+
+
+def _shift_units(prices: pl.Series, cash: pl.Series, n: int) -> pl.Series:
+    """Shift the units of an asset by *n* rows and value them at the prices of the new rows.
+
+    Args:
+        prices: Prices of the asset.
+        cash: Its cash positions, with the same number of rows.
+        n: Number of rows to shift; negative values lead.
+
+    Returns:
+        The new cash positions, under the name of *cash*. A zero or infinite
+        price has no units. There the cash position is shifted instead, so that
+        the profit still reports the price of an asset that is held.
+    """
+    price, position = (series.cast(pl.Float64).fill_nan(None) for series in (prices, cash))
+    units, usable = _priced_units(prices, cash)
+    shifted = pl.when(usable).then(units.forward_fill().shift(n) * price).otherwise(position.shift(n))
+    return pl.select(shifted.alias(cash.name)).to_series()
+
+
+def _returns(prices: pl.Series) -> pl.Series:
+    """Return the changes between consecutive prices, null where either price is unusable.
+
+    Args:
+        prices: Prices of an asset.
+
+    Returns:
+        The returns, null on the first row and around missing, zero or infinite prices.
+    """
+    price = prices.cast(pl.Float64)
+    price = price.set(~(price.is_finite() & (price != 0.0)).fill_null(False), None)
+    return price / price.shift(1) - 1.0
+
+
+def _pairwise_correlation(frame: pl.DataFrame) -> pl.DataFrame:
+    """Correlate all columns, each pair on the rows on which both have a value.
+
+    Args:
+        frame: Numeric columns, null where there is no value.
+
+    Returns:
+        The symmetric matrix, with the columns of *frame*.
+    """
+    names = frame.columns
+    pairs = [(i, j) for i in range(len(names)) for j in range(i, len(names))]
+    # Rounding can put a perfect correlation just outside of the range.
+    row = frame.select(
+        pl.corr(names[i], names[j]).clip(-1.0, 1.0).fill_null(float("nan")).alias(f"{i},{j}") for i, j in pairs
+    ).row(0)
+    value = dict(zip(pairs, row, strict=True))
+    return pl.DataFrame(
+        {name: [value[min(i, j), max(i, j)] for i in range(len(names))] for j, name in enumerate(names)}
+    )
 
 
 class PortfolioTransformMixin(_PortfolioMembers):
@@ -65,6 +156,8 @@ class PortfolioTransformMixin(_PortfolioMembers):
         original trades, and a transform that changes the positions trades
         differently.  Only `truncate`, which keeps the trades, passes them on.
 
+        Positions that end up on a day without a price are removed.
+
         Args:
             cash_position: The derived cash-position frame.
             prices: The derived price frame; defaults to the current prices,
@@ -77,8 +170,9 @@ class PortfolioTransformMixin(_PortfolioMembers):
         Returns:
             A new Portfolio of the same concrete type.
         """
+        prices = self.prices if prices is None else prices
         return type(self).from_cash_position(
-            prices=self.prices if prices is None else prices,
+            prices=prices,
             cash_position=cash_position,
             aum=self.aum if aum is None else aum,
             cost_per_unit=self.cost_per_unit,
@@ -214,51 +308,66 @@ class PortfolioTransformMixin(_PortfolioMembers):
         return self._rebuild(prices=pr, cash_position=cp, aum=aum, realized_costs=costs)
 
     def lag(self, n: int) -> Self:
-        """Return a new Portfolio with cash positions lagged by ``n`` steps.
+        """Return a new Portfolio that holds the same units ``n`` steps later.
 
-        This method shifts the numeric asset columns in the cashposition
-        DataFrame by ``n`` rows, preserving the ``'date'`` column and any
-        non-numeric columns unchanged.  Positive ``n`` delays weights (moves
-        them down); negative ``n`` leads them (moves them up); ``n == 0``
-        returns the current portfolio unchanged.
+        The units are shifted, not the cash positions: an order that is filled
+        a day late buys the same number of units, at the price of that day.
+        A portfolio that does not trade therefore does not trade after a lag
+        either.  Positive ``n`` delays the positions, negative ``n`` leads them
+        and ``n == 0`` returns the current portfolio unchanged.
 
         Notes:
-            Missing values introduced by the shift are left as nulls;
-            downstream profit computation already guards and treats nulls as
-            zero when multiplying by returns.
+            The rows at the start (or at the end, for a negative ``n``) that
+            have no units to take over are null, which counts as zero.  Units
+            are carried forward over days without a price before the shift, so
+            such a day does not close a position.
 
         Args:
             n: Number of rows to shift (can be negative, zero, or positive).
 
         Returns:
-            A new Portfolio instance with lagged cash positions and the same
-            prices/AUM as the original.
+            A new Portfolio instance with lagged units and the same prices/AUM
+            as the original.
+
+        Examples:
+            >>> import polars as pl
+            >>> from jquantstats.portfolio import Portfolio
+            >>> prices = pl.DataFrame({"A": [100.0, 110.0, 120.0]})
+            >>> units = pl.DataFrame({"A": [5.0, 5.0, 5.0]})
+            >>> pf = Portfolio.from_position(prices=prices, position=units, aum=1000.0)
+            >>> pf.lag(1).units["A"].to_list()
+            [None, 5.0, 5.0]
         """
         if not isinstance(n, int):
-            raise TypeError
+            raise TypeError(f"n must be an integer, got {type(n).__name__}")  # noqa: TRY003
         if n == 0:
             return self
 
-        cp_lagged = self.cashposition.with_columns(pl.col(c).shift(n) for c in self._numeric_assets)
+        cp_lagged = self.cashposition.with_columns(
+            _shift_units(self.prices[c], self.cashposition[c], n) for c in self._numeric_assets
+        )
         return self._rebuild(cash_position=cp_lagged)
 
     def smoothed_holding(self, n: int) -> Self:
-        """Return a new Portfolio with cash positions smoothed by a rolling mean.
+        """Return a new Portfolio with units smoothed by a rolling mean.
 
-        Applies a trailing window average over the last ``n`` steps for each
-        numeric asset column (excluding ``'date'``). The window length is
-        ``n + 1`` so that:
+        Averages the units of each asset over a trailing window, and values them
+        at the prices of the day. A portfolio that does not trade is therefore
+        not changed. The window length is ``n + 1`` so that:
 
-        - n=0 returns the original weights (no smoothing),
-        - n=1 averages the current and previous weights,
-        - n=k averages the current and last k weights.
+        - n=0 returns the original portfolio (no smoothing),
+        - n=1 averages the current and previous units,
+        - n=k averages the current and last k units.
+
+        An empty position counts as zero, so an exit is spread over ``n + 1``
+        steps. Days without a price are left out of the average.
 
         Args:
             n: Non-negative integer specifying how many previous steps to
                 include.
 
         Returns:
-            A new Portfolio with smoothed cash positions and the same
+            A new Portfolio with smoothed units and the same
             prices/AUM.
         """
         if not isinstance(n, int):
@@ -270,7 +379,7 @@ class PortfolioTransformMixin(_PortfolioMembers):
 
         window = n + 1
         cp_smoothed = self.cashposition.with_columns(
-            pl.col(c).rolling_mean(window_size=window, min_samples=1).alias(c) for c in self._numeric_assets
+            _smooth_units(self.prices[c], self.cashposition[c], window) for c in self._numeric_assets
         )
         return self._rebuild(cash_position=cp_smoothed)
 
@@ -283,6 +392,10 @@ class PortfolioTransformMixin(_PortfolioMembers):
         appends the portfolio profit series under the provided ``name``, and
         returns the Pearson correlation matrix across all numeric columns.
 
+        Each pair is compared on the days on which both series have a value.
+        An asset has no return on a day without a price, on the day after it,
+        and on the first row.
+
         Args:
             frame: A Polars DataFrame containing at least the asset price
                 columns (and a date column which will be ignored if
@@ -292,9 +405,8 @@ class PortfolioTransformMixin(_PortfolioMembers):
 
         Returns:
             A square Polars DataFrame where each cell is the correlation
-            between a pair of series (values in [-1, 1]).
+            between a pair of series (values in [-1, 1]), or NaN if the two
+            share fewer than two days or one of them is constant.
         """
-        p = frame.with_columns(cs.by_dtype(pl.Float32, pl.Float64).pct_change())
-        p = p.with_columns(pl.Series(name, self.profit["profit"]))
-        corr_matrix = p.select(cs.numeric()).fill_null(0.0).corr()
-        return corr_matrix
+        returns = frame.select(_returns(frame[asset]) for asset in _asset_columns(frame))
+        return _pairwise_correlation(returns.with_columns(pl.Series(name, self.profit["profit"])))

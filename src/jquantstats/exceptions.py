@@ -49,11 +49,48 @@ Examples:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 
+def _restore(cls: type[JQuantStatsError], args: tuple[Any, ...], attributes: dict[str, Any]) -> JQuantStatsError:
+    """Rebuild an error from its message and attributes, without calling its own constructor.
+
+    Args:
+        cls: Class of the error.
+        args: The ``args`` of the error, which hold its finished message.
+        attributes: The attributes that the constructor had set.
+
+    Returns:
+        An error equal to the original one.
+    """
+    error = cls.__new__(cls, *args)
+    if isinstance(error, ImportError):
+        # It keeps the message in a field of its own, which only its __init__ sets.
+        ImportError.__init__(error, *args)
+    error.__dict__.update(attributes)
+    return error
+
+
 class JQuantStatsError(Exception):
-    """Base class for all JQuantStats domain errors."""
+    """Base class for all JQuantStats domain errors.
+
+    The errors can be pickled, so they reach the caller from a worker process.
+
+    Examples:
+        >>> import pickle
+        >>> error = pickle.loads(pickle.dumps(NonPositiveAumError(-1.0)))
+        >>> error.aum, str(error)
+        (-1.0, 'aum must be strictly positive and finite, got -1.0.')
+    """
+
+    def __reduce__(self) -> tuple[Callable[..., JQuantStatsError], tuple[Any, ...]]:
+        """Tell pickle and copy how to rebuild the error.
+
+        By default they call the class with ``args``. That is the finished
+        message here, while the constructors take the values it is made of.
+        """
+        return _restore, (type(self), self.args, self.__dict__.copy())
 
 
 class MissingDateColumnError(JQuantStatsError, ValueError):
@@ -99,6 +136,63 @@ class MissingDateColumnError(JQuantStatsError, ValueError):
         self.available = available
 
 
+class DatesRequiredError(MissingDateColumnError):
+    """Raised when a method needs dates and the data has only row numbers.
+
+    Subclasses `MissingDateColumnError`, which some of these methods raised
+    before.
+
+    Args:
+        method: Name of the method that needs dates.
+
+    Examples:
+        >>> raise DatesRequiredError("monthly_returns")
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.DatesRequiredError: monthly_returns needs dates, but the data has none
+    """
+
+    def __init__(self, method: str) -> None:
+        """Initialize with the name of the method that needs dates."""
+        super().__init__(method)
+        self.args = (f"{method} needs dates, but the data has none",)
+        self.method = method
+
+
+class InvalidDateColumnError(JQuantStatsError, ValueError):
+    """Raised when a date column holds values that are not recognised as dates.
+
+    Year-first text such as ``2023-12-31`` is parsed. Other text is rejected,
+    because ``01/02/2023`` can be read in two ways, and so are whole numbers
+    that look like dates, such as ``20231231``: used as row numbers, they would
+    make every annualised statistic assume 252 periods per year.
+
+    Args:
+        frame_name: Descriptive name of the frame (e.g. ``"prices"``).
+        column: Name of the date column.
+        example: The first value of the column.
+
+    Examples:
+        >>> raise InvalidDateColumnError("prices", "date", 20231231)  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.InvalidDateColumnError: ...
+    """
+
+    def __init__(self, frame_name: str, column: str, example: str | int) -> None:
+        """Initialize with the frame, its date column and the first value."""
+        if isinstance(example, int):
+            problem = f"whole numbers that look like dates, such as {example}"
+            fix = f"pl.col({column!r}).cast(pl.String).str.to_date('%Y%m%d')"
+        else:
+            problem = f"text that is not a year-month-day date, such as {example!r}"
+            fix = f"pl.col({column!r}).str.to_date('%d/%m/%Y'), using the format of your dates"
+        super().__init__(f"Column {column!r} of DataFrame {frame_name!r} holds {problem}. Convert it first: {fix}.")
+        self.frame_name = frame_name
+        self.column = column
+        self.example = example
+
+
 class InvalidCashPositionTypeError(JQuantStatsError, TypeError):
     """Raised when ``cashposition`` is not a `polars.DataFrame`.
 
@@ -138,22 +232,49 @@ class InvalidPricesTypeError(JQuantStatsError, TypeError):
 
 
 class NonPositiveAumError(JQuantStatsError, ValueError):
-    """Raised when ``aum`` is not strictly positive.
+    """Raised when ``aum`` is not a finite, strictly positive number.
 
     Args:
-        aum: The non-positive value that was supplied.
+        aum: The value that was supplied.
 
     Examples:
         >>> raise NonPositiveAumError(0.0)
         Traceback (most recent call last):
             ...
-        jquantstats.exceptions.NonPositiveAumError: aum must be strictly positive, got 0.0.
+        jquantstats.exceptions.NonPositiveAumError: aum must be strictly positive and finite, got 0.0.
     """
 
     def __init__(self, aum: float) -> None:
         """Initialize with the offending aum value."""
-        super().__init__(f"aum must be strictly positive, got {aum}.")
+        super().__init__(f"aum must be strictly positive and finite, got {aum}.")
         self.aum = aum
+
+
+class CapitalLostError(JQuantStatsError, ValueError):
+    """Raised when statistics are requested for returns that use up the whole capital.
+
+    Once the NAV reaches zero or below, growth rates, drawdowns and ratios
+    have no meaning. The NAV itself stays available, so the loss can still be
+    inspected with ``portfolio.nav_accumulated``.
+
+    Args:
+        when: The date, or the row number of an undated portfolio, at which
+            the NAV first reaches zero or below.
+
+    Examples:
+        >>> raise CapitalLostError("2024-01-05")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.CapitalLostError: ...
+    """
+
+    def __init__(self, when: object) -> None:
+        """Initialize with the date or row at which the capital was lost."""
+        super().__init__(
+            f"The portfolio loses its whole capital: the NAV is zero or below at {when}, so statistics are undefined. "
+            "Check that aum matches the size of the positions; nav_accumulated shows the NAV."
+        )
+        self.when = when
 
 
 class RowCountMismatchError(JQuantStatsError, ValueError):
@@ -180,6 +301,62 @@ class RowCountMismatchError(JQuantStatsError, ValueError):
         )
         self.prices_rows = prices_rows
         self.cashposition_rows = cashposition_rows
+
+
+class DateMismatchError(JQuantStatsError, ValueError):
+    """Raised when ``prices`` and a frame aligned with it have different dates.
+
+    Args:
+        frame_name: Name of the frame that should match the prices.
+        row: The first row in which the dates differ.
+        prices_date: The date of the prices in that row, or None if the dates
+            may differ but the prices do not have *frame_date* at all.
+        frame_date: The date of the other frame in that row.
+
+    Examples:
+        >>> raise DateMismatchError("cashposition", 0, "2024-01-01", "2025-01-01")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.DateMismatchError: ...
+    """
+
+    def __init__(self, frame_name: str, row: int, prices_date: object, frame_date: object) -> None:
+        """Initialize with the frame and the first row in which the dates differ."""
+        if prices_date is None:
+            message = f"{frame_name} has the date {frame_date} in row {row}, which prices does not have."
+        else:
+            message = (
+                f"{frame_name} and prices must have the same dates, "
+                f"got {frame_name}={frame_date} and prices={prices_date} in row {row}."
+            )
+        super().__init__(message)
+        self.frame_name = frame_name
+        self.row = row
+
+
+class UnsortedDatesError(JQuantStatsError, ValueError):
+    """Raised when the dates of ``prices`` or positions do not run from old to new.
+
+    Args:
+        previous: The date before the one that is out of order.
+        current: The date that is out of order.
+        frame_name: Name of the frame with these dates.
+
+    Examples:
+        >>> raise UnsortedDatesError("2024-01-02", "2024-01-01")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.UnsortedDatesError: ...
+    """
+
+    def __init__(self, previous: object, current: object, frame_name: str = "prices") -> None:
+        """Initialize with the two dates that are out of order."""
+        super().__init__(
+            f"The dates of {frame_name} must be in ascending order, got {current} after {previous}. "
+            "Sort prices and positions by date first."
+        )
+        self.previous = previous
+        self.current = current
 
 
 class IntegerIndexBoundError(JQuantStatsError, TypeError):
@@ -290,6 +467,34 @@ class PositionExprColumnError(JQuantStatsError, ValueError):
         self.extra = list(extra)
 
 
+class AssetMismatchError(JQuantStatsError, ValueError):
+    """Raised when prices and positions do not have the same assets.
+
+    Args:
+        frame_name: Name of the position frame.
+        without_position: Assets with prices but without numeric positions.
+        without_price: Assets with positions but without numeric prices.
+
+    Examples:
+        >>> raise AssetMismatchError("cashposition", ["B"], [])  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.AssetMismatchError: ...
+    """
+
+    def __init__(self, frame_name: str, without_position: list[str], without_price: list[str]) -> None:
+        """Initialize with the assets that are missing on either side."""
+        problems = [
+            f"{frame} has no numeric column for {assets}"
+            for frame, assets in ((frame_name, without_position), ("prices", without_price))
+            if assets
+        ]
+        super().__init__(f"{frame_name} and prices must have the same assets, but {' and '.join(problems)}.")
+        self.frame_name = frame_name
+        self.without_position = without_position
+        self.without_price = without_price
+
+
 class WeightsColumnError(JQuantStatsError, ValueError):
     """Raised when a target-weights frame names assets that are not in prices.
 
@@ -315,11 +520,12 @@ class WeightsColumnError(JQuantStatsError, ValueError):
 
 
 class RebalancePriceError(JQuantStatsError, ValueError):
-    """Raised when a held or targeted asset has no usable price on a rebalancing row.
+    """Raised when a held or targeted asset has an unusable price on a rebalancing row.
 
     A rebalancing trades every asset that is held or targeted at that row's
-    price. Without a finite, positive price the trade cannot be valued, so the
-    simulation stops rather than guess.
+    price. If that is zero, negative or infinite, the trade cannot be valued, so
+    the simulation stops rather than guess. `Portfolio.from_weights` ignores
+    the weight of an asset whose price is missing, and keeps its units.
 
     Args:
         row: 0-based row index of the rebalancing.
@@ -447,6 +653,58 @@ class UncleanSeriesError(JQuantStatsError, ValueError):
         self.reason = reason
 
 
+class UnpricedAssetError(JQuantStatsError, ValueError):
+    """Raised when the P&L of an asset cannot be computed because of its price.
+
+    Args:
+        asset: Name of the asset.
+        price: The unusable price: ``None`` if it is missing, else zero or infinite.
+        when: The date of that price, or its row number without dates.
+
+    Examples:
+        >>> raise UnpricedAssetError("A", None, "2024-01-03")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.UnpricedAssetError: ...
+    """
+
+    def __init__(self, asset: str, price: float | None, when: object) -> None:
+        """Initialize with the asset, its unusable price and the date."""
+        problem = "no price" if price is None else f"a price of {price}"
+        super().__init__(
+            f"Asset {asset!r} has {problem} at {when}, but the portfolio holds this asset, so its profit is "
+            "undefined. Correct the price at its source, or drop this date from prices and positions. To carry the "
+            "last price over short gaps, pass max_gap to the from_... constructor."
+        )
+        self.asset = asset
+        self.price = price
+        self.when = when
+
+
+class InfinitePositionError(JQuantStatsError, ValueError):
+    """Raised when a position is infinite, so that its P&L is undefined.
+
+    Args:
+        asset: Name of the asset.
+        when: The date of the position, or its row number without dates.
+
+    Examples:
+        >>> raise InfinitePositionError("A", "2024-01-03")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.InfinitePositionError: ...
+    """
+
+    def __init__(self, asset: str, when: object) -> None:
+        """Initialize with the asset and the date."""
+        super().__init__(
+            f"The position in {asset!r} is infinite at {when}. In from_risk_position this happens when the price does "
+            "not move, because its volatility is zero; vol_cap sets a lower bound."
+        )
+        self.asset = asset
+        self.when = when
+
+
 class MissingReturnsColumnError(JQuantStatsError, ValueError):
     """Raised when a frame handed to the returns bridge has no ``'returns'`` column.
 
@@ -499,12 +757,39 @@ class MuSchemaError(JQuantStatsError, ValueError):
         self.missing = missing
 
 
+class UnusablePriceError(JQuantStatsError, ValueError):
+    """Raised when a price of zero or infinity leaves the next return undefined.
+
+    Args:
+        frame_name: Name of the price frame, ``"prices"`` or ``"benchmark"``.
+        asset: Name of the asset.
+        price: The price.
+        when: The date of that price.
+
+    Examples:
+        >>> raise UnusablePriceError("prices", "A", 0.0, "2024-01-03")
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.UnusablePriceError: Asset 'A' in 'prices' has a price of 0.0 at 2024-01-03, ...
+    """
+
+    def __init__(self, frame_name: str, asset: str, price: float, when: object) -> None:
+        """Initialize with the frame, the asset, its price and the date."""
+        super().__init__(
+            f"Asset {asset!r} in {frame_name!r} has a price of {price} at {when}, so its returns are undefined. "
+            "If the price is really missing, replace it with null and pass null_strategy."
+        )
+        self.frame_name = frame_name
+        self.asset = asset
+        self.price = price
+        self.when = when
+
+
 class NullsInReturnsError(JQuantStatsError, ValueError):
     """Raised when null values are detected in returns (or benchmark) data.
 
-    Polars propagates ``null`` through calculations whereas pandas silently
-    drops ``NaN``.  Leaving nulls in place will cause most statistics to
-    return ``null`` instead of a numeric result.
+    This happens with ``null_strategy="raise"`` only.  By default nulls stay in
+    the data, and the statistics skip them.
 
     Use the ``null_strategy`` parameter on `from_returns`
     or `from_prices` to handle nulls automatically, or
@@ -514,6 +799,8 @@ class NullsInReturnsError(JQuantStatsError, ValueError):
         frame_name: Descriptive name of the frame that contains nulls
             (e.g. ``"returns"`` or ``"benchmark"``).
         columns: Names of the columns that contain at least one null.
+        prices: Whether the frame holds prices, for which the message suggests
+            ``max_gap``.
 
     Examples:
         >>> raise NullsInReturnsError("returns", ["Asset1", "Asset2"])
@@ -522,16 +809,127 @@ class NullsInReturnsError(JQuantStatsError, ValueError):
         jquantstats.exceptions.NullsInReturnsError: ...
     """
 
-    def __init__(self, frame_name: str, columns: list[str]) -> None:
+    def __init__(self, frame_name: str, columns: list[str], *, prices: bool = False) -> None:
         """Initialize with the frame name and the columns that contain nulls."""
+        filling = "a larger max_gap" if prices else "null_strategy='forward_fill'"
         cols_str = ", ".join(f"'{c}'" for c in columns)
         super().__init__(
             f"DataFrame '{frame_name}' contains null values in column(s): {cols_str}. "
-            f"Pass null_strategy='drop' or null_strategy='forward_fill' to handle nulls "
+            f"Pass null_strategy='drop' or {filling} to handle nulls "
             f"automatically, or clean the data before construction."
         )
         self.frame_name = frame_name
         self.columns = columns
+
+
+class NonNumericColumnError(JQuantStatsError, TypeError):
+    """Raised when a column that should hold returns or prices is not numeric.
+
+    Args:
+        frame_name: Descriptive name of the frame (e.g. ``"returns"``).
+        column: Name of the column.
+        dtype: Type of the column.
+
+    Examples:
+        >>> raise NonNumericColumnError("returns", "label", "String")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.NonNumericColumnError: ...
+    """
+
+    def __init__(self, frame_name: str, column: str, dtype: object) -> None:
+        """Initialize with the frame, the column and its type."""
+        super().__init__(
+            f"Column '{column}' of '{frame_name}' has the type {dtype}, but every column except the dates "
+            f"must be numeric. Remove it with {frame_name}.drop('{column}'), or cast it to a number."
+        )
+        self.frame_name = frame_name
+        self.column = column
+        self.dtype = dtype
+
+
+class MissingRiskFreeRateError(JQuantStatsError, ValueError):
+    """Raised when a risk-free rate series does not cover every return.
+
+    Args:
+        when: The first date without a rate.
+        count: Number of dates without a rate.
+
+    Examples:
+        >>> raise MissingRiskFreeRateError("2024-01-03", 2)  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.MissingRiskFreeRateError: ...
+    """
+
+    def __init__(self, when: object, count: int) -> None:
+        """Initialize with the first date and the number of dates."""
+        super().__init__(
+            f"'rf' has no rate for {count} date(s) of the returns, the first one is {when}. Pass a rate for "
+            "every date, or a single number."
+        )
+        self.when = when
+        self.count = count
+
+
+class DuplicateDateError(JQuantStatsError, ValueError):
+    """Raised when a date occurs more than once in a frame.
+
+    Args:
+        frame_name: Descriptive name of the frame (e.g. ``"returns"``).
+        column: Name of the date column.
+        value: The first date that is repeated.
+
+    Examples:
+        >>> raise DuplicateDateError("returns", "date", "2024-01-02")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.DuplicateDateError: ...
+    """
+
+    def __init__(self, frame_name: str, column: str, value: object) -> None:
+        """Initialize with the frame, its date column and the repeated date."""
+        super().__init__(
+            f"Column {column!r} of DataFrame {frame_name!r} contains {value} more than once. Each date must be unique."
+        )
+        self.frame_name = frame_name
+        self.column = column
+        self.value = value
+
+
+class TimeZoneMismatchError(JQuantStatsError, ValueError):
+    """Raised when only one of two frames has datetimes with a time zone.
+
+    Without knowing the time zone of the other frame, it is unclear which
+    datetimes are the same.
+
+    Args:
+        frame_name: Name of the frame that is aligned (e.g. ``"benchmark"``).
+        time_zone: Its time zone, or None if it has none.
+        reference_name: Name of the frame it is aligned with (e.g. ``"returns"``).
+        reference_time_zone: The time zone of that frame, or None if it has none.
+
+    Examples:
+        >>> raise TimeZoneMismatchError("benchmark", "UTC", "returns", None)  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.TimeZoneMismatchError: ...
+    """
+
+    def __init__(
+        self, frame_name: str, time_zone: str | None, reference_name: str, reference_time_zone: str | None
+    ) -> None:
+        """Initialize with both frames and their time zones."""
+        aware, naive = (frame_name, reference_name) if time_zone is not None else (reference_name, frame_name)
+        super().__init__(
+            f"The dates of {aware!r} have the time zone {time_zone or reference_time_zone}, those of {naive!r} have "
+            f"none, so they cannot be matched. Remove it from {aware!r} with .dt.replace_time_zone(None), "
+            f"or set the time zone of {naive!r} in the same way."
+        )
+        self.frame_name = frame_name
+        self.time_zone = time_zone
+        self.reference_name = reference_name
+        self.reference_time_zone = reference_time_zone
 
 
 class NoBenchmarkError(JQuantStatsError, AttributeError):
@@ -625,6 +1023,33 @@ class UnknownPlotBackendError(JQuantStatsError, ValueError):
         super().__init__(f"unknown plot backend {backend!r}; expected one of {expected}")
         self.backend = backend
         self.supported = supported
+
+
+class ReturnBelowMinusOneError(JQuantStatsError, ValueError):
+    """Raised when returns below -100% would have to be compounded.
+
+    Statistics that do not compound, such as the mean or the volatility, stay
+    available.
+
+    Args:
+        column: Name of the return column.
+        value: Its lowest return.
+
+    Examples:
+        >>> raise ReturnBelowMinusOneError("A", -1.5)  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.ReturnBelowMinusOneError: ...
+    """
+
+    def __init__(self, column: str, value: float) -> None:
+        """Initialize with the return column and its lowest return."""
+        super().__init__(
+            f"Column {column!r} has a return of {value:.2%} (after any risk-free rate). Returns below -100% cannot be "
+            "compounded, so growth rates and drawdowns are undefined."
+        )
+        self.column = column
+        self.value = value
 
 
 class MissingBackendError(JQuantStatsError, ImportError):

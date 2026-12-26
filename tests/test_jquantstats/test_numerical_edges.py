@@ -65,7 +65,7 @@ def first_day_loss() -> Data:
         ("avg_drawdown", -0.4575),
         ("max_drawdown_duration", 3),
         ("calmar", -2.0),
-        ("recovery_factor", 0.7),
+        ("recovery_factor", -0.7),
         ("expected_drawdown", 0.4575),
     ],
 )
@@ -102,7 +102,7 @@ def test_first_day_loss_counts_in_simulated_drawdowns() -> None:
     data = Data.from_returns(returns=pl.DataFrame({"Date": dates, "A": [-0.1] * 10}))
     simulated = data.stats.montecarlo_drawdown(n=3, period=2)["A"].to_list()
     assert simulated == pytest.approx([0.9**2 - 1] * 3)
-    assert _metric_value(np.array([-0.1, -0.1]), "drawdown") == pytest.approx(0.9**2 - 1)
+    assert _metric_value(np.array([-0.1, -0.1]), "drawdown", 252) == pytest.approx(0.9**2 - 1)
 
 
 def test_near_wipeout_drawdown_stays_bounded() -> None:

@@ -4,7 +4,7 @@ This module provides `CostModel`, a single abstraction that covers both
 cost models available in `Portfolio`:
 
 **Model A — position-delta** (``cost_per_unit``)
-    One-way cost per unit of traded notional (e.g. £0.01 per share).  Best for
+    One-way cost per unit traded (e.g. £0.01 per share).  Best for
     equity portfolios where cost scales with shares traded.
 
 **Model B — turnover-bps** (``cost_bps``)
@@ -22,6 +22,23 @@ Use the class-method constructors to make intent explicit::
 from __future__ import annotations
 
 import dataclasses
+import math
+
+
+def _validate_cost(name: str, value: float) -> None:
+    """Require a cost that is a finite number and not negative.
+
+    Args:
+        name: Name of the parameter, used in the error.
+        value: The cost.
+
+    Raises:
+        ValueError: If *value* is NaN, infinite or negative.
+    """
+    if not math.isfinite(value):
+        raise ValueError(f"{name} must be finite, got {value}")  # noqa: TRY003
+    if value < 0:
+        raise ValueError(f"{name} must be non-negative, got {value}")  # noqa: TRY003
 
 
 @dataclasses.dataclass(frozen=True)
@@ -35,14 +52,14 @@ class CostModel:
     Portfolio factory method instead of specifying the raw float parameters.
 
     Attributes:
-        cost_per_unit: One-way cost per unit of position change (Model A).
+        cost_per_unit: One-way cost per unit (share) traded (Model A).
             Defaults to 0.0.
         cost_bps: One-way cost in basis points of AUM turnover (Model B).
             Defaults to 0.0.
 
     Raises:
-        ValueError: If ``cost_per_unit`` or ``cost_bps`` is negative, or if
-            both are non-zero (which would silently double-count costs).
+        ValueError: If ``cost_per_unit`` or ``cost_bps`` is negative, NaN or
+            infinite, or if both are non-zero (which would silently double-count costs).
 
     Examples:
         >>> CostModel.per_unit(0.01)
@@ -57,10 +74,8 @@ class CostModel:
     cost_bps: float = 0.0
 
     def __post_init__(self) -> None:
-        if self.cost_per_unit < 0:
-            raise ValueError(f"cost_per_unit must be non-negative, got {self.cost_per_unit}")  # noqa: TRY003
-        if self.cost_bps < 0:
-            raise ValueError(f"cost_bps must be non-negative, got {self.cost_bps}")  # noqa: TRY003
+        _validate_cost("cost_per_unit", self.cost_per_unit)
+        _validate_cost("cost_bps", self.cost_bps)
         if self.cost_per_unit > 0 and self.cost_bps > 0:
             raise ValueError(  # noqa: TRY003
                 "Only one cost model may be active at a time: "
@@ -75,8 +90,8 @@ class CostModel:
         """Create a Model A (position-delta) cost model.
 
         Args:
-            cost: One-way cost per unit of position change.  Must be
-                non-negative.
+            cost: One-way cost per unit (share) traded, in the currency of
+                the prices.  Must be non-negative.
 
         Returns:
             A `CostModel` with ``cost_per_unit=cost`` and

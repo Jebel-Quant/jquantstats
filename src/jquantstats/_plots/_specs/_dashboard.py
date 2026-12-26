@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
+from ..._compounding import check_compoundable
+from ..._periods import aggregate_periods, period_return, require_dates
 from .._spec import Axis, BarSeries, FigureSpec, HoverSpec, LineSeries, Panel, RefLine
 from .._style import hex_to_rgba, ticker_colors
 
@@ -76,16 +78,19 @@ def data_snapshot_spec(data: DataLike, log_scale: bool) -> FigureSpec:
     Returns:
         FigureSpec: Three stacked panels sharing an x-axis.
 
+    Raises:
+        DatesRequiredError: If the data has no dates.
+
     """
     returns = data.all
     date_col, tickers = _split_columns(returns)
+    require_dates(returns[date_col], "snapshot")
+    check_compoundable(returns, tickers)
     colors = ticker_colors(tickers)
     light = {ticker: hex_to_rgba(colors[ticker], _LIGHT_ALPHA) for ticker in tickers}
 
     prices = returns.with_columns([((1 + pl.col(t)).cum_prod()).alias(f"{t}_price") for t in tickers])
-    monthly = returns.group_by_dynamic(
-        index_column=date_col, every="1mo", period="1mo", closed="right", label="right"
-    ).agg([((pl.col(t) + 1.0).product() - 1.0).alias(t) for t in tickers])
+    monthly = aggregate_periods(returns, date_col, "1mo", [period_return(t) for t in tickers])
 
     cumulative = Panel(
         lines=tuple(
@@ -175,11 +180,11 @@ def _drawdown_values(prices: pl.DataFrame, price_col: str) -> list[float]:
     return ((series - cummax) / cummax).to_list()
 
 
-def _monthly_colors(values: list[float], color: str, light: str, *, single: bool) -> list[str]:
+def _monthly_colors(values: list[float | None], color: str, light: str, *, single: bool) -> list[str]:
     """Colour each monthly bar by the sign of its return.
 
     Args:
-        values: The monthly returns.
+        values: The monthly returns; None counts as negative and has no bar.
         color: The asset's base colour.
         light: A faded version of it, for negative months.
         single: Whether the dataset holds exactly one asset, which allows
@@ -190,8 +195,8 @@ def _monthly_colors(values: list[float], color: str, light: str, *, single: bool
 
     """
     if single:
-        return [_SINGLE_POSITIVE if value > 0 else _SINGLE_NEGATIVE for value in values]
-    return [color if value > 0 else light for value in values]
+        return [_SINGLE_POSITIVE if value is not None and value > 0 else _SINGLE_NEGATIVE for value in values]
+    return [color if value is not None and value > 0 else light for value in values]
 
 
 def portfolio_snapshot_spec(portfolio: PortfolioLike, log_scale: bool) -> FigureSpec:
@@ -292,6 +297,20 @@ def _nav_comparison_spec(
     return FigureSpec(title=title, panels=(panel,))
 
 
+def _describe(value: object) -> str:
+    """Describe a rejected argument by its type, and a list by its items.
+
+    Args:
+        value: The argument that was supplied.
+
+    Returns:
+        For example ``"tuple"`` or ``"[0, '1'] (list of int, str)"``.
+    """
+    if not isinstance(value, list):
+        return type(value).__name__
+    return f"{value!r} (list of {', '.join(sorted({type(item).__name__ for item in value}))})"
+
+
 def lagged_performance_spec(portfolio: PortfolioLike, lags: list[int] | None, log_scale: bool) -> FigureSpec:
     """Describe the NAV curves of several execution-delayed portfolios.
 
@@ -309,7 +328,7 @@ def lagged_performance_spec(portfolio: PortfolioLike, lags: list[int] | None, lo
     """
     lags = _DEFAULT_LAGS if lags is None else lags
     if not isinstance(lags, list) or not all(isinstance(x, int) for x in lags):
-        raise TypeError
+        raise TypeError(f"lags must be a list of integers, got {_describe(lags)}")  # noqa: TRY003
 
     curves = [(f"lag {lag}", (portfolio if lag == 0 else portfolio.lag(lag)).nav_accumulated) for lag in lags]
     return _nav_comparison_spec(curves, "NAV accumulated by lag", log_scale)
@@ -336,7 +355,7 @@ def smoothed_holdings_performance_spec(
     """
     windows = _DEFAULT_LAGS if windows is None else windows
     if not isinstance(windows, list) or not all(isinstance(x, int) and x >= 0 for x in windows):
-        raise TypeError
+        raise TypeError(f"windows must be a list of non-negative integers, got {_describe(windows)}")  # noqa: TRY003
 
     curves = [
         (f"smooth {n}", (portfolio if n == 0 else portfolio.smoothed_holding(n)).nav_accumulated) for n in windows

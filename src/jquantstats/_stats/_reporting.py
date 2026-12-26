@@ -10,8 +10,10 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
+from .._compounding import check_compoundable
+from .._periods import frequency_interval, require_dates, resolve_periods, returns_per_year
 from ._core import _drawdown_series, _to_float, columnwise_stat
-from ._internals import _comp_return
+from ._internals import _comp_return, _track_record
 
 if TYPE_CHECKING:
     from ..data import Data
@@ -27,6 +29,7 @@ class _ReportingStatsMixin:
 
     Cross-mixin dependencies:
         - _BasicStatsMixin: exposure
+        - _DrawdownMixin: drawdown_details
     """
 
     _data: Data
@@ -40,12 +43,19 @@ class _ReportingStatsMixin:
         def exposure(self) -> dict[str, float]:
             """Defined on _BasicStatsMixin."""
 
+        def drawdown_details(self) -> dict[str, pl.DataFrame]:
+            """Defined on _DrawdownMixin."""
+
     @property
     def periods_per_year(self) -> float:
-        """Estimate the number of periods per year from the data index spacing.
+        """Estimate the number of rows per year from the data index spacing.
+
+        Rows without a return count as well. Metrics that scale a mean or a
+        standard deviation, such as `sharpe`, use the number of returns per
+        year of each asset instead.
 
         Returns:
-            float: Estimated number of observations per calendar year.
+            float: Estimated number of rows per calendar year.
         """
         return self._data._periods_per_year
 
@@ -86,26 +96,40 @@ class _ReportingStatsMixin:
         CAGR represents the geometric mean annual growth rate, providing a
         smoothed annualized return that accounts for compounding effects.
 
+        The time runs from the first to the last return of the asset. Empty
+        returns in between count as time without a gain or loss.
+
         Args:
             series (pl.Series): Series of additive daily returns.
-            rf (float): Annualized risk-free rate. Defaults to 0.0.
+            rf (float): Annualized risk-free rate, spread over the returns of a
+                year. Defaults to 0.0.
             compounded (bool): Whether to compound returns. Defaults to True.
+                Returns that are added up and lose more than 100% give NaN.
             periods: Periods per year for annualisation. Defaults to ``periods_per_year``.
 
         Returns:
             float: CAGR of excess returns.
 
         Returns NaN when:
-            ``float("nan")`` when the series is empty.
+            ``float("nan")`` when the series has no returns.
         """
-        raw_periods = periods or self._data._periods_per_year
+        raw_periods = resolve_periods(periods, self._data._periods_per_year)
+        series = _track_record(series)
         n = len(series)
         if n == 0:
-            return float("nan")  # pragma: no cover
-        excess = series.cast(pl.Float64) - rf / raw_periods
-        total = _comp_return(excess) if compounded else _to_float(excess.sum())
+            return float("nan")
+        # Empty rows take no part of the rate, so the returns that exist share all of it.
+        excess = series.cast(pl.Float64) - rf / returns_per_year(raw_periods, series)
+        if compounded:
+            check_compoundable(series)
+            # A total loss stays a total loss after the risk-free rate.
+            total = _comp_return(excess.clip(lower_bound=-1.0))
+        else:
+            total = _to_float(excess.sum())
         years = n / raw_periods
-        return float(abs(1.0 + total) ** (1.0 / years) - 1.0)
+        if total < -1.0:
+            return float("nan")  # added-up losses above 100% have no growth rate
+        return float((1.0 + total) ** (1.0 / years) - 1.0)
 
     def expected_return(
         self,
@@ -120,9 +144,10 @@ class _ReportingStatsMixin:
 
         Args:
             aggregate (str | None): Period to aggregate to before computing the
-                mean. Accepted values: ``'weekly'``, ``'monthly'``,
-                ``'quarterly'``, ``'annual'`` / ``'yearly'``. Defaults to
-                ``None`` (raw per-period mean).
+                mean: ``'weekly'``, ``'monthly'``, ``'quarterly'``,
+                ``'yearly'`` / ``'annual'``, or the same as ``'W'``, ``'ME'``,
+                ``'QE'``, ``'YE'`` or ``'1w'``, ``'1mo'``, ``'3mo'``, ``'1y'``.
+                Defaults to ``None`` (raw per-period mean).
             compounded (bool): Compound returns within each period when
                 *aggregate* is set. Defaults to ``True``.
 
@@ -131,28 +156,20 @@ class _ReportingStatsMixin:
 
         Raises:
             ValueError: If *aggregate* is an unrecognised string.
-
-        Note:
-            Requires a temporal (Date / Datetime) index when *aggregate* is not
-            ``None``; falls back to the raw per-period mean otherwise.
+            DatesRequiredError: If *aggregate* is given and the data has no
+                dates.
 
         Returns NaN when:
             Entries are ``float("nan")`` when an asset has no non-null
             observations.
         """
-        _freq_map: dict[str, str] = {
-            "weekly": "1w",
-            "monthly": "1mo",
-            "quarterly": "3mo",
-            "annual": "1y",
-            "yearly": "1y",
-        }
 
         def _geomean(s: pl.Series) -> float:
             """Per-period geometric mean: (product(1 + r))^(1/n) - 1."""
             n = s.count()
             if n == 0:
                 return float("nan")
+            check_compoundable(s)
             return float(_to_float((1.0 + s.cast(pl.Float64)).product()) ** (1.0 / n) - 1.0)
 
         def _raw_expected_returns() -> dict[str, float]:
@@ -162,29 +179,28 @@ class _ReportingStatsMixin:
         if aggregate is None:
             return _raw_expected_returns()
 
-        if aggregate.lower() not in _freq_map:
-            raise ValueError(f"aggregate must be one of {list(_freq_map)}, got {aggregate!r}")  # noqa: TRY003
+        interval = frequency_interval(aggregate)
 
         all_df = self.all
-        date_col_name = self._data.date_col[0] if self._data.date_col else None
-        if date_col_name is None or not all_df[date_col_name].dtype.is_temporal():
-            return _raw_expected_returns()
+        date_col_name = self._data.date_col[0]
+        require_dates(all_df[date_col_name], "expected_return with an aggregate")
 
-        trunc = _freq_map[aggregate.lower()]
         agg_expr = ((1.0 + pl.col("ret")).product() - 1.0) if compounded else pl.col("ret").sum()
 
         result: dict[str, float] = {}
         for col, series in self._data.items():
+            if compounded:
+                check_compoundable(series)
             df = (
                 pl.DataFrame({"date": all_df[date_col_name], "ret": series})
                 .drop_nulls()
-                .with_columns(pl.col("date").dt.truncate(trunc).alias("period"))
+                .with_columns(pl.col("date").dt.truncate(interval).alias("period"))
             )
             period_rets = df.group_by("period").agg(agg_expr.alias("ret"))["ret"]
-            result[col] = _geomean(period_rets)
+            result[col] = _geomean(period_rets.alias(col))
         return result
 
-    def rar(self, periods: int | float = 252) -> dict[str, float]:
+    def rar(self, periods: int | float | None = None) -> dict[str, float]:
         """Risk-Adjusted Return: CAGR divided by exposure.
 
         Measures annualised return per unit of market participation time,
@@ -194,11 +210,12 @@ class _ReportingStatsMixin:
             periods: Periods per year for CAGR annualisation. Defaults to ``periods_per_year``.
 
         Returns:
-            dict[str, float]: RAR per asset.
+            dict[str, float]: RAR per asset, ``float("nan")`` for an asset
+                without any nonzero return, whose exposure is zero.
         """
         cagr = self.cagr(periods=periods)
         exp = self.exposure()
-        return {col: cagr[col] / exp[col] for col in cagr}
+        return {col: cagr[col] / exp[col] if exp[col] else float("nan") for col in cagr}
 
     @columnwise_stat
     def calmar(self, series: pl.Series, periods: int | float | None = None) -> float:
@@ -213,11 +230,11 @@ class _ReportingStatsMixin:
         Returns:
             float: Calmar ratio, or ``nan`` if max drawdown is zero.
         """
-        raw_periods = float(periods or self._data._periods_per_year)
+        raw_periods = float(resolve_periods(periods, self._data._periods_per_year))
         max_dd = _to_float(_drawdown_series(series).max())
         if max_dd <= 0:
             return float("nan")
-        n = len(series)
+        n = len(_track_record(series))
         comp_return = _comp_return(series)
         cagr = float((1.0 + comp_return) ** (raw_periods / n)) - 1.0
         return cagr / max_dd
@@ -226,9 +243,10 @@ class _ReportingStatsMixin:
     def recovery_factor(self, series: pl.Series) -> float:
         """Recovery factor (total return divided by maximum drawdown).
 
-        Matches the quantstats convention: total return is the simple sum of
-        returns, not compounded.  Returns ``nan`` when the maximum drawdown
-        is zero.
+        As in QuantStats, the total return is the simple sum of returns, not
+        compounded.  Unlike QuantStats, which takes the absolute value, the
+        factor is negative for a strategy that lost money.  Returns ``nan``
+        when the maximum drawdown is zero.
 
         Args:
             series (pl.Series): Series of additive daily returns.
@@ -240,55 +258,23 @@ class _ReportingStatsMixin:
         if max_dd <= 0:
             return float("nan")
         total_return = _to_float(series.sum())
-        return abs(total_return) / max_dd
+        return total_return / max_dd
 
     def max_drawdown_duration(self) -> dict[str, float | int | None]:
-        """Maximum drawdown duration in calendar days (or periods) per asset.
+        """Duration of the longest drawdown per asset, in calendar days (or periods).
 
-        When the index is a temporal column (``Date`` / ``Datetime``) the
-        duration is expressed as calendar days spanned by the longest
-        underwater run, measured from a peak that starts at the initial
-        capital of 1.0.  For integer-indexed data each row counts as one
-        period.
+        This is the largest ``duration`` in `drawdown_details`: the days from
+        the first day below the peak to the recovery, or to the last day of the
+        drawdown inclusive if it has not recovered.  For integer-indexed data
+        each row counts as one period.
 
         Returns:
             dict[str, float | int | None]: Asset → max drawdown duration.
             Returns 0 when there are no underwater periods.
+
         """
-        all_df = self.all
-        date_col_name = self._data.date_col[0] if self._data.date_col else None
-        has_date = date_col_name is not None and all_df[date_col_name].dtype.is_temporal()
-        result: dict[str, float | int | None] = {}
-        for col, series in self._data.items():
-            nav = 1.0 + series.cast(pl.Float64).cum_sum()
-            hwm = nav.cum_max().clip(lower_bound=1.0)
-            in_dd = nav < hwm
-
-            if not in_dd.any():
-                result[col] = 0
-                continue
-
-            if has_date and date_col_name is not None:
-                frame = pl.DataFrame({"date": all_df[date_col_name], "in_dd": in_dd})
-            else:
-                frame = pl.DataFrame({"date": pl.Series(list(range(len(series))), dtype=pl.Int64), "in_dd": in_dd})
-
-            frame = frame.with_columns(pl.col("in_dd").rle_id().alias("run_id"))
-            dd_runs = (
-                frame.filter(pl.col("in_dd"))
-                .group_by("run_id")
-                .agg([pl.col("date").min().alias("start"), pl.col("date").max().alias("end")])
-            )
-
-            if has_date:
-                dd_runs = dd_runs.with_columns(
-                    ((pl.col("end") - pl.col("start")).dt.total_days() + 1).alias("duration")
-                )
-            else:
-                dd_runs = dd_runs.with_columns((pl.col("end") - pl.col("start") + 1).alias("duration"))
-
-            result[col] = int(_to_float(dd_runs["duration"].max()))
-        return result
+        details = self.drawdown_details()
+        return {col: int(_to_float(periods["duration"].max())) for col, periods in details.items()}
 
     def monthly_win_rate(self) -> dict[str, float]:
         """Fraction of calendar months with a positive compounded return per asset.
@@ -309,7 +295,8 @@ class _ReportingStatsMixin:
             return {col: float("nan") for col, _ in self._data.items()}
 
         result: dict[str, float] = {}
-        for col, _ in self._data.items():
+        for col, series in self._data.items():
+            check_compoundable(series)
             df = (
                 all_df.select([date_col_name, col])
                 .drop_nulls()

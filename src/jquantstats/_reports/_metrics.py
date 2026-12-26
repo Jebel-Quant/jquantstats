@@ -15,7 +15,7 @@ from typing import Any, cast
 
 import polars as pl
 
-from ..exceptions import NoBenchmarkError
+from ..exceptions import DatesRequiredError, NoBenchmarkError
 from ._formatting import _is_finite
 
 _logger = logging.getLogger(__name__)
@@ -26,14 +26,14 @@ _logger = logging.getLogger(__name__)
 def _safe(fn: Any, *args: Any, **kwargs: Any) -> dict[str, float]:
     """Call ``fn(*args, **kwargs)`` and return ``{}`` if the metric is unavailable.
 
-    A missing benchmark or a zero denominator means the metric does not apply to
-    the data, so its row is left blank. Any other error is a bug: the row is
-    blank as well, so the rest of the report survives, but the error is logged
-    with its traceback.
+    A missing benchmark, missing dates or a zero denominator mean that the
+    metric does not apply to the data, so its row is left blank. Any other error
+    is a bug: the row is blank as well, so the rest of the report survives, but
+    the error is logged with its traceback.
     """
     try:
         result: dict[str, float] = fn(*args, **kwargs)
-    except (NoBenchmarkError, ZeroDivisionError):
+    except (DatesRequiredError, NoBenchmarkError, ZeroDivisionError):
         return {}
     except Exception:
         _logger.exception("Metric %s failed; its report row is left blank", getattr(fn, "__name__", fn))
@@ -64,9 +64,9 @@ def _cagr_since(
     date_col: str,
     asset_cols: list[str],
     cutoff: Any,
-    periods_per_year: float,
+    annual: dict[str, float],
 ) -> dict[str, float]:
-    """Annualised CAGR for each asset from *cutoff* to the last date."""
+    """Annualised CAGR for each asset from *cutoff* to the last date, with *annual* returns per year."""
     filtered = all_df.filter(pl.col(date_col) >= cutoff)
     result: dict[str, float] = {}
     for col in asset_cols:
@@ -76,7 +76,7 @@ def _cagr_since(
             result[col] = float("nan")
             continue
         total = float((1.0 + s).product()) - 1.0
-        years = n / periods_per_year
+        years = n / annual[col]
         result[col] = float(abs(1.0 + total) ** (1.0 / years) - 1.0)
     return result
 
@@ -106,13 +106,13 @@ def _cutoff_months(today: Any, n: int) -> Any:
     return dt.date(y, m, d)
 
 
-def _add_overview_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, ppy: float) -> None:
+def _add_overview_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, ppy: float | None) -> None:
     """Append overview metric rows to *rows*.
 
     Args:
         rows: Accumulator list of ``(label, values)`` tuples.
         s: Stats object providing the metric methods.
-        ppy: Periods per year for annualisation.
+        ppy: Periods per year for annualisation, or None to infer them.
 
     """
     rows.append(("Time in Market", _pct(_safe(s.exposure))))
@@ -120,13 +120,13 @@ def _add_overview_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, ppy: floa
     rows.append(("CAGR", _pct(_safe(s.cagr, periods=ppy))))
 
 
-def _add_risk_adjusted_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, ppy: float) -> None:
+def _add_risk_adjusted_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, ppy: float | None) -> None:
     """Append risk-adjusted ratio rows to *rows*.
 
     Args:
         rows: Accumulator list of ``(label, values)`` tuples.
         s: Stats object of the returns in excess of the risk-free rate.
-        ppy: Periods per year for annualisation.
+        ppy: Periods per year for annualisation, or None to infer them.
 
     """
     rows.append(("Sharpe", _safe(s.sharpe, periods=ppy)))
@@ -177,7 +177,8 @@ def _add_recent_returns_rows(
     all_df: pl.DataFrame,
     date_col: str,
     asset_cols: list[str],
-    ppy: float,
+    annual: dict[str, float],
+    ppy: float | None,
     s: Any,
 ) -> None:
     """Append date-filtered recent return rows to *rows*.
@@ -187,7 +188,8 @@ def _add_recent_returns_rows(
         all_df: Combined DataFrame containing date and return columns.
         date_col: Name of the date column in *all_df*.
         asset_cols: Names of asset return columns in *all_df*.
-        ppy: Periods per year for annualisation.
+        annual: Returns per year of each asset, for the returns of the last years.
+        ppy: Periods per year for annualisation, or None to infer them.
         s: Stats object used for the all-time CAGR.
 
     """
@@ -200,8 +202,8 @@ def _add_recent_returns_rows(
     rows.append(("6M", _pct(_comp_since(all_df, date_col, asset_cols, _cutoff_months(today, 6)))))
     rows.append(("YTD", _pct(_comp_since(all_df, date_col, asset_cols, ytd_start))))
     rows.append(("1Y", _pct(_comp_since(all_df, date_col, asset_cols, _cutoff_months(today, 12)))))
-    rows.append(("3Y (ann.)", _pct(_cagr_since(all_df, date_col, asset_cols, _cutoff_months(today, 36), ppy))))
-    rows.append(("5Y (ann.)", _pct(_cagr_since(all_df, date_col, asset_cols, _cutoff_months(today, 60), ppy))))
+    rows.append(("3Y (ann.)", _pct(_cagr_since(all_df, date_col, asset_cols, _cutoff_months(today, 36), annual))))
+    rows.append(("5Y (ann.)", _pct(_cagr_since(all_df, date_col, asset_cols, _cutoff_months(today, 60), annual))))
     rows.append(("All-time (ann.)", _pct(_safe(s.cagr, periods=ppy))))
 
 
@@ -210,7 +212,7 @@ def _add_full_mode_rows(
     s: Any,
     excess: Any,
     rf: float,
-    ppy: float,
+    ppy: float | None,
     data: Any,
     all_df: pl.DataFrame | None,
     date_col: str | None,
@@ -226,7 +228,7 @@ def _add_full_mode_rows(
         s: Stats object providing the metric methods.
         excess: Stats object of the returns in excess of the risk-free rate.
         rf: Annualised risk-free rate, used by the Ulcer Performance Index.
-        ppy: Periods per year for annualisation.
+        ppy: Periods per year for annualisation, or None to infer them.
         data: The DataLike object (used for benchmark access).
         all_df: Combined DataFrame or ``None`` if unavailable.
         date_col: Name of the date column or ``None`` if unavailable.
@@ -274,14 +276,14 @@ def _add_full_mode_rows(
     rows.append(("Best Day", _pct(_safe(s.best))))
     rows.append(("Worst Day", _pct(_safe(s.worst))))
 
-    _append_benchmark_greeks(rows, s)
+    _append_benchmark_greeks(rows, s, ppy)
     _append_correlation(rows, data, all_df, date_col, asset_cols)
 
     rows.append(("R²", _safe(s.r_squared)))
     rows.append(("Treynor Ratio", _safe(excess.treynor_ratio, periods=ppy)))
 
 
-def _append_benchmark_greeks(rows: list[tuple[str, dict[str, Any]]], s: Any) -> None:
+def _append_benchmark_greeks(rows: list[tuple[str, dict[str, Any]]], s: Any, ppy: float | None) -> None:
     """Append benchmark Beta/Alpha rows when a benchmark is present.
 
     Without a benchmark, ``s.greeks()`` reaches ``benchmark_data.columns`` on a
@@ -292,10 +294,11 @@ def _append_benchmark_greeks(rows: list[tuple[str, dict[str, Any]]], s: Any) -> 
     Args:
         rows: Accumulator list of ``(label, values)`` tuples.
         s: Stats object providing ``greeks()``.
+        ppy: Periods per year for annualisation, or None to infer them.
 
     """
     try:
-        greeks = s.greeks()
+        greeks = s.greeks(periods_per_year=ppy)
         if greeks:  # pragma: no branch — greeks() raises without a benchmark, so falsy is unreachable
             beta = {k: v["beta"] for k, v in greeks.items()}
             alpha = {k: v["alpha"] * 100.0 for k, v in greeks.items()}
@@ -336,8 +339,9 @@ def _append_correlation(
                 if ac == bench_col:
                     continue
                 sub = all_df.select([date_col, ac, bench_col]).drop_nulls()
-                corr_val = float(sub.select(pl.corr(ac, bench_col))[0, 0])
-                corr_dict[ac] = corr_val * 100.0
+                # Polars returns None when the two have no date in common.
+                corr_val = sub.select(pl.corr(ac, bench_col))[0, 0]
+                corr_dict[ac] = float("nan") if corr_val is None else float(corr_val) * 100.0
             rows.append(("Correlation", corr_dict))
     except (AttributeError, pl.exceptions.ColumnNotFoundError):
         pass

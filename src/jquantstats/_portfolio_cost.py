@@ -7,9 +7,35 @@ import math
 import numpy as np
 import polars as pl
 
+from ._cost_model import _validate_cost
 from ._portfolio_base import _PortfolioMembers
+from ._portfolio_dates import _asset_columns
+from ._portfolio_turnover import _traded_units
 from ._stats._core import _std_is_negligible
-from .exceptions import InvalidMaxBpsError, NegativeAnnualFeeError, NegativeCostBpsError
+from .exceptions import AssetMismatchError, InvalidMaxBpsError, NegativeAnnualFeeError, NegativeCostBpsError
+
+
+def _check_realized_costs(prices: pl.DataFrame, costs: pl.DataFrame) -> None:
+    """Require realized costs of known assets that are finite and not negative.
+
+    Args:
+        prices: Price frame.
+        costs: Costs paid per asset and row. An asset without a column, and an
+            empty value, count as no cost.
+
+    Raises:
+        AssetMismatchError: If there are costs for an asset without prices.
+        ValueError: If a cost is NaN, infinite or negative.
+    """
+    assets = _asset_columns(costs)
+    unknown = [asset for asset in assets if asset not in _asset_columns(prices)]
+    if unknown:
+        raise AssetMismatchError("realized_costs", [], unknown)
+    for asset in assets:
+        paid = costs[asset].cast(pl.Float64).drop_nulls()
+        invalid = paid.filter(~paid.is_finite() | (paid < 0.0))
+        if not invalid.is_empty():
+            _validate_cost(f"realized_costs of '{asset}'", invalid[0])
 
 
 class PortfolioCostMixin(_PortfolioMembers):
@@ -21,10 +47,14 @@ class PortfolioCostMixin(_PortfolioMembers):
 
         Computes the per-period cost as::
 
-            cost_t = sum_i( |x_{i,t} - x_{i,t-1}| ) * cost_per_unit
+            cost_t = sum_i( |u_{i,t} - u_{i,t-1}| ) * cost_per_unit
 
-        where ``x_{i,t}`` is the cash position in asset *i* at time *t* and
-        ``cost_per_unit`` is the one-way cost per unit of traded notional.
+        where ``u_{i,t}`` are the units (shares) held of asset *i* at time
+        *t*, i.e. its cash position divided by its price, and
+        ``cost_per_unit`` is the one-way cost per unit traded.  These are the
+        trades that `turnover` counts, so a price move alone costs nothing.  A missing position counts as
+        zero, and an asset that stops trading while it is held is never sold,
+        so its exit costs nothing.
         The first row is always zero because there is no prior position to
         form a difference against.
 
@@ -37,20 +67,18 @@ class PortfolioCostMixin(_PortfolioMembers):
             >>> import polars as pl
             >>> from datetime import date
             >>> _d = [date(2020, 1, 1), date(2020, 1, 2), date(2020, 1, 3)]
-            >>> prices = pl.DataFrame({"date": _d, "A": [100.0, 110.0, 121.0]})
-            >>> pos = pl.DataFrame({"date": _d, "A": [1000.0, 1200.0, 900.0]})
-            >>> pf = Portfolio(prices=prices, cashposition=pos, aum=1e5, cost_per_unit=0.01)
-            >>> pf.position_delta_costs["cost"].to_list()
-            [0.0, 2.0, 3.0]
+            >>> prices = pl.DataFrame({"date": _d, "A": [100.0, 110.0, 125.0]})
+            >>> units = pl.DataFrame({"date": _d, "A": [10.0, 20.0, 5.0]})
+            >>> pf = Portfolio.from_position(prices, units, aum=1e5, cost_per_unit=0.01)
+            >>> [round(cost, 6) for cost in pf.position_delta_costs["cost"].to_list()]
+            [0.0, 0.1, 0.15]
         """
-        assets = [c for c in self.cashposition.columns if c != "date" and self.cashposition[c].dtype.is_numeric()]
-        abs_position_changes = pl.sum_horizontal(pl.col(c).diff().abs().fill_null(0.0).fill_nan(0.0) for c in assets)
-        daily_cost = (abs_position_changes * self.cost_per_unit).alias("cost")
-        cols: list[str | pl.Expr] = []
+        units = self.units
+        traded = pl.select(_traded_units(self.prices[a], units[a]).alias(a) for a in self.assets)
+        cost = traded.select((pl.sum_horizontal(pl.all()) * self.cost_per_unit).alias("cost"))
         if "date" in self.cashposition.columns:
-            cols.append("date")
-        cols.append(daily_cost)
-        return self.cashposition.select(cols)
+            return cost.insert_column(0, self.cashposition["date"])
+        return cost
 
     @property
     def net_cost_nav(self) -> pl.DataFrame:
@@ -59,7 +87,7 @@ class PortfolioCostMixin(_PortfolioMembers):
         Deducts `position_delta_costs` from daily portfolio profit and
         computes the running cumulative sum offset by AUM.  The result
         represents the realised NAV path a strategy would achieve after paying
-        ``cost_per_unit`` on every unit of position change.
+        ``cost_per_unit`` on every unit traded.
 
         When ``cost_per_unit`` is zero the result equals `nav_accumulated`.
 

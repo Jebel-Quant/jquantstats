@@ -7,9 +7,12 @@ why they carry the largest block of cross-mixin type stubs in the package.
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any, cast
 
 import polars as pl
+
+from .._periods import returns_per_year
 
 if TYPE_CHECKING:
     from ..data import Data
@@ -60,10 +63,10 @@ class _SummaryStatsMixin:
         def worst(self) -> dict[str, float | None]:
             """Defined on _BasicStatsMixin."""
 
-        def volatility(self) -> dict[str, float]:
+        def volatility(self, *, annualize: bool = True) -> dict[str, float]:
             """Defined on _BasicStatsMixin."""
 
-        def sharpe(self) -> dict[str, float]:
+        def sharpe(self, *, periods: float | None = None) -> dict[str, float]:
             """Defined on _RiskStatsMixin."""
 
         def skew(self) -> dict[str, int | float | None]:
@@ -90,7 +93,7 @@ class _SummaryStatsMixin:
         def max_drawdown_duration(self) -> dict[str, float | int | None]:
             """Defined on _ReportingStatsMixin."""
 
-        def calmar(self) -> dict[str, float]:
+        def calmar(self, *, periods: float | None = None) -> dict[str, float]:
             """Defined on _ReportingStatsMixin."""
 
         def recovery_factor(self) -> dict[str, float]:
@@ -101,14 +104,15 @@ class _SummaryStatsMixin:
 
         Groups the data by calendar year using the date index, computes a
         full `summary` for each year, and stacks the results with an
-        additional ``year`` column.
+        additional ``year`` column.  Every year is annualised with the number of
+        periods per year of the whole data set, so the years are comparable.
+
+        Without dates, a year is a block of rows of that many periods, and the
+        years are numbered from 1.
 
         Returns:
             pl.DataFrame: Columns ``year``, ``metric``, one per asset, sorted
             by ``year``.
-
-        Raises:
-            ValueError: If the data has no date index.
         """
         all_df = self.all
         date_col_name = self._data.date_col[0] if self._data.date_col else None
@@ -139,7 +143,8 @@ class _SummaryStatsMixin:
         sub_returns = sub_all.select(self._data.returns.columns)
         sub_benchmark = sub_all.select(self._data.benchmark.columns) if self._data.benchmark is not None else None
         sub_data = data_factory(returns=sub_returns, index=sub_all.select(index_cols), benchmark=sub_benchmark)
-        summary: pl.DataFrame = cast(Any, type(self))(sub_data).summary()
+        # A short period says little about the frequency, so use that of all data.
+        summary: pl.DataFrame = cast(Any, type(self))(sub_data)._summary_table(*self._frequency())
         return summary.with_columns(pl.lit(label).alias("year"))
 
     @staticmethod
@@ -192,43 +197,53 @@ class _SummaryStatsMixin:
 
         Returns NaN when:
             Cells are ``float("nan")`` when the underlying metric is unavailable
-            for the data (e.g. no temporal index or a zero denominator). Any
-            other error in a metric propagates.
+            for the data (e.g. no temporal index or a zero denominator).
+            Errors in a metric propagate.
+        """
+        return self._summary_table(*self._frequency())
+
+    def _frequency(self) -> tuple[float, dict[str, float]]:
+        """Return the number of rows per year, and the number of returns per year of each asset."""
+        rows = self._data._periods_per_year
+        return rows, {col: returns_per_year(rows, series) for col, series in self._data.items()}
+
+    def _summary_table(self, rows: float, returns: dict[str, float]) -> pl.DataFrame:
+        """Build the `summary` table.
+
+        Args:
+            rows: Rows per year, for metrics that depend on time.
+            returns: Returns per year of each asset, for volatility and Sharpe ratio.
+
+        Returns:
+            pl.DataFrame: One row per metric and one column per asset.
         """
         assets = [col for col, _ in self._data.items()]
-
-        def _safe(fn: Any) -> dict[str, Any]:
-            """Call *fn()* and return its result; return NaN for each asset on a zero denominator."""
-            try:
-                result: dict[str, Any] = fn()
-            except ZeroDivisionError:
-                return dict.fromkeys(assets, float("nan"))
-            return result
+        scale = {asset: math.sqrt(returns[asset]) for asset in assets}
 
         metrics: dict[str, dict[str, Any]] = {
-            "avg_return": _safe(self.avg_return),
-            "avg_win": _safe(self.avg_win),
-            "avg_loss": _safe(self.avg_loss),
-            "win_rate": _safe(self.win_rate),
-            "profit_factor": _safe(self.profit_factor),
-            "payoff_ratio": _safe(self.payoff_ratio),
-            "monthly_win_rate": _safe(self.monthly_win_rate),
-            "best": _safe(self.best),
-            "worst": _safe(self.worst),
-            "volatility": _safe(self.volatility),
-            "sharpe": _safe(self.sharpe),
-            "skew": _safe(self.skew),
-            "kurtosis": _safe(self.kurtosis),
-            "value_at_risk": _safe(self.value_at_risk),
-            "conditional_value_at_risk": _safe(self.conditional_value_at_risk),
-            "max_drawdown": _safe(self.max_drawdown),
-            "avg_drawdown": _safe(self.avg_drawdown),
-            "max_drawdown_duration": _safe(self.max_drawdown_duration),
-            "calmar": _safe(self.calmar),
-            "recovery_factor": _safe(self.recovery_factor),
+            "avg_return": self.avg_return(),
+            "avg_win": self.avg_win(),
+            "avg_loss": self.avg_loss(),
+            "win_rate": self.win_rate(),
+            "profit_factor": self.profit_factor(),
+            "payoff_ratio": self.payoff_ratio(),
+            "monthly_win_rate": self.monthly_win_rate(),
+            "best": self.best(),
+            "worst": self.worst(),
+            "volatility": {k: v * scale[k] for k, v in self.volatility(annualize=False).items()},
+            "sharpe": {k: v * scale[k] for k, v in self.sharpe(periods=1).items()},
+            "skew": self.skew(),
+            "kurtosis": self.kurtosis(),
+            "value_at_risk": self.value_at_risk(),
+            "conditional_value_at_risk": self.conditional_value_at_risk(),
+            "max_drawdown": self.max_drawdown(),
+            "avg_drawdown": self.avg_drawdown(),
+            "max_drawdown_duration": self.max_drawdown_duration(),
+            "calmar": self.calmar(periods=rows),
+            "recovery_factor": self.recovery_factor(),
         }
 
-        rows: list[dict[str, Any]] = [
+        table: list[dict[str, Any]] = [
             {"metric": name, **{asset: values.get(asset) for asset in assets}} for name, values in metrics.items()
         ]
-        return pl.DataFrame(rows)
+        return pl.DataFrame(table)

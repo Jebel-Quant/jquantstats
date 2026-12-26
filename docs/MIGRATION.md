@@ -38,7 +38,7 @@ your existing workflows over.
 | Execution-delay analysis | not supported | `pf.lag(n)` + lead-lag IR plot |
 | Tilt / timing decomposition | not supported | `pf.tilt`, `pf.timing`, `pf.tilt_timing_decomp` |
 | Sector / group attribution | not supported | `pf.group_attribution(groups, benchmark_weights)` |
-| Turnover analytics | not supported | `pf.turnover`, `pf.turnover_weekly()` |
+| Turnover analytics | not supported | `pf.turnover`, `pf.turnover_weekly` |
 | Cost modelling | not supported | `CostModel.per_unit()` / `CostModel.turnover_bps()` |
 | Python version | 3.7+ | 3.12+ |
 
@@ -131,6 +131,14 @@ data.plots.snapshot()
 data.reports.metrics()
 ```
 
+QuantStats annualises with 252 periods per year unless told otherwise. jquantstats
+infers the number from your dates, so weekly or monthly data needs no extra
+argument. Rows without a return do not count for metrics that scale a mean or a
+standard deviation, such as Sharpe ratio and volatility: with a row for every
+calendar day and no returns on weekends, they use about 261 periods. The number can
+therefore differ between assets. For the QuantStats numbers, pass it explicitly:
+`data.reports.metrics(periods_per_year=252)`, `data.stats.sharpe(periods=252)`.
+
 You can also construct from prices:
 
 ```python
@@ -146,7 +154,8 @@ and cost modelling — none of which are available in QuantStats.
 ```python
 pf = jqs.Portfolio.from_cash_position(
     prices=prices_df,  # pl.DataFrame: date + asset columns
-    cash_position=pos_df,  # pl.DataFrame: date + asset columns (£ amounts)
+    cash_position=pos_df,  # pl.DataFrame: date + asset columns (£ amounts);
+    # a date without a row keeps the last position
     aum=1_000_000,
 )
 
@@ -212,7 +221,7 @@ data = jqs.Data.from_returns(returns=returns_pl, benchmark=benchmark_pl)
 | `qs.stats.omega(r)` | `data.stats.omega()` | |
 | `qs.stats.treynor_ratio(r, benchmark=b)` | `data.stats.treynor_ratio()` | Annualised in jquantstats, so the values differ; see note below |
 | `qs.stats.volatility(r, periods=252)` | `data.stats.volatility(periods=252)` | |
-| `qs.stats.implied_volatility(r)` | `data.stats.implied_volatility()` | |
+| `qs.stats.implied_volatility(r)` | `data.stats.implied_volatility()` | Window defaults to one year of observations, not 252 |
 | `qs.stats.skew(r)` | `data.stats.skew()` | |
 | `qs.stats.kurtosis(r)` | `data.stats.kurtosis()` | |
 | `qs.stats.max_drawdown(r)` | `data.stats.max_drawdown()` | |
@@ -240,8 +249,8 @@ data = jqs.Data.from_returns(returns=returns_pl, benchmark=benchmark_pl)
 | `qs.stats.kelly_criterion(r)` | `data.stats.kelly_criterion()` | |
 | `qs.stats.exposure(r)` | `data.stats.exposure()` | |
 | `qs.stats.cagr(r)` | `data.stats.cagr()` | |
-| `qs.stats.rar(r)` | `data.stats.rar()` | |
-| `qs.stats.recovery_factor(r)` | `data.stats.recovery_factor()` | |
+| `qs.stats.rar(r)` | `data.stats.rar()` | Annualises with the frequency of the data, not 252 |
+| `qs.stats.recovery_factor(r)` | `data.stats.recovery_factor()` | Negative for a losing strategy, see [below](#recovery-factor) |
 | `qs.stats.risk_of_ruin(r)` | `data.stats.risk_of_ruin()` | |
 | `qs.stats.ulcer_index(r)` | `data.stats.ulcer_index()` | |
 | `qs.stats.ulcer_performance_index(r)` | `data.stats.ulcer_performance_index()` | |
@@ -265,7 +274,7 @@ data = jqs.Data.from_returns(returns=returns_pl, benchmark=benchmark_pl)
 | `qs.stats.drawdown_details(r)` | `data.stats.drawdown_details()` | |
 | `qs.stats.monthly_returns(r)` | `data.stats.monthly_returns()` | |
 | `qs.stats.compare(r, benchmark=b)` | `data.stats.compare()` | |
-| `qs.stats.montecarlo(r)` | `data.stats.montecarlo()` | Block-bootstrap Monte Carlo simulation |
+| `qs.stats.montecarlo(r)` | `data.stats.montecarlo()` | Block-bootstrap Monte Carlo simulation; pass `seed=` for reproducible results (all four methods), since `np.random.seed()` has no effect |
 | `qs.stats.montecarlo_sharpe(r)` | `data.stats.montecarlo_sharpe()` | Monte Carlo Sharpe distribution |
 | `qs.stats.montecarlo_drawdown(r)` | `data.stats.montecarlo_drawdown()` | Monte Carlo max drawdown distribution |
 | `qs.stats.montecarlo_cagr(r)` | `data.stats.montecarlo_cagr()` | Monte Carlo CAGR distribution |
@@ -307,11 +316,11 @@ These methods have **no QuantStats equivalent** and are unique to jquantstats.
 | `data.stats.factor_regression(factors)` | Multi-factor OLS: annualised alpha, a beta per factor, t-stats and R² |
 | `data.stats.hhi_positive()` | Herfindahl-Hirschman concentration index for positive returns |
 | `data.stats.hhi_negative()` | Herfindahl-Hirschman concentration index for negative returns |
-| `data.stats.max_drawdown_duration()` | Duration of the maximum drawdown in periods |
+| `data.stats.max_drawdown_duration()` | Duration of the longest drawdown in calendar days |
 | `data.stats.min_track_record_length()` | Observations needed for the Sharpe ratio to be significant (Bailey & López de Prado, 2012) |
 | `data.stats.monthly_win_rate()` | Win rate computed on monthly aggregated returns |
-| `data.stats.periods_per_year` | Inferred annualisation factor (property) |
-| `data.stats.sharpe_variance()` | Variance-penalised Sharpe variant |
+| `data.stats.periods_per_year` | Inferred number of rows per year (property) |
+| `data.stats.sharpe_variance()` | Estimation variance of the Sharpe ratio (Bailey & López de Prado, 2012) |
 | `data.stats.summary()` | Composite stats summary as a `pl.DataFrame` |
 | `data.stats.up_capture()` | Upside capture ratio vs benchmark |
 | `data.stats.worst_n_periods(n=5)` | Worst N individual return periods |
@@ -339,7 +348,6 @@ These methods have **no QuantStats equivalent** and are unique to jquantstats.
 | `qs.plots.montecarlo(r)` | `data.plots.montecarlo()` |
 | `qs.plots.montecarlo_distribution(r)` | `data.plots.montecarlo_distribution()` |
 | — | `data.plots.compare()` |
-| — | `data.plots.assets()` |
 
 All `data.plots.*` methods return an interactive **Plotly figure** instead
 of a static matplotlib figure.
@@ -402,12 +410,21 @@ data.stats.sharpe()
 ### NaN / null handling
 
 pandas (and QuantStats) silently drop `NaN` values in most calculations.
-Polars propagates `null` by default — if any value in a column is `null`,
-most statistics will return `null` instead of a numeric result.
+jquantstats skips missing values too, but it keeps their rows in the data.
+
+An asset can start later or end earlier than the others. Metrics that depend on
+time, such as `cagr`, `calmar`, `exposure` and `ulcer_index`, only count the rows
+from its first to its last return. Missing returns in between count as time that
+has passed.
+
+Rolling metrics follow the same rule. A window counts rows, and its value is computed
+from the returns that exist in it. If the data has a row for every calendar day and
+no returns on weekends, a window of 126 rows therefore holds about 90 returns. Pass
+`null_strategy="drop"` to remove these rows, so that the window counts returns.
 
 > **Note:** in Polars, `null` (a missing entry, equivalent to pandas `NaN`)
-> and `NaN` (IEEE-754 "Not a Number") are distinct. jquantstats treats `null`
-> as missing; `NaN` is a numeric value that propagates through calculations.
+> and `NaN` (IEEE-754 "Not a Number") are distinct. jquantstats turns every `NaN`
+> in the data that you pass in into `null`, so both count as missing.
 
 You can clean data manually before constructing `Data`:
 
@@ -431,6 +448,14 @@ data = jqs.Data.from_returns(returns=returns_pl, null_strategy="raise")
 ```
 
 The default (`null_strategy=None`) passes nulls through unchanged.
+`Data.from_prices` does not accept `"forward_fill"`: pass `max_gap=n` to carry the
+last price over at most `n` missing ones.
+
+### Recovery factor
+
+`recovery_factor` divides the total return by the maximum drawdown. QuantStats
+takes the absolute value of the total return, so a strategy that lost money gets
+a positive factor. jquantstats keeps the sign: the factor is negative for a loss.
 
 ### `conditional_value_at_risk` — alpha vs confidence
 
@@ -546,7 +571,7 @@ pf.tilt_timing_decomp  # side-by-side NAV comparison
 
 # Turnover analytics
 pf.turnover  # daily one-way turnover (fraction of AUM)
-pf.turnover_weekly()  # weekly aggregate
+pf.turnover_weekly  # weekly aggregate
 pf.turnover_summary()  # pl.DataFrame: metric/value rows for
 # mean_daily_turnover, mean_weekly_turnover,
 # turnover_std

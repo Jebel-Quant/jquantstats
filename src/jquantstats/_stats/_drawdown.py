@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, cast
 
 import polars as pl
 
+from .._compounding import check_compoundable
 from ._core import columnwise_stat, to_frame
 from ._internals import _nav_series
 
@@ -62,6 +63,7 @@ class _DrawdownMixin:
             pl.Series: Cumulative compounded returns per period.
 
         """
+        check_compoundable(series)
         return (1.0 + series).cum_prod() - 1.0
 
     # ── Drawdown ──────────────────────────────────────────────────────────────
@@ -259,6 +261,7 @@ class _DrawdownMixin:
             ``max_drawdown`` is a negative fraction (e.g. ``-0.2`` for 20%).
             The peak starts at the initial capital of 1.0, so a loss on the
             first day opens a drawdown period on that day.
+            An empty return counts as 0%, so it does not end a drawdown.
         """
         all_df = self.all
         date_col_name = self._data.date_col[0] if self._data.date_col else None
@@ -266,7 +269,8 @@ class _DrawdownMixin:
 
         result: dict[str, pl.DataFrame] = {}
         for col, series in self._data.items():
-            nav = _nav_series(series)
+            # An empty return leaves the NAV unchanged, so it does not end a drawdown.
+            nav = _nav_series(series.fill_null(0.0))
             hwm = nav.cum_max().clip(lower_bound=1.0)
             in_dd = nav < hwm
             dd_pct = nav / hwm - 1  # negative or zero
@@ -282,6 +286,8 @@ class _DrawdownMixin:
                 pl.DataFrame({"date": dates, "nav": nav, "dd_pct": dd_pct, "in_dd": in_dd})
                 .with_row_index("row_idx")
                 .with_columns(pl.col("in_dd").rle_id().cast(pl.Int64).alias("run_id"))
+                # A drawdown lasts no longer than the returns of the asset.
+                .filter(pl.Series(series.reverse().is_not_null().cum_max().reverse()))
             )
 
             dd_frame = frame.filter(pl.col("in_dd"))

@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
+from ..._compounding import check_compoundable
+from ..._periods import aggregate_periods, period_return, require_dates
 from .._spec import Axis, BarSeries, FigureSpec, HeatmapGrid, HoverSpec, Panel
 from .._style import bar_colors, ticker_colors, yearly_bar_colors
 
@@ -46,23 +48,6 @@ def _split_columns(frame: pl.DataFrame) -> tuple[str, list[str]]:
     """
     date_col = frame.columns[0]
     return date_col, [c for c in frame.columns if c != date_col]
-
-
-def period_agg_exprs(tickers: list[str], compounded: bool) -> list[pl.Expr]:
-    """Per-ticker aggregation expressions for a period bucket.
-
-    Args:
-        tickers: Asset column names to aggregate.
-        compounded: Compound returns within the bucket when True, sum them
-            when False.
-
-    Returns:
-        list[pl.Expr]: One aliased expression per ticker.
-
-    """
-    if compounded:
-        return [((1.0 + pl.col(t)).product() - 1.0).alias(t) for t in tickers]
-    return [pl.col(t).sum().alias(t) for t in tickers]
 
 
 def _sign_coloured_bars(
@@ -132,15 +117,21 @@ def yearly_returns_spec(data: DataLike, title: str, compounded: bool) -> FigureS
     Returns:
         FigureSpec: One grouped bar series per asset, over a year axis.
 
+    Raises:
+        DatesRequiredError: If the data has no dates.
+
     """
     df = data.all
     date_col, tickers = _split_columns(df)
+    require_dates(df[date_col], "yearly_returns")
+    if compounded:
+        check_compoundable(df, tickers)
     colors = ticker_colors(tickers)
 
     yearly = (
         df.with_columns(pl.col(date_col).dt.year().alias("_year"))
         .group_by("_year")
-        .agg(period_agg_exprs(tickers, compounded))
+        .agg(period_return(ticker, compounded=compounded) for ticker in tickers)
         .sort("_year")
     )
 
@@ -176,13 +167,18 @@ def monthly_returns_spec(data: DataLike, title: str, compounded: bool) -> Figure
     Returns:
         FigureSpec: One bar series per asset, coloured by sign.
 
+    Raises:
+        DatesRequiredError: If the data has no dates.
+
     """
     df = data.all
     date_col, tickers = _split_columns(df)
+    require_dates(df[date_col], "monthly_returns")
+    if compounded:
+        check_compoundable(df, tickers)
 
-    monthly = df.group_by_dynamic(index_column=date_col, every="1mo", period="1mo", closed="right", label="right").agg(
-        period_agg_exprs(tickers, compounded)
-    )
+    totals = [period_return(ticker, compounded=compounded) for ticker in tickers]
+    monthly = aggregate_periods(df, date_col, "1mo", totals)
 
     panel = Panel(
         bars=_sign_coloured_bars(monthly, date_col, tickers, ticker_colors(tickers), single=len(tickers) == 1),
@@ -232,19 +228,24 @@ def monthly_heatmap_spec(data: DataLike, title: str, compounded: bool, asset: st
     Returns:
         FigureSpec: A single year-by-month grid.
 
+    Raises:
+        DatesRequiredError: If the data has no dates.
+
     """
     df = data.all
     date_col, tickers = _split_columns(df)
+    require_dates(df[date_col], "monthly_heatmap")
     col = asset if asset in tickers else tickers[0]
+    if compounded:
+        check_compoundable(df, [col])
 
-    agg = ((1.0 + pl.col(col)).product() - 1.0) if compounded else pl.col(col).sum()
     monthly = (
         df.with_columns(
             pl.col(date_col).dt.year().alias("_year"),
             pl.col(date_col).dt.month().alias("_month"),
         )
         .group_by(["_year", "_month"])
-        .agg(agg.alias("ret"))
+        .agg(period_return(col, compounded=compounded).alias("ret"))
         .sort(["_year", "_month"])
     )
 

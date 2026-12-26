@@ -264,7 +264,7 @@ def test_all_zero_returns_metric(edge, metric, expected):
 def test_from_returns_with_nan_succeeds():
     """Data.from_returns accepts returns containing NaN values without raising.
 
-    NaN is a valid IEEE-754 float and must not be mistaken for a missing row.
+    The row is kept, and the return in it counts as missing.
     """
     from datetime import date
 
@@ -278,12 +278,8 @@ def test_from_returns_with_nan_succeeds():
     assert data.returns.shape[0] == 3
 
 
-def test_nan_avg_return_propagates_nan():
-    """avg_return propagates NaN when the returns series contains NaN.
-
-    In Polars, NaN is not null and is not filtered by is_not_null(), so it
-    propagates through mean().
-    """
+def test_nan_avg_return_skips_nan():
+    """avg_return is the mean of the returns that are known."""
     from datetime import date
 
     returns = pl.DataFrame(
@@ -294,15 +290,11 @@ def test_nan_avg_return_propagates_nan():
     )
     data = Data.from_returns(returns=returns)
     result = data.stats.avg_return()
-    assert np.isnan(result["asset"])
+    assert result["asset"] == pytest.approx(0.02)
 
 
-def test_nan_volatility_propagates_nan():
-    """Volatility propagates NaN when the returns series contains NaN.
-
-    Polars std() follows IEEE-754 semantics and returns NaN when any element
-    in the series is NaN.
-    """
+def test_nan_volatility_skips_nan():
+    """Volatility uses the returns that are known."""
     from datetime import date
 
     returns = pl.DataFrame(
@@ -312,8 +304,8 @@ def test_nan_volatility_propagates_nan():
         }
     )
     data = Data.from_returns(returns=returns)
-    result = data.stats.volatility()
-    assert np.isnan(result["asset"])
+    result = data.stats.volatility(annualize=False)
+    assert result["asset"] == pytest.approx(np.std([0.01, 0.03], ddof=1))
 
 
 # ── Partial date overlap (misaligned dates) ───────────────────────────────────
@@ -445,28 +437,6 @@ def test_null_strategy_forward_fill_fills_nulls():
     assert data.returns["asset"][1] == pytest.approx(0.01)
 
 
-def test_null_strategy_nan_not_affected_by_null_strategy():
-    """NaN (IEEE-754) values are NOT treated as null by null_strategy.
-
-    null_strategy only affects Polars null (missing) values; IEEE-754 NaN
-    values are a distinct float value and must be unaffected.
-    """
-    from datetime import date, timedelta
-
-    returns = pl.DataFrame(
-        {
-            "Date": [date(2023, 1, 1) + timedelta(days=i) for i in range(3)],
-            "asset": [0.01, float("nan"), 0.03],
-        }
-    )
-    # "raise" should not trigger because there are no *null* values (only NaN)
-    data = Data.from_returns(returns=returns, null_strategy="raise")
-    assert data.returns.shape[0] == 3
-    # "drop" should leave the NaN row in place
-    data_drop = Data.from_returns(returns=returns, null_strategy="drop")
-    assert data_drop.returns.shape[0] == 3
-
-
 @pytest.mark.filterwarnings("ignore::jquantstats.exceptions.BenchmarkAlignmentWarning")
 def test_null_strategy_applied_to_benchmark():
     """null_strategy is applied to benchmark as well as returns.
@@ -492,7 +462,7 @@ def test_null_strategy_applied_to_benchmark():
 
 
 def test_from_prices_null_strategy_forwarded():
-    """from_prices passes null_strategy through to from_returns."""
+    """from_prices applies null_strategy to the prices."""
     from datetime import date, timedelta
 
     from jquantstats.exceptions import NullsInReturnsError
@@ -509,10 +479,10 @@ def test_from_prices_null_strategy_forwarded():
         Data.from_prices(prices=prices, null_strategy="raise")
 
     data = Data.from_prices(prices=prices, null_strategy="drop")
-    # pct_change on [100, null, 102, 103, 104, 105] → slice(1) gives 5 rows,
-    # 2 of which are null (the null and the row after it); drop_nulls leaves 3 rows
+    # Dropping the null leaves 5 prices, so 4 returns; the first covers the gap
     assert data.returns["asset"].null_count() == 0
-    assert data.returns.shape[0] == 3
+    assert data.returns.shape[0] == 4
+    assert data.returns["asset"][0] == pytest.approx(0.02)
 
 
 # ── Unavailable metrics versus bugs ───────────────────────────────────────────

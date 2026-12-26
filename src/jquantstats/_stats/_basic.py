@@ -15,8 +15,10 @@ from typing import cast
 import numpy as np
 import polars as pl
 
+from .._periods import frequency_interval, require_fraction
 from ._basic_core import _BasicCoreMixin
-from ._core import _mean, columnwise_stat
+from ._core import _mean, _std_is_negligible, columnwise_stat
+from ._internals import _track_record
 
 
 class _BasicStatsMixin(_BasicCoreMixin):
@@ -38,12 +40,23 @@ class _BasicStatsMixin(_BasicCoreMixin):
             series (pl.Series): The series to calculate autocorrelation penalty for.
 
         Returns:
-            float: Autocorrelation penalty factor (>= 1).
+            float: Autocorrelation penalty factor (>= 1). It is 1 for fewer than
+            two returns, as there is nothing to correlate.
+
+        Returns NaN when:
+            ``float("nan")`` when the returns do not vary, or when there are only
+            two of them.
 
         """
         arr = series.drop_nulls().to_numpy()
         num = len(arr)
-        coef = float(np.abs(np.corrcoef(arr[:-1], arr[1:])[0, 1]))
+        if num < 2:
+            return 1.0
+        pairs = np.stack([arr[:-1], arr[1:]])
+        deviations = pairs - pairs.mean(axis=1, keepdims=True)
+        if not deviations.any(axis=1).all():
+            return float("nan")  # indeterminate: a correlation divides by the standard deviation
+        coef = float(np.abs(np.corrcoef(pairs)[0, 1]))
         x = np.arange(1, num)
         corr = ((num - x) / num) * (coef**x)
         return float(np.sqrt(1 + 2 * np.sum(corr)))
@@ -72,6 +85,8 @@ class _BasicStatsMixin(_BasicCoreMixin):
     def consecutive_wins(self, series: pl.Series) -> int:
         """Calculate the maximum number of consecutive winning periods.
 
+        Missing returns are skipped, while a return of zero ends a streak.
+
         Args:
             series (pl.Series): The series to calculate consecutive wins for.
 
@@ -79,11 +94,13 @@ class _BasicStatsMixin(_BasicCoreMixin):
             int: Maximum number of consecutive winning periods.
 
         """
-        return self._max_consecutive(series > 0)
+        return self._max_consecutive(series.drop_nulls() > 0)
 
     @columnwise_stat
     def consecutive_losses(self, series: pl.Series) -> int:
         """Calculate the maximum number of consecutive losing periods.
+
+        Missing returns are skipped, while a return of zero ends a streak.
 
         Args:
             series (pl.Series): The series to calculate consecutive losses for.
@@ -92,7 +109,7 @@ class _BasicStatsMixin(_BasicCoreMixin):
             int: Maximum number of consecutive losing periods.
 
         """
-        return self._max_consecutive(series < 0)
+        return self._max_consecutive(series.drop_nulls() < 0)
 
     @columnwise_stat
     def risk_of_ruin(self, series: pl.Series) -> float:
@@ -105,13 +122,16 @@ class _BasicStatsMixin(_BasicCoreMixin):
             series (pl.Series): The series to calculate risk of ruin for.
 
         Returns:
-            float: The risk of ruin probability.
+            float: The risk of ruin probability, ``float("nan")`` when there is
+                no nonzero return and so no win rate.
 
         """
         num_pos = self._positive(series).count()
         num_nonzero = series.filter(series != 0).count()
+        if num_nonzero == 0:
+            return float("nan")
         wins = float(num_pos / num_nonzero)
-        n = series.len()
+        n = len(_track_record(series))
         return ((1 - wins) / (1 + wins)) ** n
 
     @columnwise_stat
@@ -133,6 +153,7 @@ class _BasicStatsMixin(_BasicCoreMixin):
             ``float("nan")`` when either quantile is missing or the lower quantile
             is zero.
         """
+        require_fraction("cutoff", cutoff)
         upper = cast(float, series.quantile(cutoff, interpolation="linear"))
         lower = cast(float, series.quantile(1 - cutoff, interpolation="linear"))
         if upper is None or lower is None or lower == 0:
@@ -145,6 +166,9 @@ class _BasicStatsMixin(_BasicCoreMixin):
         Returns:
             dict[str, float]: Dictionary mapping asset names to CPC Index values.
 
+
+        Returns NaN when:
+            Entries are ``float("nan")`` when an asset has no gains or no losses.
         """
         pf = self.profit_factor()
         wr = self.win_rate()
@@ -155,8 +179,12 @@ class _BasicStatsMixin(_BasicCoreMixin):
         """Calculate the Common Sense Ratio (Profit Factor * Tail Ratio).
 
         Returns:
-            dict[str, float]: Dictionary mapping asset names to Common Sense Ratio values.
+            dict[str, float]: Dictionary mapping asset names to Common Sense Ratio
+                values. ``float("inf")`` when an asset has gains but no losses.
 
+
+        Returns NaN when:
+            Entries are ``float("nan")`` when an asset has neither gains nor losses.
         """
         pf = self.profit_factor()
         tr = self.tail_ratio()
@@ -170,13 +198,15 @@ class _BasicStatsMixin(_BasicCoreMixin):
 
         Returns:
             dict[str, pl.Series]: Filtered series per asset containing only
-                returns above the quantile.
+                returns above the quantile. Empty for an asset without returns.
 
         """
+        require_fraction("quantile", quantile)
         result = {}
         for col, series in self._data.items():
-            threshold = cast(float, series.quantile(quantile, interpolation="linear"))
-            result[col] = series.filter(series > threshold).drop_nulls()
+            threshold = series.quantile(quantile, interpolation="linear")
+            # Without any return there is no threshold, and nothing to keep.
+            result[col] = series.clear() if threshold is None else series.filter(series > threshold).drop_nulls()
         return result
 
     def remove_outliers(self, quantile: float = 0.95) -> dict[str, pl.Series]:
@@ -187,13 +217,15 @@ class _BasicStatsMixin(_BasicCoreMixin):
 
         Returns:
             dict[str, pl.Series]: Filtered series per asset containing only
-                returns below the quantile.
+                returns below the quantile. Empty for an asset without returns.
 
         """
+        require_fraction("quantile", quantile)
         result = {}
         for col, series in self._data.items():
-            threshold = cast(float, series.quantile(quantile, interpolation="linear"))
-            result[col] = series.filter(series < threshold)
+            threshold = series.quantile(quantile, interpolation="linear")
+            # Without any return there is no threshold, and nothing to keep.
+            result[col] = series.clear() if threshold is None else series.filter(series < threshold)
         return result
 
     @columnwise_stat
@@ -215,6 +247,7 @@ class _BasicStatsMixin(_BasicCoreMixin):
             ``float("nan")`` when the mean of non-negative returns is zero, or
             when there are no such returns.
         """
+        require_fraction("quantile", quantile)
         positive_mean = _mean(series.filter(series >= 0))
         if positive_mean == 0 or math.isnan(positive_mean):
             return float("nan")  # indeterminate: zero or undefined mean of positive returns
@@ -239,6 +272,7 @@ class _BasicStatsMixin(_BasicCoreMixin):
         Returns NaN when:
             ``float("nan")`` when there are no negative returns.
         """
+        require_fraction("quantile", quantile)
         negative_mean = self._mean_negative_expr(series)
         if math.isnan(negative_mean):
             return float("nan")  # indeterminate: no negative returns
@@ -252,8 +286,10 @@ class _BasicStatsMixin(_BasicCoreMixin):
 
         Args:
             aggregate (str | None): Calendar period to sum the returns over first:
-                ``"W"``, ``"ME"``, ``"QE"`` or ``"YE"``. Gains and losses within a
-                period then offset each other. Defaults to None (raw returns).
+                ``"W"``, ``"ME"``, ``"QE"`` or ``"YE"``, the words ``"weekly"``,
+                ``"monthly"``, ``"quarterly"``, ``"yearly"`` / ``"annual"``, or
+                ``"1w"``, ``"1mo"``, ``"3mo"``, ``"1y"``. Gains and losses within
+                a period then offset each other. Defaults to None (raw returns).
 
         Returns:
             dict[str, float]: The gain to pain ratio per asset.
@@ -268,16 +304,14 @@ class _BasicStatsMixin(_BasicCoreMixin):
         if aggregate is None:
             return {col: self._gain_to_pain(series) for col, series in self._data.items()}
 
-        freq_map = {"W": "1w", "ME": "1mo", "QE": "3mo", "YE": "1y"}
-        if aggregate not in freq_map:
-            raise ValueError(f"aggregate must be one of {list(freq_map)}, got {aggregate!r}")  # noqa: TRY003
+        interval = frequency_interval(aggregate)
 
         all_df = self.all
         date_col = self._data.date_col[0] if self._data.date_col else None
         if date_col is None or not all_df[date_col].dtype.is_temporal():
             return {col: float("nan") for col, _ in self._data.items()}
 
-        period = all_df[date_col].dt.truncate(freq_map[aggregate])
+        period = all_df[date_col].dt.truncate(interval)
         return {
             col: self._gain_to_pain(
                 pl.DataFrame({"period": period, "ret": series}).group_by("period").agg(pl.col("ret").sum())["ret"]
@@ -303,10 +337,16 @@ class _BasicStatsMixin(_BasicCoreMixin):
         Returns:
             float: The risk return ratio value.
 
+
+        Returns NaN when:
+            ``float("nan")`` when the standard deviation is missing (fewer than two
+            observations) or numerically negligible.
         """
         mean_val = _mean(series)
-        std_val = cast(float, series.std())
-        return mean_val / (std_val if std_val is not None else 1.0)
+        std_val = cast(float | None, series.std())
+        if _std_is_negligible(std_val, mean_val):
+            return float("nan")
+        return mean_val / cast(float, std_val)
 
     def kelly_criterion(self) -> dict[str, float]:
         """Calculate the optimal capital allocation per column.
@@ -358,15 +398,19 @@ class _BasicStatsMixin(_BasicCoreMixin):
     def exposure(self, series: pl.Series) -> float:
         """Calculate the market exposure time (returns != 0).
 
+        The time runs from the first to the last return of the asset.
+
         Args:
             series (pl.Series): The series to calculate exposure for.
 
         Returns:
-            float: The exposure value.
+            float: The exposure value, 0.0 when the asset has no returns.
 
         """
-        all_data = self.all
-        ex = series.filter(series != 0).count() / all_data.height
+        n = len(_track_record(series))
+        if n == 0:
+            return 0.0
+        ex = series.filter(series != 0).count() / n
         return math.ceil(ex * 100) / 100
 
     @staticmethod
@@ -375,15 +419,15 @@ class _BasicStatsMixin(_BasicCoreMixin):
 
         Args:
             series (pl.Series): The input series.
-            lag (int): Number of positions to shift.
+            lag (int): Number of returns to shift. Missing ones are left out.
 
         Returns:
             float: Pearson correlation coefficient, or NaN if no valid pairs remain.
 
         """
-        shifted = series.shift(lag)
-        paired = pl.DataFrame({"x": series, "y": shifted}).drop_nulls()
-        # Large lags or null-only overlap can leave no aligned observations to correlate.
+        returns = series.drop_nulls()
+        paired = pl.DataFrame({"x": returns, "y": returns.shift(lag)}).drop_nulls()
+        # A lag as long as the series, or a series without returns, can leave no aligned observations to correlate.
         if paired.is_empty():
             return float("nan")
         return float(np.corrcoef(paired["x"].to_numpy(), paired["y"].to_numpy())[0, 1])
@@ -391,6 +435,9 @@ class _BasicStatsMixin(_BasicCoreMixin):
     @columnwise_stat
     def autocorr(self, series: pl.Series, lag: int = 1) -> float:
         """Compute lag-n autocorrelation of returns.
+
+        A lag counts returns, so missing ones are skipped: if weekends are
+        empty, Friday and Monday are one lag apart.
 
         Args:
             series (pl.Series): The series to calculate autocorrelation for.
@@ -414,6 +461,8 @@ class _BasicStatsMixin(_BasicCoreMixin):
 
     def acf(self, nlags: int = 20) -> pl.DataFrame:
         """Compute the autocorrelation function up to nlags.
+
+        A lag counts returns, so missing ones are skipped, as in `autocorr`.
 
         Args:
             nlags (int): Maximum number of lags to include. Default is 20.

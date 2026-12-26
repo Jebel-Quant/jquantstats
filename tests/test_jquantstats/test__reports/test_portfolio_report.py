@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from html import escape
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,6 +15,7 @@ from jquantstats import Portfolio
 from jquantstats._plots import PortfolioPlots
 from jquantstats._reports import Report
 from jquantstats._reports._portfolio import _fmt, _stats_table_html
+from jquantstats.exceptions import MissingDateColumnError
 
 # 1 000 000 - standard retail-scale AUM; large enough to avoid integer-rounding
 # artefacts while keeping absolute cash values easy to reason about.
@@ -351,11 +353,11 @@ def test_to_html_dateless_portfolio_omits_date_range(dateless_portfolio):
     assert "\u2192" not in html  # → (the date-range arrow)
 
 
-# ── _try_div exception handler ────────────────────────────────────────────────
+# ── chart exception handler ───────────────────────────────────────────────────
 
 
 def test_to_html_chart_unavailable_on_plot_error(multi_year_portfolio):
-    """_try_div catches plot exceptions and embeds a notice (lines 413-414)."""
+    """A chart that fails is replaced by a notice."""
     with patch.object(PortfolioPlots, "snapshot", side_effect=RuntimeError("boom")):
         html = multi_year_portfolio.report.to_html()
     assert 'class="chart-unavailable"' in html
@@ -391,3 +393,38 @@ def test_to_html_escapes_exception_text(multi_year_portfolio, owner, method, not
         html = multi_year_portfolio.report.to_html()
     assert f"{notice}: bad &lt;script&gt;alert(1)&lt;/script&gt;" in html
     assert "<script>alert(1)</script>" not in html
+
+
+# ── failures are logged ───────────────────────────────────────────────────────
+
+_REPORT_LOGGER = "jquantstats._reports._portfolio"
+
+
+@pytest.mark.parametrize(
+    ("owner", "method"),
+    [(PortfolioPlots, "snapshot"), (Portfolio, "turnover_summary")],
+)
+def test_to_html_logs_unexpected_errors(multi_year_portfolio, caplog, owner, method):
+    """An unexpected error is logged with its traceback, not only shown (issue #1101)."""
+    error = TypeError("bug")
+    with patch.object(owner, method, side_effect=error):
+        multi_year_portfolio.report.to_html()
+    records = [r for r in caplog.records if r.name == _REPORT_LOGGER]
+    assert len(records) == 1
+    assert records[0].exc_info[1] is error
+
+
+def test_to_html_does_not_log_library_errors(multi_year_portfolio, caplog):
+    """A JQuantStatsError describes the data, so the notice in the report is enough."""
+    with patch.object(PortfolioPlots, "snapshot", side_effect=MissingDateColumnError("prices")):
+        html = multi_year_portfolio.report.to_html()
+    assert "Chart unavailable" in html
+    assert not [r for r in caplog.records if r.name == _REPORT_LOGGER]
+
+
+def test_to_html_dateless_portfolio_explains_missing_charts(dateless_portfolio, caplog):
+    """Charts that need dates name the missing column, and nothing is logged."""
+    html = dateless_portfolio.report.to_html()
+    notice = f"Chart unavailable: {escape(str(MissingDateColumnError('prices')))}"
+    assert html.count(notice) == 3
+    assert not [r for r in caplog.records if r.name == _REPORT_LOGGER]

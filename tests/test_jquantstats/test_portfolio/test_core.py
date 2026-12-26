@@ -10,6 +10,7 @@ import polars as pl
 import pytest
 
 from jquantstats import Portfolio
+from jquantstats.exceptions import UnpricedAssetError
 
 from ..tolerances import TOL_FLOAT64
 
@@ -79,7 +80,7 @@ def test_portfolio_post_init_requires_polars_dataframes(prices, positions):
 def test_portfolio_post_init_requires_same_number_of_rows(prices, positions):
     """__post_init__ should raise ValueError when row counts differ."""
     with pytest.raises(ValueError, match=r"cashposition and prices must have the same number of rows"):
-        Portfolio(prices=prices.head(3), cashposition=positions.head(2), aum=1e5)
+        Portfolio(prices=prices.head(3), cashposition=positions.head(2).drop("date"), aum=1e5)
 
 
 def test_portfolio_post_init_requires_positive_aum(prices, positions):
@@ -174,8 +175,8 @@ def test_first_temporal_column_wins(positions):
     assert pf.prices.columns == ["date", "settled", "A", "B"]
 
 
-def test_a_string_date_column_is_not_renamed(positions):
-    """Only genuinely temporal columns are normalised; unparsed strings are not."""
+def test_a_text_date_column_is_parsed_and_renamed(positions):
+    """Year-first text dates become the date axis, whatever the column is called."""
     prices = pl.DataFrame(
         {
             "Date": ["2020-01-01", "2020-01-02", "2020-01-03"],
@@ -183,9 +184,9 @@ def test_a_string_date_column_is_not_renamed(positions):
             "B": pl.Series([200.0, 180.0, 198.0], dtype=pl.Float64),
         }
     )
-    pf = Portfolio.from_cash_position(prices=prices, cash_position=positions.drop("date"), aum=1e5)
-    assert pf.prices.columns == ["Date", "A", "B"]
-    assert pf.data.index.columns == ["index"]
+    pf = Portfolio.from_cash_position(prices=prices, cash_position=positions, aum=1e5)
+    assert pf.prices.columns == ["date", "A", "B"]
+    assert pf.data.index["date"].dtype == pl.Date
 
 
 def test_undated_portfolio_still_uses_a_positional_index(int_portfolio):
@@ -235,8 +236,8 @@ def test_sharpe_zero_std_returns_nan():
     assert math.isnan(result)
 
 
-def test_compute_daily_profits_replaces_nonfinite_with_zero():
-    """_compute_daily_profits_portfolio should replace non-finite profit values with 0.0."""
+def test_profits_reject_a_zero_price():
+    """The profit after a zero price is undefined, so it is an error (issue #1136)."""
     prices = pl.DataFrame(
         {
             "date": pl.date_range(start=date(2020, 1, 1), end=date(2020, 1, 2), interval="1d", eager=True).cast(
@@ -248,8 +249,8 @@ def test_compute_daily_profits_replaces_nonfinite_with_zero():
     positions = pl.DataFrame({"date": prices["date"], "A": pl.Series([1.0, 1.0], dtype=pl.Float64)})
 
     pf = Portfolio(prices=prices, cashposition=positions, aum=1e5)
-    profits = pf.profits
-    assert np.allclose(profits["A"].to_numpy(), np.array([0.0, 0.0]))
+    with pytest.raises(UnpricedAssetError, match="has a price of 0"):
+        _ = pf.profits
 
 
 def test_compute_daily_profits_no_numeric_columns():

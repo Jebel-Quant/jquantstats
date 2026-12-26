@@ -17,7 +17,7 @@ from ..tolerances import TOL_PARITY, TOL_PINNED
 # ─── Lag ─────────────────────────────────────────────────────────────────────
 
 
-def test_lag_positive_shifts_weights_down_and_preserves_date(portfolio):
+def test_lag_positive_shifts_units_down_and_preserves_date(portfolio):
     """lag(+1) should shift numeric columns down by one and preserve 'date'."""
     pf_lag1 = portfolio.lag(1)
     assert isinstance(pf_lag1, Portfolio)
@@ -25,22 +25,22 @@ def test_lag_positive_shifts_weights_down_and_preserves_date(portfolio):
     assert pf_lag1.cashposition.columns[0] == "date"
 
     for c in portfolio.assets:
-        s0 = portfolio.cashposition[c]
-        s1 = pf_lag1.cashposition[c]
+        s0 = portfolio.units[c]
+        s1 = pf_lag1.units[c]
         assert s1.null_count() == 1
-        assert np.allclose(s1.drop_nulls().to_numpy(), s0[:-1].to_numpy(), rtol=0, atol=0)
+        assert np.allclose(s1.drop_nulls().to_numpy(), s0[:-1].to_numpy(), rtol=1e-12, atol=0)
 
     _ = pf_lag1.profit
 
 
-def test_lag_negative_leads_weights_and_last_becomes_null(portfolio):
+def test_lag_negative_leads_units_and_last_becomes_null(portfolio):
     """lag(-1) should lead numeric columns; last element becomes null."""
     pf_lead1 = portfolio.lag(-1)
     for c in portfolio.assets:
-        s0 = portfolio.cashposition[c]
-        s1 = pf_lead1.cashposition[c]
+        s0 = portfolio.units[c]
+        s1 = pf_lead1.units[c]
         assert s1.null_count() == 1
-        assert np.allclose(s1.head(len(s1) - 1).to_numpy(), s0[1:].to_numpy(), rtol=0, atol=0)
+        assert np.allclose(s1.head(len(s1) - 1).to_numpy(), s0[1:].to_numpy(), rtol=1e-12, atol=0)
 
     _ = pf_lead1.profit
 
@@ -55,7 +55,7 @@ def test_lag_zero_returns_same_portfolio_object_or_equal_data(portfolio):
 
 def test_lag_raises_typeerror_for_non_int(portfolio):
     """Passing a non-integer value to lag() should raise TypeError."""
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match=r"^n must be an integer, got float$"):
         _ = portfolio.lag(1.5)  # type: ignore[arg-type]
 
 

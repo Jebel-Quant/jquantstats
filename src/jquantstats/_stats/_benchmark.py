@@ -17,12 +17,46 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 import polars as pl
 
+from .._periods import resolve_periods, returns_per_year
 from ..exceptions import NoBenchmarkError
-from ._core import _mean, columnwise_stat
-from ._internals import _comp_return
+from ._core import _mean, _std_is_negligible, columnwise_stat
+from ._internals import _comp_return, _track_record
 
 if TYPE_CHECKING:
     from ..data import Data
+
+
+def _varies(values: np.ndarray) -> bool:
+    """Return whether *values* differ by more than rounding noise.
+
+    Args:
+        values: Returns of the benchmark.
+
+    Examples:
+        >>> _varies(np.array([0.01, 0.02])), _varies(np.full(400, 0.001)), _varies(np.array([0.01]))
+        (True, False, False)
+    """
+    return len(values) > 1 and not _std_is_negligible(float(np.std(values, ddof=1)), float(np.mean(values)))
+
+
+def _beta(strategy: np.ndarray, benchmark: np.ndarray) -> float:
+    """Return the slope of *strategy* on *benchmark*, NaN if the benchmark is constant.
+
+    Args:
+        strategy: Returns of the strategy.
+        benchmark: Returns of the benchmark on the same dates.
+
+    Examples:
+        >>> market = np.array([0.01, -0.02, 0.03])
+        >>> round(_beta(2.0 * market, market), 10), _beta(market, np.full(3, 0.001))
+        (2.0, nan)
+    """
+    if not _varies(benchmark):
+        return float("nan")
+    # 2x2 covariance matrix: [[var_strategy, cov], [cov, var_benchmark]]
+    cov_matrix = np.cov(strategy, benchmark)
+    return float(cov_matrix[0, 1] / cov_matrix[1, 1])
+
 
 # ── Benchmark & factor mixin ─────────────────────────────────────────────────
 
@@ -48,7 +82,8 @@ class _BenchmarkStatsMixin:
             benchmark (str, optional): The benchmark column name. Defaults to None.
 
         Returns:
-            float: The R-squared value.
+            float: The R-squared value, ``float("nan")`` when either series is
+                constant or there are fewer than two common observations.
 
         Raises:
             AttributeError: If no benchmark data is available.
@@ -69,6 +104,8 @@ class _BenchmarkStatsMixin:
         strategy_np = matrix[:, 0]
         benchmark_np = matrix[:, 1]
 
+        if not (_varies(strategy_np) and _varies(benchmark_np)):
+            return float("nan")
         corr_matrix = np.corrcoef(strategy_np, benchmark_np)
         r = corr_matrix[0, 1]
         return float(r**2)
@@ -96,13 +133,20 @@ class _BenchmarkStatsMixin:
                 ``qs.stats.information_ratio``.  Set to ``True`` to annualise.
 
         Returns:
-            float: The information ratio value.
+            float: The information ratio value. ``0.0`` when the returns equal
+                the benchmark, as for the benchmark's own column.
 
+
+        Returns NaN when:
+            ``float("nan")`` when the returns differ from the benchmark by a
+            constant, so that the standard deviation is numerically negligible,
+            or when there are fewer than two observations.
         """
         if self._data.benchmark is None:
             raise NoBenchmarkError
 
-        ppy = periods_per_year or self._data._periods_per_year
+        rows_per_year = self._data._periods_per_year
+        ppy = resolve_periods(periods_per_year, returns_per_year(rows_per_year, series), "periods_per_year")
 
         benchmark_col = benchmark or self._data.benchmark.columns[0]
         all_series = self.all
@@ -110,14 +154,12 @@ class _BenchmarkStatsMixin:
         active = valid_pairs["strategy"] - valid_pairs["benchmark"]
 
         mean_f = _mean(active)
-        std_val = cast(float, active.std())
+        std_val = cast(float | None, active.std())
+        if _std_is_negligible(std_val, mean_f):
+            return 0.0 if mean_f == 0.0 else float("nan")
 
-        try:
-            std_f = std_val if std_val is not None else 1.0
-            ir = mean_f / std_f
-            return float(ir * (ppy**0.5) if annualise else ir)
-        except ZeroDivisionError:
-            return 0.0
+        ir = mean_f / cast(float, std_val)
+        return float(ir * (ppy**0.5) if annualise else ir)
 
     @columnwise_stat
     def greeks(
@@ -127,7 +169,8 @@ class _BenchmarkStatsMixin:
 
         Args:
             series (pl.Series): The series to calculate greeks for.
-            periods_per_year (int, optional): Number of periods per year. Defaults to 252.
+            periods_per_year (int, optional): Number of periods per year. Defaults to
+                None, which infers the number from the data.
             benchmark (str, optional): The benchmark column name. Defaults to None.
 
         Returns:
@@ -135,13 +178,19 @@ class _BenchmarkStatsMixin:
 
 
         Returns NaN when:
-            Both alpha and beta are ``float("nan")`` when the benchmark variance
-            is zero.
-        """
-        ppy = periods_per_year or self._data._periods_per_year
+            Both alpha and beta are ``float("nan")`` when the benchmark is
+            constant, or when there are fewer than two common observations.
 
-        benchmark_data = cast(pl.DataFrame, self._data.benchmark)
-        benchmark_col = benchmark or benchmark_data.columns[0]
+        Raises:
+            NoBenchmarkError: If the data has no benchmark.
+        """
+        if self._data.benchmark is None:
+            raise NoBenchmarkError
+
+        rows_per_year = self._data._periods_per_year
+        ppy = resolve_periods(periods_per_year, returns_per_year(rows_per_year, series), "periods_per_year")
+
+        benchmark_col = benchmark or self._data.benchmark.columns[0]
 
         # Evaluate both series and benchmark as Series
         all_data = self.all
@@ -152,13 +201,9 @@ class _BenchmarkStatsMixin:
         strategy_np = matrix[:, 0]
         benchmark_np = matrix[:, 1]
 
-        # 2x2 covariance matrix: [[var_strategy, cov], [cov, var_benchmark]]
-        cov_matrix = np.cov(strategy_np, benchmark_np)
-
-        cov = cov_matrix[0, 1]
-        var_benchmark = cov_matrix[1, 1]
-
-        beta = float(cov / var_benchmark) if var_benchmark != 0 else float("nan")
+        beta = _beta(strategy_np, benchmark_np)
+        if np.isnan(beta):
+            return {"alpha": float("nan"), "beta": float("nan")}
         alpha = float(np.mean(strategy_np) - beta * np.mean(benchmark_np))
 
         return {"alpha": float(alpha * ppy), "beta": beta}
@@ -195,13 +240,13 @@ class _BenchmarkStatsMixin:
             AttributeError: If no benchmark data is attached.
 
         Returns NaN when:
-            ``float("nan")`` when the benchmark variance or beta is zero, the
+            ``float("nan")`` when the benchmark is constant, beta is zero, the
             series is empty, or the compounded NAV is non-positive.
         """
         if self._data.benchmark is None:
             raise NoBenchmarkError
 
-        ppy = periods or self._data._periods_per_year
+        ppy = resolve_periods(periods, self._data._periods_per_year)
 
         benchmark_data = self._data.benchmark
         benchmark_col = benchmark or benchmark_data.columns[0]
@@ -212,17 +257,11 @@ class _BenchmarkStatsMixin:
         strategy_np = matrix[:, 0]
         benchmark_np = matrix[:, 1]
 
-        cov_matrix = np.cov(strategy_np, benchmark_np)
-        var_benchmark = cov_matrix[1, 1]
-        if var_benchmark == 0:
-            return float("nan")
-        beta = float(cov_matrix[0, 1] / var_benchmark)
-        if beta == 0:
+        beta = _beta(strategy_np, benchmark_np)
+        if np.isnan(beta) or beta == 0:
             return float("nan")
 
-        n = len(series)
-        if n == 0:
-            return float("nan")  # pragma: no cover
+        n = len(_track_record(series))
         nav_final = 1.0 + _comp_return(series)
         if nav_final <= 0:
             return float("nan")

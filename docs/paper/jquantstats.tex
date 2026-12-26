@@ -384,9 +384,11 @@ The mean drawdown depth over all underwater periods.
 Under mild regularity conditions \citep{bailey2012} the sample Sharpe ratio
 $\sr$ has variance
 \begin{equation}
-  \Var(\sr) \approx \frac{1}{T}\left(1 + \frac{\mathrm{skew}\cdot\sr}{2} +
-  \frac{(\mathrm{kurt}-3)\cdot\sr^2}{4}\right).
+  \Var(\sr) \approx \frac{1}{T-1}\left(1 - \mathrm{skew}\cdot\sr +
+  \frac{\mathrm{kurt}-1}{4}\cdot\sr^2\right),
 \end{equation}
+where $\sr$ is the per-period ratio and $\mathrm{kurt}$ the raw kurtosis ($3$
+for normal returns).
 
 \paragraph{Probabilistic Sharpe ratio.}
 The probability that the true Sharpe ratio exceeds a benchmark $\mathrm{SR}^*$:

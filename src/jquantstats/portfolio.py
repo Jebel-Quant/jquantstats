@@ -33,24 +33,28 @@ from typing import Self, cast
 import polars as pl
 
 from ._cache import cached_in_slot
-from ._cost_model import CostModel
+from ._cost_model import CostModel, _validate_cost
 from ._plots import PortfolioPlots
+from ._portfolio_alignment import _align_to_prices
+from ._portfolio_assets import _check_assets
 from ._portfolio_attribution import PortfolioAttributionMixin
-from ._portfolio_constructors import PortfolioConstructorMixin, _evaluate_position_expr
-from ._portfolio_cost import PortfolioCostMixin
+from ._portfolio_constructors import PortfolioConstructorMixin, _evaluate_position_expr, _validate_aum
+from ._portfolio_cost import PortfolioCostMixin, _check_realized_costs
+from ._portfolio_dates import _DATE_COLUMN, _asset_columns, _check_dates, _normalise_date_column
 from ._portfolio_nav import PortfolioNavMixin
 from ._portfolio_transform import PortfolioTransformMixin
 from ._portfolio_turnover import PortfolioTurnoverMixin
 from ._portfolio_units import PortfolioUnitsMixin
+from ._price_gaps import _clear_unpriced_positions, _fill_portfolio_prices
 from ._reports import Report
 from ._stats import Stats as Stats
 from ._utils import PortfolioUtils as PortfolioUtils
 from .data import Data as Data
 from .exceptions import (
+    CapitalLostError,
     InvalidCashPositionTypeError,
     InvalidPricesTypeError,
     MissingReturnsColumnError,
-    NonPositiveAumError,
     RowCountMismatchError,
     UncleanSeriesError,
 )
@@ -69,41 +73,8 @@ _CACHE_SLOTS = (
     "_turnover_cache",
 )
 
-# The canonical name of the date column throughout the Portfolio internals. Every
-# _portfolio_* mixin tests for this exact name to decide whether it has a temporal
-# axis, so inputs are normalised to it once at construction rather than each site
-# having to cope with an arbitrary caller-chosen name.
-_DATE_COLUMN = "date"
-
-
-def _normalise_date_column(frame: pl.DataFrame) -> pl.DataFrame:
-    """Rename *frame*'s temporal column to ``'date'``.
-
-    The Portfolio internals identify the date axis by name, so a frame whose
-    dates live under any other label (``'Date'``, ``'timestamp'``, …) would be
-    treated as having no temporal axis at all — silently falling back to a
-    positional index and a default ``periods_per_year``.  Renaming here makes
-    that impossible.
-
-    A frame that already has a ``'date'`` column is returned untouched, so this is
-    idempotent and cheap on the internal rebuild paths (`lag`, `truncate`,
-    `smoothed_holding`) where the input is already canonical.  When several
-    temporal columns are present the first one wins, matching the
-    leading-date-column convention used throughout.
-
-    Args:
-        frame: A price or cash-position frame, with or without dates.
-
-    Returns:
-        *frame* with its date column named ``'date'``, or *frame* unchanged
-        when it already has one or has no temporal column to rename.
-    """
-    if _DATE_COLUMN in frame.columns:
-        return frame
-    temporal = [name for name, dtype in frame.schema.items() if dtype.is_temporal()]
-    if not temporal:
-        return frame
-    return frame.rename({temporal[0]: _DATE_COLUMN})
+# A NAV this small, as a fraction of the capital, is zero up to rounding.
+_NO_CAPITAL = 1e-12
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -151,6 +122,8 @@ class Portfolio(
     Attributes:
         cashposition: Polars DataFrame of positions per asset over time.  Any
             temporal column is present as ``'date'`` — see *Date column* below.
+            Dates of ``prices`` without a position are filled with the last one.
+            Positions are null on days on which the asset has no price.
         prices: Polars DataFrame of prices per asset over time.  Any temporal
             column is present as ``'date'`` — see *Date column* below.
         aum: Assets under management used as base NAV offset.
@@ -187,7 +160,7 @@ class Portfolio(
     Two independent cost models are provided. They are not interchangeable:
 
     **Model A — position-delta (stateful, set at construction):**
-        ``cost_per_unit: float``  — one-way cost per unit of position change (e.g. 0.01 per share).
+        ``cost_per_unit: float``  — one-way cost per unit traded (e.g. 0.01 per share).
         Used by ``.position_delta_costs`` and ``.net_cost_nav``.
         Best for: equity portfolios where cost scales with shares traded.
 
@@ -299,7 +272,7 @@ class Portfolio(
         """
         if "returns" not in ret.columns:
             raise MissingReturnsColumnError(ret.columns)
-        ret = _normalise_date_column(ret)
+        ret = _normalise_date_column(ret, "returns")
         returns_only = ret.select("returns")
         if _DATE_COLUMN in ret.columns:
             return Data(returns=returns_only, index=ret.select(_DATE_COLUMN))
@@ -311,19 +284,22 @@ class Portfolio(
             raise InvalidPricesTypeError(type(self.prices).__name__)
         if not isinstance(self.cashposition, pl.DataFrame):
             raise InvalidCashPositionTypeError(type(self.cashposition).__name__)
+        _validate_cost("cost_per_unit", self.cost_per_unit)
         # Canonicalise the date axis before anything downstream looks for it; the
         # mixins match ``'date'`` by name, so this must happen on every
         # construction path, including a direct ``Portfolio(...)`` call.
-        object.__setattr__(self, "prices", _normalise_date_column(self.prices))
-        object.__setattr__(self, "cashposition", _normalise_date_column(self.cashposition))
-        if self.cashposition.shape[0] != self.prices.shape[0]:
-            raise RowCountMismatchError(self.prices.shape[0], self.cashposition.shape[0])
+        object.__setattr__(self, "prices", _normalise_date_column(self.prices, "prices"))
+        object.__setattr__(self, "cashposition", _align_to_prices(self.prices, self.cashposition, "cashposition"))
         if self.realized_costs is not None:
-            object.__setattr__(self, "realized_costs", _normalise_date_column(self.realized_costs))
+            object.__setattr__(self, "realized_costs", _normalise_date_column(self.realized_costs, "realized_costs"))
             if self.realized_costs.shape[0] != self.prices.shape[0]:
                 raise RowCountMismatchError(self.prices.shape[0], self.realized_costs.shape[0], "realized_costs")
-        if self.aum <= 0.0:
-            raise NonPositiveAumError(self.aum)
+        _validate_aum(self.aum)
+        if self.realized_costs is not None:
+            _check_dates(self.prices, self.realized_costs, "realized_costs")
+            _check_realized_costs(self.prices, self.realized_costs)
+        _check_assets(self.prices, self.cashposition, "cashposition")
+        object.__setattr__(self, "cashposition", _clear_unpriced_positions(self.prices, self.cashposition))
         for slot in _CACHE_SLOTS:
             object.__setattr__(self, slot, None)
 
@@ -397,6 +373,7 @@ class Portfolio(
         annual_fee: float = 0.0,
         compounding: bool = False,
         realized_costs: pl.DataFrame | None = None,
+        max_gap: int = 0,
     ) -> Self:
         """Create a Portfolio directly from cash positions aligned with prices.
 
@@ -405,8 +382,10 @@ class Portfolio(
                 normalised to ``'date'`` at construction, whatever it was named.
             cash_position: Cash exposure per asset over time, either as a
                 DataFrame or as a Polars expression evaluated against *prices*.
+                May have fewer dates than *prices*: a date without a row keeps
+                the last cash position.  Before the first row nothing is held.
             aum: Assets under management used as the base NAV offset.
-            cost_per_unit: One-way trading cost per unit of position change.
+            cost_per_unit: One-way trading cost per unit (share) traded.
                 Defaults to 0.0 (no cost).  Ignored when *cost_model* is given.
             cost_bps: One-way trading cost in basis points of AUM turnover.
                 Defaults to 0.0 (no cost).  Ignored when *cost_model* is given.
@@ -420,8 +399,17 @@ class Portfolio(
             compounding: Measure returns against the previous period's NAV
                 instead of the constant *aum*.  Defaults to False.
             realized_costs: Optional per-asset trading costs actually paid on
-                each row, in currency, deducted from `profits`.  Defaults to
+                each row, in currency, deducted from `profits`.  Must not be
+                negative.  An asset without a column has no costs.  Defaults to
                 None (no realised costs).
+            max_gap: The longest gap in the prices of an asset to fill, as the
+                number of consecutive missing prices.  The last price is
+                carried forward.  A longer gap is not filled at all, nor are
+                missing prices before the first or after the last one.
+                Defaults to 0, which fills nothing.
+                A missing *position* still counts as zero: if
+                *cash_position* was computed from the prices with the gap, fill
+                them first, or use `from_position`.
 
         Returns:
             A Portfolio instance with the provided cash positions.
@@ -431,7 +419,13 @@ class Portfolio(
                 creates columns not present in *prices* (e.g. via ``.alias``);
                 such expressions leave the original asset columns untouched,
                 silently treating raw prices as positions.
+            AssetMismatchError: If *prices* and *cash_position* have different
+                assets, an expression does not cover every asset, or there are
+                *realized_costs* for an asset without prices.
+            ValueError: If a value in *realized_costs* is NaN, infinite or
+                negative.
         """
+        prices = _fill_portfolio_prices(prices, max_gap)
         if isinstance(cash_position, pl.Expr):
             cash_position = _evaluate_position_expr(prices, cash_position, "cash_position")
         if cost_model is not None:
@@ -473,10 +467,10 @@ class Portfolio(
         """List the asset column names from prices (numeric columns).
 
         Returns:
-            list[str]: Names of numeric columns in prices; typically excludes
-            ``'date'``.
+            list[str]: Names of the numeric columns in prices, without the
+            date column, which may hold row numbers.
         """
-        return [c for c in self.prices.columns if self.prices[c].dtype.is_numeric()]
+        return _asset_columns(self.prices)
 
     # ── Lazy composition accessors ─────────────────────────────────────────────
 
@@ -504,6 +498,9 @@ class Portfolio(
             >>> d = pf.data
             >>> "returns" in d.returns.columns
             True
+
+        Raises:
+            CapitalLostError: If the portfolio's NAV reaches zero or below.
         """
         return self.as_data()
 
@@ -534,6 +531,8 @@ class Portfolio(
 
         Raises:
             MissingReturnsColumnError: If *returns* has no ``'returns'`` column.
+            CapitalLostError: If the returns use up the whole capital, so that
+                the NAV reaches zero or below.
 
         Examples:
             >>> import polars as pl
@@ -546,7 +545,26 @@ class Portfolio(
             >>> net.returns.columns
             ['returns']
         """
-        return Portfolio._build_data_bridge(self.returns if returns is None else returns)
+        data = Portfolio._build_data_bridge(self.returns if returns is None else returns)
+        self._require_capital(data)
+        return data
+
+    def _require_capital(self, data: "Data") -> None:
+        """Reject returns whose NAV reaches zero or below.
+
+        Args:
+            data: A single return series on this portfolio's capital base.
+
+        Raises:
+            CapitalLostError: If the NAV implied by the returns is ever zero
+                or below.
+        """
+        returns = data.returns["returns"].cast(pl.Float64).fill_nan(None).fill_null(0.0)
+        # Returns on a constant aum add up; returns on the previous NAV compound.
+        nav = (1.0 + returns).cum_prod() if self.compounding else 1.0 + returns.cum_sum()
+        lost = (nav <= _NO_CAPITAL).arg_max()
+        if lost is not None and nav[lost] <= _NO_CAPITAL:
+            raise CapitalLostError(data.index.to_series(0)[lost])
 
     @property
     @cached_in_slot("_stats_cache")
@@ -558,6 +576,10 @@ class Portfolio(
         available through the shared implementation.
 
         The result is cached after first access so repeated calls are O(1).
+
+        Raises:
+            CapitalLostError: If the portfolio's NAV reaches zero or below,
+                which leaves statistics undefined.
         """
         return self.data.stats
 

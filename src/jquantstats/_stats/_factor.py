@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 import polars as pl
 
+from .._periods import resolve_periods, returns_per_year
+from ..exceptions import DuplicateDateError
 from ._internals import _annualization_factor
 
 if TYPE_CHECKING:
@@ -54,7 +56,10 @@ def _ols(y: np.ndarray, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, float, f
     if rss <= _EXACT_FIT * float(y @ y):
         t_stats = np.full(k + 1, np.nan)
     else:
-        t_stats = coef / np.sqrt(rss / dof * np.diag(np.linalg.inv(design.T @ design)))
+        # With design = QR, inv(design' design) = R⁻¹ R⁻ᵀ, whose diagonal is the
+        # row-wise sum of squares of R⁻¹. This avoids forming the normal equations.
+        r_inv = np.linalg.solve(np.linalg.qr(design, mode="r"), np.eye(k + 1))
+        t_stats = coef / np.sqrt(rss / dof * (r_inv**2).sum(axis=1))
     if tss <= _EXACT_FIT * float(y @ y):
         return coef, t_stats, float("nan"), float("nan")  # constant y: nothing to explain
     r2 = 1 - rss / tss
@@ -106,6 +111,7 @@ class _FactorStatsMixin:
             ValueError: If *factors* has no numeric columns or several temporal
                 ones, if one side has dates and the other does not, or if
                 positional alignment is needed and the heights differ.
+            DuplicateDateError: If a date occurs more than once in *factors*.
         """
         factor_date, names = _factor_columns(factors)
         renamed = factors.select(pl.col(n).cast(pl.Float64).alias(_FACTOR_PREFIX + n) for n in names)
@@ -114,7 +120,11 @@ class _FactorStatsMixin:
         date_col = index.columns[0]
         data_has_dates = index[date_col].dtype.is_temporal()
         if factor_date is not None and data_has_dates:
-            keyed = renamed.with_columns(factors[factor_date].cast(index[date_col].dtype).alias(date_col))
+            dates = factors[factor_date].cast(index[date_col].dtype).alias(date_col)
+            repeated = dates.filter(dates.is_duplicated() & dates.is_not_null())
+            if not repeated.is_empty():
+                raise DuplicateDateError("factors", factor_date, repeated[0])
+            keyed = renamed.with_columns(dates)
             return self.all.join(keyed, on=date_col, how="inner", maintain_order="left"), names
         if factor_date is not None or data_has_dates:
             side = "returns" if factor_date is None else "factors"
@@ -158,6 +168,7 @@ class _FactorStatsMixin:
 
         Raises:
             ValueError: If *factors* cannot be aligned with the returns.
+            DuplicateDateError: If a date occurs more than once in *factors*.
 
         Examples:
             >>> import polars as pl
@@ -174,12 +185,12 @@ class _FactorStatsMixin:
             [1.2, -0.5]
         """
         aligned, names = self._align_factors(factors)
-        ppy = periods or self._data._periods_per_year
-        scale = _annualization_factor(ppy, sqrt=False)
         factor_cols = [_FACTOR_PREFIX + n for n in names]
 
         rows: list[dict[str, object]] = []
-        for asset in self._data.assets:
+        for asset, series in self._data.items():
+            ppy = resolve_periods(periods, returns_per_year(self._data._periods_per_year, series))
+            scale = _annualization_factor(ppy, sqrt=False)
             matrix = aligned.select([asset, *factor_cols]).to_numpy().astype(float)
             matrix = matrix[np.isfinite(matrix).all(axis=1)]
             row: dict[str, object] = {"asset": asset, "n_obs": matrix.shape[0]}

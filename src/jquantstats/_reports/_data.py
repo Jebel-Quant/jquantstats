@@ -12,8 +12,10 @@ import polars as pl
 if TYPE_CHECKING:
     from jquantstats._protocol import DataLike
 
+from .._compounding import check_compoundable
+from .._periods import resolve_periods, returns_per_year
 from .._plots._backend import plot_backend
-from ._formatting import _env
+from ._formatting import _are_midnights, _date_text, _env
 from ._html import (
     _drawdowns_section_html,
     _metrics_table_html,
@@ -30,14 +32,14 @@ from ._metrics import (
 )
 
 
-def _excess_stats(data: DataLike, rf: float, periods_per_year: float) -> Any:
+def _excess_stats(data: DataLike, rf: float, annual: dict[str, float]) -> Any:
     """Return the stats facade of *data* with the risk-free rate taken off its returns.
 
     Args:
         data: The dataset to adjust.
         rf: Annualised risk-free rate.
-        periods_per_year: Periods per year used to convert *rf* to a
-            per-period rate, ``(1 + rf) ** (1 / periods_per_year) - 1``.
+        annual: Returns per year of each column, used to convert *rf* to a
+            per-period rate, ``(1 + rf) ** (1 / annual) - 1``.
 
     Returns:
         The stats of the excess returns (assets and benchmark), or the
@@ -46,12 +48,16 @@ def _excess_stats(data: DataLike, rf: float, periods_per_year: float) -> Any:
     """
     if rf == 0.0:
         return data.stats
-    rf_per_period = (1.0 + rf) ** (1.0 / periods_per_year) - 1.0
+
+    def _less_rf(frame: pl.DataFrame) -> pl.DataFrame:
+        """Subtract the per-period rate from every column."""
+        return frame.with_columns(pl.col(c) - ((1.0 + rf) ** (1.0 / annual[c]) - 1.0) for c in frame.columns)
+
     benchmark = data.benchmark
     excess = dataclasses.replace(
         cast(Any, data),
-        returns=data.returns.with_columns(pl.all() - rf_per_period),
-        benchmark=None if benchmark is None else benchmark.with_columns(pl.all() - rf_per_period),
+        returns=_less_rf(data.returns),
+        benchmark=None if benchmark is None else _less_rf(benchmark),
     )
     return excess.stats
 
@@ -71,7 +77,7 @@ class Reports:
     def metrics(
         self,
         mode: str = "basic",
-        periods_per_year: int | float = 252,
+        periods_per_year: int | float | None = None,
         rf: float = 0.0,
     ) -> pl.DataFrame:
         """Comprehensive performance metrics table matching ``qs.reports.metrics``.
@@ -83,7 +89,9 @@ class Reports:
             mode: ``"basic"`` (default) for core metrics, ``"full"`` for the
                 extended set including smart ratios, expected returns, streaks,
                 best/worst periods, win rates, and benchmark greeks.
-            periods_per_year: Annualisation factor. Defaults to 252.
+            periods_per_year: Annualisation factor. Defaults to the value
+                inferred from the dates, as in ``data.stats``. QuantStats always
+                assumes 252.
             rf: Annualised risk-free rate used in ratio calculations.
                 Defaults to 0.0. It applies to the Sharpe, Sortino, Omega
                 and Treynor rows (including the probabilistic and smart
@@ -96,10 +104,19 @@ class Reports:
             pl.DataFrame: One row per metric, one column per asset, plus a
             leading ``"Metric"`` column with the metric label.
 
+        Raises:
+            ReturnBelowMinusOneError: If any return is below -100%.
+            ValueError: If *periods_per_year* is not positive and finite.
+
         """
         s = self._data.stats
-        ppy = float(periods_per_year)
-        excess = _excess_stats(self._data, rf, ppy)
+        ppy = periods_per_year
+        rows_per_year = self._data._periods_per_year
+        annual = {
+            col: float(resolve_periods(ppy, returns_per_year(rows_per_year, series), "periods_per_year"))
+            for col, series in self._data.items()
+        }
+        excess = _excess_stats(self._data, rf, annual)
         is_full = mode.lower() == "full"
 
         rows: list[tuple[str, dict[str, Any]]] = []
@@ -113,6 +130,7 @@ class Reports:
             date_col = all_df.columns[0]
             asset_cols = [c for c in all_df.columns if c != date_col]
             has_dates = all_df[date_col].dtype.is_temporal()
+            check_compoundable(all_df, asset_cols)
 
         _add_overview_rows(rows, s, ppy)
         _add_risk_adjusted_rows(rows, excess, ppy)
@@ -120,7 +138,7 @@ class Reports:
         _add_trading_rows(rows, s)
 
         if has_dates and date_col is not None and all_df is not None:  # pragma: no branch
-            _add_recent_returns_rows(rows, all_df, date_col, asset_cols, ppy, s)
+            _add_recent_returns_rows(rows, all_df, date_col, asset_cols, annual, ppy, s)
 
         if is_full:
             _add_full_mode_rows(rows, s, excess, rf, ppy, self._data, all_df, date_col, asset_cols)
@@ -130,7 +148,7 @@ class Reports:
     def full(
         self,
         title: str = "Performance Report",
-        periods_per_year: int | float = 252,
+        periods_per_year: int | float | None = None,
         rf: float = 0.0,
     ) -> str:
         """Generate a self-contained HTML performance report.
@@ -142,7 +160,8 @@ class Reports:
         Args:
             title: Page ``<h1>`` title. Defaults to ``"Performance Report"``.
             periods_per_year: Annualisation factor passed to
-                `metrics`. Defaults to 252.
+                `metrics`. Defaults to the value inferred from the dates.
+                It also applies to the rolling charts.
             rf: Annualised risk-free rate passed to `metrics`. Defaults to
                 0.0.
 
@@ -164,7 +183,7 @@ class Reports:
 
         # ── Charts ────────────────────────────────────────────────────────────
         plots = getattr(self._data, "plots", None)
-        charts_html = _report_charts_html(plots, temporal_index)
+        charts_html = _report_charts_html(plots, temporal_index, periods_per_year)
 
         return _env.get_template("data_report.html").render(
             title=title,
@@ -194,14 +213,15 @@ def _report_period_info(all_df: pl.DataFrame | None) -> tuple[str, bool]:
         date_col = all_df.columns[0]
         temporal_index = all_df[date_col].dtype.is_temporal()
         if temporal_index:
-            start_dt = all_df[date_col].min()
-            end_dt = all_df[date_col].max()
+            dates = all_df[date_col]
+            midnights = _are_midnights(dates)
+            start, end = _date_text(dates.min(), midnights), _date_text(dates.max(), midnights)
             n = len(all_df)
-            period_info = f"{start_dt!s} → {end_dt!s} | {n:,} observations"
+            period_info = f"{start} → {end} | {n:,} observations"
     return period_info, temporal_index
 
 
-def _report_charts_html(plots: Any, temporal_index: bool) -> str:
+def _report_charts_html(plots: Any, temporal_index: bool, periods_per_year: int | float | None = None) -> str:
     """Render every available report chart as embedded Plotly ``<div>`` HTML.
 
     Calendar-based charts (which resample by ``dt.year``/``dt.month``) are
@@ -210,6 +230,8 @@ def _report_charts_html(plots: Any, temporal_index: bool) -> str:
     Args:
         plots: The ``Data.plots`` facade, or ``None`` if unavailable.
         temporal_index: Whether the underlying index is date/datetime typed.
+        periods_per_year: Annualisation factor of the rolling charts, or
+            ``None`` to infer it from the dates.
 
     Returns:
         Concatenated chart HTML, or a placeholder when none could be rendered.
@@ -221,8 +243,8 @@ def _report_charts_html(plots: Any, temporal_index: bool) -> str:
             ("snapshot", {}),
             ("returns", {}),
             ("drawdown", {}),
-            ("rolling_sharpe", {}),
-            ("rolling_volatility", {}),
+            ("rolling_sharpe", {"periods_per_year": periods_per_year}),
+            ("rolling_volatility", {"periods_per_year": periods_per_year}),
             ("monthly_heatmap", {}),
             ("yearly_returns", {}),
             ("histogram", {}),

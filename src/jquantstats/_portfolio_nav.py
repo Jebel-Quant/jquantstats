@@ -7,8 +7,46 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from ._cache import cached_in_slot
+from ._periods import aggregate_periods
 from ._portfolio_base import _PortfolioMembers
-from .exceptions import MissingDateColumnError, NoAssetColumnsError
+from ._portfolio_dates import _asset_columns
+from ._price_gaps import _row_label
+from .exceptions import InfinitePositionError, MissingDateColumnError, NoAssetColumnsError, UnpricedAssetError
+
+
+def _check_profit_inputs(prices: pl.DataFrame, positions: pl.DataFrame, asset: str) -> None:
+    """Require everything that is needed to compute the profit of *asset*.
+
+    An asset that is never held needs no prices. One that is held needs a price
+    in every row between its first and its last one. Prices may be missing
+    before and after that, for an asset that starts or stops trading. Missing
+    positions count as zero.
+
+    Args:
+        prices: Price frame.
+        positions: Cash-position frame.
+        asset: Name of the asset.
+
+    Raises:
+        InfinitePositionError: If a position is infinite.
+        UnpricedAssetError: If a price is missing in between, zero or infinite.
+    """
+    position = positions[asset].cast(pl.Float64).fill_nan(None)
+    if not (position != 0.0).any():
+        return
+
+    price = prices[asset].cast(pl.Float64).fill_nan(None)
+    traded = price.is_not_null().cum_sum() > 0
+    trades_later = price.is_not_null().reverse().cum_sum().reverse() > 0
+    usable = (price.is_finite() & (price != 0.0)).fill_null(False)
+    unusable = (traded & trades_later & ~usable).arg_true()
+    if not unusable.is_empty():
+        raise UnpricedAssetError(asset, price[unusable[0]], _row_label(prices, unusable[0]))
+
+    # Checked last: an infinite price also makes the position of from_position infinite.
+    infinite = position.is_infinite().arg_true()
+    if not infinite.is_empty():
+        raise InfinitePositionError(asset, _row_label(prices, infinite[0]))
 
 
 class PortfolioNavMixin(_PortfolioMembers):
@@ -42,6 +80,11 @@ class PortfolioNavMixin(_PortfolioMembers):
             incorrect results because each thread stores the same deterministic
             value.
 
+        Raises:
+            UnpricedAssetError: If an asset that is held at any time has a zero
+                or infinite price, or a missing one between two known prices.
+            InfinitePositionError: If a position is infinite.
+
         Examples:
             >>> from jquantstats.portfolio import Portfolio
             >>> import polars as pl
@@ -51,7 +94,9 @@ class PortfolioNavMixin(_PortfolioMembers):
             >>> pf.profits.columns
             ['A']
         """
-        assets = [c for c in self.prices.columns if self.prices[c].dtype.is_numeric()]
+        assets = _asset_columns(self.prices)
+        for asset in assets:
+            _check_profit_inputs(self.prices, self.cashposition, asset)
 
         result = self.prices.with_columns(
             (self.prices[asset].pct_change().fill_null(0.0) * self.cashposition[asset].shift(n=1).fill_null(0.0)).alias(
@@ -84,7 +129,7 @@ class PortfolioNavMixin(_PortfolioMembers):
             NoAssetColumnsError: If the profits frame has no numeric asset columns.
         """
         df_profits = self.profits
-        assets = [c for c in df_profits.columns if df_profits[c].dtype.is_numeric()]
+        assets = _asset_columns(df_profits)
 
         if not assets:
             raise NoAssetColumnsError("profits")
@@ -148,7 +193,7 @@ class PortfolioNavMixin(_PortfolioMembers):
         the compounded monthly return: prod(1 + r_d) - 1. The resulting frame
         includes:
 
-        - ``date``: month-end label as a Polars Date (end of the grouping window)
+        - ``date``: last date of the month in the data
         - ``returns``: compounded monthly return
         - ``NAV_accumulated``: last NAV within the month
         - ``profit``: summed profit within the month
@@ -160,23 +205,19 @@ class PortfolioNavMixin(_PortfolioMembers):
             MissingDateColumnError: If the portfolio data has no ``'date'``
                 column.
         """
-        if "date" not in self.prices.columns:
+        if "date" not in self.prices.columns or not self.prices["date"].dtype.is_temporal():
             raise MissingDateColumnError("monthly")
         daily = self.returns.select(["date", "returns", "profit", "NAV_accumulated"])
         monthly = (
-            daily.group_by_dynamic(
+            aggregate_periods(
+                daily,
                 "date",
-                every="1mo",
-                period="1mo",
-                label="left",
-                closed="right",
-            )
-            .agg(
+                "1mo",
                 [
-                    pl.col("profit").sum().alias("profit"),
-                    pl.col("NAV_accumulated").last().alias("NAV_accumulated"),
+                    pl.col("profit").sum(),
+                    pl.col("NAV_accumulated").last(),
                     (pl.col("returns") + 1.0).product().alias("gross"),
-                ]
+                ],
             )
             .with_columns((pl.col("gross") - 1.0).alias("returns"))
             .select(["date", "returns", "NAV_accumulated", "profit"])

@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING, cast
 
 import polars as pl
 
+from ._compounding import check_compoundable
+from ._periods import aggregate_periods, period_interval, period_return, require_dates
 from ._truncate import resolve_bounds
 
 if TYPE_CHECKING:
@@ -69,28 +71,31 @@ class _ReshapeMixin:
     def resample(self, every: str = "1mo") -> Data:
         """Resample returns and benchmark to a different frequency.
 
+        Periods follow the calendar: with ``'1mo'`` the first day of a month
+        belongs to that month. Each period is dated with its last date in the
+        data. It stays empty for an asset without any return in it.
+
         Args:
-            every (str): Resampling frequency (e.g., ``'1mo'``, ``'1y'``).
-                Defaults to ``'1mo'``.
+            every (str): Resampling frequency (e.g., ``'1mo'``, ``'monthly'``
+                or ``'ME'``), as in ``utils.group_returns``. Defaults to
+                ``'1mo'``.
 
         Returns:
             Data: Resampled data at the requested frequency.
 
+        Raises:
+            ValueError: If *every* is not a known frequency or a Polars interval.
+            DatesRequiredError: If the data has no dates.
+
         """
+        interval = period_interval(every)
+        require_dates(self.index.to_series(0), "resample")
 
         def resample_frame(dframe: pl.DataFrame) -> pl.DataFrame:
             """Resample a single DataFrame to the target frequency using compound returns."""
-            dframe = self.index.hstack(dframe)  # Add the date column for resampling
-
-            return dframe.group_by_dynamic(
-                index_column=self.index.columns[0], every=every, period=every, closed="right", label="right"
-            ).agg(
-                [
-                    ((pl.col(col) + 1.0).product() - 1.0).alias(col)
-                    for col in dframe.columns
-                    if col != self.index.columns[0]
-                ]
-            )
+            check_compoundable(dframe)
+            compounded = [period_return(col) for col in dframe.columns]
+            return aggregate_periods(self.index.hstack(dframe), self.index.columns[0], interval, compounded)
 
         resampled_returns = resample_frame(self.returns)
         resampled_benchmark = resample_frame(self.benchmark) if self.benchmark is not None else None

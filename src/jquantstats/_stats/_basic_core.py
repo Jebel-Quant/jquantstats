@@ -12,8 +12,10 @@ import numpy as np
 import polars as pl
 from scipy.stats import norm
 
+from .._compounding import check_compoundable
+from .._periods import require_fraction, resolve_periods, returns_per_year
 from ._core import _drawdown_series, _mean, columnwise_stat
-from ._internals import _annualization_factor, _comp_return
+from ._internals import _annualization_factor, _comp_return, _track_record
 
 if TYPE_CHECKING:
     from ..data import Data
@@ -175,14 +177,16 @@ class _BasicCoreMixin:
             ``float("nan")`` when the series has no non-null observations or the
             compounded return ``product(1 + r)`` is non-positive.
         """
+        raw_periods = resolve_periods(periods, returns_per_year(self._data._periods_per_year, series))
         clean = series.drop_nulls().cast(pl.Float64)
         n = clean.len()
         if n == 0:
             return float("nan")  # indeterminate: no observations
+        check_compoundable(clean)
         compound = float((1.0 + clean).product())
         if compound <= 0:
             return float("nan")  # indeterminate: non-positive compound return
-        exponent = (periods or self._data._periods_per_year) / n if annualize else (1.0 / n)
+        exponent = raw_periods / n if annualize else (1.0 / n)
         return float(compound**exponent) - 1.0
 
     # ── Volatility & risk ─────────────────────────────────────────────────────
@@ -196,18 +200,15 @@ class _BasicCoreMixin:
 
         Args:
             series (pl.Series): The series to calculate volatility for.
-            periods (int, optional): Number of periods per year. Defaults to 252.
+            periods (int, optional): Number of periods per year. Defaults to
+                None, which infers the number from the data.
             annualize (bool, optional): Whether to annualize the result. Defaults to True.
 
         Returns:
             float: The volatility value.
 
         """
-        raw_periods = periods or self._data._periods_per_year
-
-        # Ensure it's numeric
-        if not isinstance(raw_periods, int | float):
-            raise TypeError(f"Expected int or float for periods, got {type(raw_periods).__name__}")  # noqa: TRY003
+        raw_periods = resolve_periods(periods, returns_per_year(self._data._periods_per_year, series))
 
         factor = _annualization_factor(raw_periods) if annualize else 1.0
         std_val = cast(float, series.std())
@@ -231,10 +232,7 @@ class _BasicCoreMixin:
         Returns:
             float: The MAD value.
         """
-        raw_periods = periods or self._data._periods_per_year
-
-        if not isinstance(raw_periods, int | float):
-            raise TypeError(f"Expected int or float for periods, got {type(raw_periods).__name__}")  # noqa: TRY003
+        raw_periods = resolve_periods(periods, returns_per_year(self._data._periods_per_year, series))
 
         factor = _annualization_factor(raw_periods) if annualize else 1.0
         mean_val = _mean(series)
@@ -300,15 +298,19 @@ class _BasicCoreMixin:
             series (pl.Series): The series to calculate profit factor for.
 
         Returns:
-            float: The profit factor value.
+            float: The profit factor value. ``float("inf")`` when there are
+                gains but no losses.
 
+
+        Returns NaN when:
+            ``float("nan")`` when there are neither gains nor losses.
         """
-        wins = self._positive(series)
-        losses = self._negative(series)
-        wins_sum = wins.sum()
-        losses_sum = losses.sum()
+        wins_sum = float(self._positive(series).sum())
+        losses_sum = float(self._negative(series).sum())
+        if losses_sum == 0.0:
+            return float("inf") if wins_sum > 0.0 else float("nan")
 
-        return float(np.abs(float(wins_sum) / float(losses_sum)))
+        return abs(wins_sum / losses_sum)
 
     # ── Risk metrics ──────────────────────────────────────────────────────────
 
@@ -327,6 +329,7 @@ class _BasicCoreMixin:
             float: The value at risk.
 
         """
+        require_fraction("alpha", alpha)
         mean_val = _mean(series)
         std_val = cast(float, series.std())
         mu = mean_val
@@ -408,17 +411,22 @@ class _BasicCoreMixin:
                 f"(got confidence={confidence!r}, alpha={alpha!r}); alpha = 1 - confidence"
             )
         if confidence is not None:
+            require_fraction("confidence", confidence)
             alpha = 1.0 - confidence
         elif alpha is None:
             alpha = 0.05
+        require_fraction("alpha", alpha)
 
         return self._conditional_value_at_risk_impl(sigma=sigma, alpha=alpha, method=method)
 
     @staticmethod
     def _ulcer_index_series(series: pl.Series) -> float:
-        """Compute ulcer index for a single returns series."""
-        dd = _drawdown_series(series)
-        n = series.len()
+        """Compute ulcer index for a single returns series, NaN for fewer than two rows."""
+        # On an empty row the asset is still in the drawdown of the row before.
+        dd = _track_record(_drawdown_series(series)).forward_fill()
+        n = len(dd)
+        if n < 2:
+            return float("nan")
         return float(np.sqrt(float((dd**2).sum()) / (n - 1)))
 
     @columnwise_stat
@@ -426,13 +434,15 @@ class _BasicCoreMixin:
         """Calculate the Ulcer Index (downside risk measurement).
 
         Measures the depth and duration of drawdowns as the root mean square
-        of squared drawdowns: sqrt(sum(dd²) / (n - 1)).
+        of squared drawdowns: sqrt(sum(dd²) / (n - 1)). A row without a return
+        keeps the drawdown of the row before.
 
         Args:
             series (pl.Series): The series to calculate ulcer index for.
 
         Returns:
-            float: Ulcer Index value.
+            float: Ulcer Index value, ``float("nan")`` when the asset has
+                fewer than two returns.
 
         """
         return self._ulcer_index_series(series)
@@ -503,7 +513,10 @@ class _BasicCoreMixin:
         Returns:
             float: The win rate value.
 
+
+        Returns NaN when:
+            ``float("nan")`` when there are neither gains nor losses.
         """
         num_pos = self._positive(series).count()
         num_nonzero = series.filter(series != 0).count()
-        return float(num_pos / num_nonzero)
+        return float(num_pos / num_nonzero) if num_nonzero else float("nan")

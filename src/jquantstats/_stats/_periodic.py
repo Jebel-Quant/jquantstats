@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, cast
 
 import polars as pl
 
+from .._compounding import check_compoundable
+from .._periods import frequency_interval, require_dates
 from ..exceptions import NoBenchmarkError
 
 if TYPE_CHECKING:
@@ -50,9 +52,13 @@ class _PeriodicReportingMixin:
             dict[str, pl.DataFrame]: Per-asset pivot tables with columns
                 ``year``, ``JAN`` … ``DEC``, and optionally ``EOY``.
 
+        Raises:
+            DatesRequiredError: If the data has no dates.
+
         """
         all_df = self.all
         date_col_name = self._data.date_col[0]
+        require_dates(all_df[date_col_name], "monthly_returns")
         month_names = {
             1: "JAN",
             2: "FEB",
@@ -71,6 +77,8 @@ class _PeriodicReportingMixin:
 
         result: dict[str, pl.DataFrame] = {}
         for col, series in self._data.items():
+            if compounded:
+                check_compoundable(series)
             df = pl.DataFrame({"date": all_df[date_col_name], "ret": series}).drop_nulls()
             df = df.with_columns(
                 [
@@ -130,11 +138,16 @@ class _PeriodicReportingMixin:
         Returns:
             dict: Nested dict ``{asset: {period: {"values": [...], "outliers": [...]}}}``
                 where period is one of ``"Daily"``, ``"Weekly"``, ``"Monthly"``,
-                ``"Quarterly"``, ``"Yearly"``.
+                ``"Quarterly"``, ``"Yearly"``. The lists are empty for an asset
+                without returns.
+
+        Raises:
+            DatesRequiredError: If the data has no dates.
 
         """
         all_df = self.all
         date_col_name = self._data.date_col[0]
+        require_dates(all_df[date_col_name], "distribution")
 
         def _agg(df: pl.DataFrame, group_col: str) -> pl.Series:
             """Aggregate returns within each group using product or sum."""
@@ -143,6 +156,8 @@ class _PeriodicReportingMixin:
 
         def _iqr_split(s: pl.Series) -> dict[str, list[float]]:
             """Split series into inliers and outliers using the IQR method."""
+            if s.is_empty():
+                return {"values": [], "outliers": []}
             q1 = cast(float, s.quantile(0.25))
             q3 = cast(float, s.quantile(0.75))
             iqr = q3 - q1
@@ -151,6 +166,8 @@ class _PeriodicReportingMixin:
 
         result: dict[str, dict[str, dict[str, list[float]]]] = {}
         for col, series in self._data.items():
+            if compounded:
+                check_compoundable(series)
             df = pl.DataFrame({"date": all_df[date_col_name], "ret": series}).drop_nulls()
             df = df.with_columns(
                 [
@@ -179,11 +196,14 @@ class _PeriodicReportingMixin:
 
         Aligns returns and benchmark by date, multiplies by 100 (percentage),
         then computes a ``Multiplier`` (Returns / Benchmark) and ``Won``
-        indicator (``"+"`` when the asset outperformed, ``"-"`` otherwise).
+        indicator (``"+"`` when the asset did at least as well, ``"-"`` when
+        it did worse, and null when one of the two returns is missing).
 
         Args:
-            aggregate (str | None): Pandas-style resample frequency for
-                period aggregation (e.g. ``"ME"``, ``"QE"``, ``"YE"``).
+            aggregate (str | None): Frequency for period aggregation:
+                ``"W"``, ``"ME"``, ``"QE"`` or ``"YE"``, the words
+                ``"weekly"``, ``"monthly"``, ``"quarterly"``, ``"yearly"`` /
+                ``"annual"``, or ``"1w"``, ``"1mo"``, ``"3mo"``, ``"1y"``.
                 ``None`` returns daily rows. Defaults to None.
             compounded (bool): Compound returns when aggregating. Defaults to True.
             round_vals (int | None): Decimal places to round. Defaults to None.
@@ -194,16 +214,20 @@ class _PeriodicReportingMixin:
 
         Raises:
             AttributeError: If no benchmark data is attached.
+            ValueError: If *aggregate* is not one of these frequencies.
+            DatesRequiredError: If *aggregate* is given and the data has no
+                dates.
 
         """
         if self._data.benchmark is None:
             raise NoBenchmarkError
+        interval = None if aggregate is None else frequency_interval(aggregate)
 
         all_df = self.all
         date_col_name = self._data.date_col[0]
         bench_col = self._data.benchmark.columns[0]
-
-        _freq_map = {"ME": "1mo", "QE": "3mo", "YE": "1y", "W": "1w"}
+        if interval is not None:
+            require_dates(all_df[date_col_name], "compare with an aggregate")
 
         def _agg_series(df: pl.DataFrame, period_col: str, val_col: str) -> pl.DataFrame:
             """Aggregate a value column grouped by period using product or sum."""
@@ -220,9 +244,10 @@ class _PeriodicReportingMixin:
                 ]
             )
 
-            if aggregate is not None and aggregate in _freq_map:
-                trunc = _freq_map[aggregate]
-                df = df.with_columns(pl.col(date_col_name).dt.truncate(trunc).alias("period"))
+            if interval is not None:
+                if compounded:
+                    check_compoundable(all_df, [col, bench_col])
+                df = df.with_columns(pl.col(date_col_name).dt.truncate(interval).alias("period"))
                 ret_agg = _agg_series(df.drop_nulls(subset=["ret"]), "period", "ret")
                 bench_agg = _agg_series(df.drop_nulls(subset=["bench"]), "period", "bench")
                 df = ret_agg.join(bench_agg, on="period", how="full", coalesce=True).sort("period")
@@ -243,7 +268,8 @@ class _PeriodicReportingMixin:
                     (pl.col("Returns") / pl.col("Benchmark").replace(0.0, None)).alias("Multiplier"),
                     pl.when(pl.col("Returns") >= pl.col("Benchmark"))
                     .then(pl.lit("+"))
-                    .otherwise(pl.lit("-"))
+                    .when(pl.col("Returns") < pl.col("Benchmark"))
+                    .then(pl.lit("-"))
                     .alias("Won"),
                 ]
             )
@@ -271,7 +297,12 @@ class _PeriodicReportingMixin:
 
         Returns:
             dict[str, list[float | None]]: Sorted worst returns per asset.
+
+        Raises:
+            ValueError: If *n* is less than 1.
         """
+        if n < 1:
+            raise ValueError(f"n must be at least 1, got {n}")  # noqa: TRY003
         result: dict[str, list[float | None]] = {}
         for col, series in self._data.items():
             nonnull = series.drop_nulls()

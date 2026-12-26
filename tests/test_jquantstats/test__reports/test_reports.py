@@ -4,6 +4,7 @@ import logging
 import math
 from datetime import date, timedelta
 
+import numpy as np
 import plotly.graph_objects as go
 import polars as pl
 import pytest
@@ -154,7 +155,7 @@ def test_add_recent_returns_rows_appends_eight_rows():
     )
     s = _make_stub_stats(cagr={"ret": 0.05})
     rows: list = []
-    _add_recent_returns_rows(rows, df, "Date", ["ret"], 252.0, s)
+    _add_recent_returns_rows(rows, df, "Date", ["ret"], {"ret": 252.0}, 252.0, s)
     labels = [r[0] for r in rows]
     assert labels == ["MTD", "3M", "6M", "YTD", "1Y", "3Y (ann.)", "5Y (ann.)", "All-time (ann.)"]
 
@@ -243,7 +244,7 @@ def test_comp_since_empty_window():
 def test_cagr_since_single_observation():
     """Fewer than 2 observations returns nan."""
     df = pl.DataFrame({"Date": [date(2023, 1, 1)], "ret": [0.01]}).with_columns(pl.col("Date").cast(pl.Date))
-    result = _cagr_since(df, "Date", ["ret"], date(2023, 1, 1), 252)
+    result = _cagr_since(df, "Date", ["ret"], date(2023, 1, 1), {"ret": 252})
     assert math.isnan(result["ret"])
 
 
@@ -257,7 +258,7 @@ def test_cagr_since_negative_total_return_is_negative():
     daily = 0.5 ** (1.0 / n) - 1.0  # compounds to exactly -50% over n periods
     days = [date(2023, 1, 1) + timedelta(days=i) for i in range(n)]
     df = pl.DataFrame({"Date": days, "ret": [daily] * n})
-    result = _cagr_since(df, "Date", ["ret"], date(2023, 1, 1), 252)
+    result = _cagr_since(df, "Date", ["ret"], date(2023, 1, 1), {"ret": 252})
     assert result["ret"] == pytest.approx(-0.5)
 
 
@@ -490,7 +491,7 @@ def test_metric(reports, metrics):
 
     """
     # reports.metrics().write_csv("metrics.csv")
-    assert_frame_equal(metrics, reports.metrics())
+    assert_frame_equal(metrics, reports.metrics(periods_per_year=252))
 
 
 # ── metrics() risk-free rate ──────────────────────────────────────────────────
@@ -518,7 +519,7 @@ def test_metrics_rf_expected_ratios():
             "strategy": [0.010, -0.009] * 126,
         }
     )
-    df = Data.from_returns(returns=returns).reports.metrics(rf=0.05)
+    df = Data.from_returns(returns=returns).reports.metrics(rf=0.05, periods_per_year=252)
     values = dict(zip(df["Metric"], df["strategy"], strict=True))
     assert values["Sharpe"] == pytest.approx(0.511, abs=5e-4)
     assert values["Sortino"] == pytest.approx(0.748, abs=5e-4)
@@ -664,7 +665,7 @@ def test_metrics_full_mode_greeks_raises(data):
             """Delegate to the wrapped Stats object."""
             return getattr(self._real, name)
 
-        def greeks(self) -> dict:
+        def greeks(self, periods_per_year: float | None = None) -> dict:
             """Always raise to simulate missing benchmark."""
             raise AttributeError("no benchmark")  # noqa: TRY003
 
@@ -765,7 +766,7 @@ def test_full_mode_unexpected_greeks_error_propagates(data):
             """Delegate every other attribute to the wrapped Stats object."""
             return getattr(self._real, name)
 
-        def greeks(self) -> dict:
+        def greeks(self, periods_per_year: float | None = None) -> dict:
             """Simulate a genuine bug in the beta/alpha computation."""
             raise ValueError("boom")
 
@@ -919,3 +920,17 @@ def test_avg_underwater_drawdown_row(data, reports):
     assert value == pytest.approx(100 * data.stats.avg_drawdown()["AAPL"])
     html = _metrics_table_html(df)
     assert f'<td class="metric-name">Avg Underwater Drawdown</td><td class="metric-value">{value:.2f}%</td>' in html
+
+
+@pytest.mark.parametrize("periods", [None, 100])
+def test_alpha_uses_the_periods_per_year(periods: int | None) -> None:
+    """The Alpha row is annualised with the number that is passed to the report (#1248)."""
+    dates = [date(2024, 1, 1) + timedelta(days=i) for i in range(60)]
+    values = np.random.default_rng(1).normal(0.0, 0.01, (60, 2))
+    data = Data.from_returns(
+        returns=pl.DataFrame({"date": dates, "A": values[:, 0]}),
+        benchmark=pl.DataFrame({"date": dates, "M": values[:, 1]}),
+    )
+    metrics = data.reports.metrics(mode="full", periods_per_year=periods)
+    alpha = metrics.filter(pl.col("Metric") == "Alpha")["A"].item()
+    assert alpha == pytest.approx(data.stats.greeks(periods_per_year=periods)["A"]["alpha"] * 100.0)

@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
+from .._compounding import check_compoundable
+
 if TYPE_CHECKING:
     from ..data import Data
 
@@ -37,39 +39,33 @@ class _CaptureStatsMixin:
         Returns:
             The per-period geometric mean return.
         """
+        check_compoundable(series)
         return float(float((series + 1.0).product()) ** (1.0 / len(series)) - 1.0)
 
-    def _capture_ratio(self, benchmark: pl.Series, mask: pl.Series) -> dict[str, float]:
-        """Ratio of each asset's geometric mean to the benchmark's, over *mask*.
+    def _capture_ratio(self, benchmark: pl.Series, *, up: bool) -> dict[str, float]:
+        """Ratio of each asset's geometric mean to the benchmark's, over up or down periods.
 
-        Shared by `up_capture` and `down_capture`, which differ only in the
-        sign of the benchmark periods they select.
+        Both means cover the same periods: those in which the asset has a
+        return, too. Otherwise an asset with a shorter history would be
+        compared with the benchmark at other times.
 
         Args:
             benchmark: Benchmark return series aligned row-by-row with the data.
-            mask: Boolean series selecting the periods to measure over.
+            up: Use the periods with a positive benchmark return, else those
+                with a negative one.
 
         Returns:
             dict[str, float]: Capture ratio per asset; ``float("nan")`` where
-            the benchmark or the asset has nothing usable in the selected
-            periods.
+            there is no such period or the benchmark's mean is zero.
         """
-        bench_selected = benchmark.filter(mask).drop_nulls()
-        # A benchmark with no periods of this sign makes capture undefined for every asset.
-        if bench_selected.is_empty():
-            return {col: float("nan") for col, _ in self._data.items()}
-        bench_geom = self._geometric_mean(bench_selected)
-        if bench_geom == 0.0:  # pragma: no cover
-            return {col: float("nan") for col, _ in self._data.items()}
+        known = benchmark.cast(pl.Float64).fill_nan(None)
+        selected = known > 0 if up else known < 0
 
         result: dict[str, float] = {}
         for col, series in self._data.items():
-            strat_selected = series.filter(mask).drop_nulls()
-            # An asset may have no usable returns during the selected periods after null filtering.
-            if strat_selected.is_empty():
-                result[col] = float("nan")
-            else:
-                result[col] = self._geometric_mean(strat_selected) / bench_geom
+            common = selected & series.is_not_null()
+            bench_geom = self._geometric_mean(known.filter(common)) if common.any() else 0.0
+            result[col] = self._geometric_mean(series.filter(common)) / bench_geom if bench_geom else float("nan")
         return result
 
     def up_capture(self, benchmark: pl.Series) -> dict[str, float]:
@@ -77,7 +73,8 @@ class _CaptureStatsMixin:
 
         Measures the fraction of the benchmark's upside that the strategy
         captures.  A value greater than 1.0 means the strategy outperformed
-        the benchmark in rising markets.
+        the benchmark in rising markets.  Periods in which an asset has no
+        return are left out for this asset and for the benchmark.
 
         Args:
             benchmark: Benchmark return series aligned row-by-row with the data.
@@ -90,13 +87,14 @@ class _CaptureStatsMixin:
             periods, its up-market geometric mean is zero, or an asset has no
             usable returns during those periods.
         """
-        return self._capture_ratio(benchmark, benchmark > 0)
+        return self._capture_ratio(benchmark, up=True)
 
     def down_capture(self, benchmark: pl.Series) -> dict[str, float]:
         """Down-market capture ratio relative to an explicit benchmark series.
 
         A value less than 1.0 means the strategy lost less than the benchmark
-        in falling markets (a desirable property).
+        in falling markets (a desirable property).  Periods in which an asset
+        has no return are left out for this asset and for the benchmark.
 
         Args:
             benchmark: Benchmark return series aligned row-by-row with the data.
@@ -109,4 +107,4 @@ class _CaptureStatsMixin:
             periods, its down-market geometric mean is zero, or an asset has no
             usable returns during those periods.
         """
-        return self._capture_ratio(benchmark, benchmark < 0)
+        return self._capture_ratio(benchmark, up=False)

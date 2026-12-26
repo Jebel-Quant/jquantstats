@@ -23,7 +23,7 @@ def _row_by_row(
 
     Args:
         prices: Price matrix, shape ``(t, n)``.
-        weights: Target weights, shape ``(t, n)``.
+        weights: Target weights, shape ``(t, n)``. NaN keeps the units.
         is_rebalancing: Rebalancing flag per row.
         aum: Starting capital.
         cost_bps: One-way cost in basis points.
@@ -39,9 +39,11 @@ def _row_by_row(
     for t in range(n_rows):
         price = prices[t]
         if is_rebalancing[t]:
-            involved = (weights[t] != 0.0) | (held != 0.0)
+            kept = np.isnan(weights[t])
+            involved = ~kept & ((weights[t] != 0.0) | (held != 0.0))
             base = balance + np.nansum(held * price) if compounding else aum
-            target = np.divide(base * weights[t], price, out=np.zeros(n_assets), where=weights[t] != 0.0)
+            bought = ~kept & (weights[t] != 0.0)
+            target = np.divide(base * weights[t], price, out=np.where(kept, held, 0.0), where=bought)
             traded = np.multiply(target - held, price, out=np.zeros(n_assets), where=involved)
             costs[t] = cost_bps / 10_000 * np.abs(traded)
             balance -= traded.sum() + costs[t].sum()
@@ -52,12 +54,14 @@ def _row_by_row(
 
 @pytest.fixture
 def market() -> tuple[np.ndarray, np.ndarray]:
-    """Prices with holes between rebalancings, and random target weights."""
+    """Prices with holes, and random target weights, of which some are empty."""
     rng = np.random.default_rng(7)
     prices = 100 * np.exp(np.cumsum(rng.normal(0, 0.02, (_ROWS, len(_ASSETS))), axis=0))
-    prices[_HOLES, 1] = np.nan  # never a rebalancing row below
+    prices[_HOLES, 1] = np.nan
     weights = rng.normal(0.25, 0.3, (_ROWS, len(_ASSETS)))
     weights[:, 3] = np.where(rng.random(_ROWS) < 0.5, 0.0, weights[:, 3])  # asset D enters and exits
+    weights[rng.random(_ROWS) < 0.3, 2] = np.nan  # an empty weight keeps the units of asset C
+    weights[_HOLES, 1] = np.nan  # without a price there is no trade
     return prices, weights
 
 
@@ -65,7 +69,7 @@ _HOLES = [3, 4, 17]
 
 _PATTERNS = {
     "never": np.zeros(_ROWS, dtype=bool),
-    "every priced row": ~np.isin(np.arange(_ROWS), _HOLES),
+    "every row": np.ones(_ROWS, dtype=bool),
     "first and last": np.isin(np.arange(_ROWS), [0, _ROWS - 1]),
     "late start": np.isin(np.arange(_ROWS), [10, 25, 40]),
     "irregular": np.isin(np.arange(_ROWS), [0, 1, 2, 9, 30, 31, 58]),

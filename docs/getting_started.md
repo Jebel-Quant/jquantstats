@@ -166,7 +166,7 @@ those as two additional assets. `as_data` keeps only `returns`.
 === "Sparse target weights"
 
     ```python
-    # Target weights only on rebalancing rows (null elsewhere). Units are held
+    # Target weights on rebalancing dates (others null or left out). Units are held
     # in between, so weights drift with prices; each rebalancing is sized off
     # the NAV reached and pays cost_bps on its traded notional.
     pf = Portfolio.from_weights(
@@ -179,25 +179,35 @@ those as two additional assets. `as_data` keeps only `returns`.
     pf.realized_costs  # per-asset costs paid, already inside NAV and returns
     ```
 
+The first three measure each return against the constant `aum` by default. Pass
+`compounding=True` to measure it against the NAV of the previous period, as
+`from_weights` does.
+
 ### Core series
 
+Each is a table with a `date` column. The series it is named after comes with the
+columns it is computed from:
+
 ```python
-pf.returns  # daily portfolio returns  →  pl.Series
-pf.nav_compounded  # compounded NAV curve     →  pl.Series
-pf.drawdown  # drawdown from HWM        →  pl.Series
+pf.returns  # pl.DataFrame: date | profit | NAV_accumulated | returns
+pf.nav_compounded  # pl.DataFrame: date | profit | NAV_accumulated | returns | NAV_compounded
+pf.drawdown  # pl.DataFrame: date | ... | highwater | drawdown | drawdown_pct
 ```
+
+Select the column to get a `pl.Series`, for example `pf.returns["returns"]`.
 
 ### Stats
 
 ```python
-pf.stats.sharpe()  # (1)
+pf.stats.sharpe()  # {'returns': 1.34}
 pf.stats.max_drawdown()
 pf.stats.volatility()
-pf.stats.summary()  # full metrics table  →  pl.DataFrame
+pf.stats.summary()  # pl.DataFrame: metric | returns
 ```
 
-1. Returns a `dict` keyed by column name, e.g.
-   `{'AAPL': 1.34, 'MSFT': 0.91, 'portfolio': 1.21}`
+The metrics describe the portfolio as a whole, so each `dict` has the single key
+`returns`. With `Data` (Route B) there is one key per return column,
+including the benchmark.
 
 ### Plots
 
@@ -231,13 +241,18 @@ positions). This is the lighter-weight path and accepts pandas DataFrames too.
         {
             "Date": [date(2020, 1, 2), date(2020, 1, 3), date(2020, 1, 6)],
             "Strategy": [0.012, -0.009, 0.005],
+        }
+    )
+    benchmark = pl.DataFrame(
+        {
+            "Date": [date(2020, 1, 2), date(2020, 1, 3), date(2020, 1, 6)],
             "Benchmark": [0.004, -0.003, 0.002],
         }
     )
 
     data = Data.from_returns(
         returns=returns,
-        benchmark="Benchmark",  # column name to use as benchmark
+        benchmark=benchmark,  # optional, a frame of its own
         rf=0.0,  # risk-free rate (float or time-varying DataFrame)
     )
     ```
@@ -285,10 +300,10 @@ such an index keeps its own name rather than being relabelled `date`.
 ### Stats
 
 ```python
-data.stats.sharpe()
+data.stats.sharpe()  # {'Strategy': 1.34, 'Benchmark': 0.91}
 data.stats.sortino()
 data.stats.cagr()
-data.stats.annual_breakdown()  # pl.DataFrame: year | return | sharpe | ...
+data.stats.annual_breakdown()  # pl.DataFrame: year | metric | Strategy | Benchmark
 ```
 
 ### Plots
@@ -333,7 +348,12 @@ with jqs.plot_backend("matplotlib"):
 # 3. the process-wide default
 jqs.set_plot_backend("matplotlib")
 fig = data.plots.drawdown()
+fig.savefig("drawdown.png")
+jqs.set_plot_backend("plotly")  # back to the default
 ```
+
+Save matplotlib charts with `fig.savefig(...)`. They are not registered with
+pyplot, so `fig.show()` raises an `AttributeError`; it works for Plotly charts only.
 
 Both backends draw from the same numbers, so the two figures plot identical
 series. What differs is what a figure *is*: `plotly.graph_objects.Figure` one
@@ -366,16 +386,17 @@ pf_t0 = pf  # ideal T+0
 pf_t1 = pf.lag(1)  # T+1 fill — signal today, fills tomorrow
 pf_t2 = pf.lag(2)  # T+2 fill
 
-print(pf_t0.stats.sharpe())  # {"portfolio": 1.34}
-print(pf_t1.stats.sharpe())  # {"portfolio": 1.28}
-print(pf_t2.stats.sharpe())  # {"portfolio": 1.19}
+print(pf_t0.stats.sharpe())  # {'returns': 1.34}
+print(pf_t1.stats.sharpe())  # {'returns': 1.28}
+print(pf_t2.stats.sharpe())  # {'returns': 1.19}
 
 # Visualise the full lead/lag sweep as a single chart
 fig = pf.plots.lead_lag_ir_plot(start=-5, end=10)
 fig.show()
 ```
 
-`pf.lag(n)` returns a new `Portfolio` with positions shifted by `n` periods.
+`pf.lag(n)` returns a new `Portfolio` that holds the same units `n` periods later,
+valued at the prices of the later days.
 All downstream accessors — `.stats`, `.plots`, `.report` — recompute on the
 shifted positions, so a single call gives you the full analytics picture
 under a different execution assumption.
@@ -408,24 +429,24 @@ print(impact)
 
 ## NaN / null handling
 
-!!! warning "Polars vs pandas null semantics"
-    Unlike pandas, Polars propagates `null` by default — if any value in a column
-    is `null`, most statistics return `null` instead of a numeric result.
+!!! warning "Missing values are accepted by default"
+    A missing value, `null` or `NaN`, is kept as `null`, and the statistics skip
+    it. They are then based on fewer returns, without a warning.
 
-Use the `null_strategy` parameter to control this behaviour:
+Use the `null_strategy` parameter to reject, remove or fill missing values:
 
 ```python
 # Mirrors pandas / QuantStats — silently drop rows with nulls
-data = Data.from_returns(returns=returns_pl, null_strategy="drop")
+data = Data.from_returns(returns=returns, null_strategy="drop")
 
 # Forward-fill nulls before computing statistics
-data = Data.from_returns(returns=returns_pl, null_strategy="forward_fill")
+data = Data.from_returns(returns=returns, null_strategy="forward_fill")
 
 # Raise an error if any null is found (useful during development)
-data = Data.from_returns(returns=returns_pl, null_strategy="raise")
+data = Data.from_returns(returns=returns, null_strategy="raise")
 ```
 
-The default (`null_strategy=None`) passes nulls through unchanged.
+The default (`null_strategy=None`) keeps missing values in the data.
 
 ---
 

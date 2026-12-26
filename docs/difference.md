@@ -91,7 +91,7 @@ makes that visible. QuantStats has no notion of trading costs because it has no
 notion of trades.
 
 ### Execution-delay (lead/lag) analysis
-`portfolio.lag(n)` shifts positions by *n* periods to simulate execution delay,
+`portfolio.lag(n)` shifts the units held by *n* periods to simulate execution delay,
 returning a new portfolio with recomputed NAV. Combined with
 `plots.lead_lag_ir_plot(start, end)` and `lagged_performance_plot(...)`, you can
 see how much of the edge survives a T+1 (or T+5) fill. This is a standard
@@ -108,13 +108,15 @@ not just *that* it did.
 an asset → group mapping (sector, region, asset class). Against a benchmark it
 gives the Brinson-Fachler **allocation**, **selection** and **interaction**
 effects, with the uninvested remainder as an explicit `cash` group so the
-effects add up exactly to the active return even for a levered book.
+effects add up exactly to the active return even for a levered book. The
+benchmark weights may be given for some dates only, such as month ends; in
+between they drift with the prices.
 `group_attribution_summary()` links the periods (arithmetic for a fixed-notional
 book, Carino for a compounding one) and `plots.group_attribution_plot()` draws
 the result.
 
 ### Position smoothing & correlations
-`smoothed_holding(n)` (rolling-average holdings) and `correlation()` across
+`smoothed_holding(n)` (rolling average of the units held) and `correlation()` across
 assets round out the position-aware toolkit.
 
 ---
@@ -151,9 +153,9 @@ keep `jquantstats`' numbers honest against the reference implementation.
 ### Polars vs. pandas
 `jquantstats` is **Polars-native** with a `narwhals` abstraction layer, so it
 also accepts pandas/other frames at the boundary without a pandas *runtime*
-dependency. This brings speed and predictable null semantics (Polars `null` is
-distinct from IEEE-754 `NaN`, and null-handling is explicit:
-`null_strategy={"raise","drop","forward_fill"}`). QuantStats is pandas through
+dependency. This brings speed and predictable null semantics (a missing
+value is `null`, an undefined result is `NaN`, and `null_strategy` can reject,
+remove or fill missing values). QuantStats is pandas through
 and through.
 
 ### Two native backends vs. one plus a converter

@@ -10,19 +10,11 @@ import polars as pl
 
 from jquantstats._protocol import DataLike
 
-from ..exceptions import MissingDateColumnError
+from .._compounding import check_compoundable
+from .._periods import aggregate_periods, period_interval, period_return, require_dates, resolve_periods
+from .._windows import require_window, rolling_mean, rolling_std
 
 __all__ = ["DataUtils"]
-
-# Maps human-readable aliases to Polars every-string format.
-_PERIOD_ALIASES: dict[str, str] = {
-    "daily": "1d",
-    "weekly": "1w",
-    "monthly": "1mo",
-    "quarterly": "1q",
-    "annual": "1y",
-    "yearly": "1y",
-}
 
 
 class DataUtils:
@@ -53,13 +45,9 @@ class DataUtils:
         return list(self._data.returns.columns)
 
     def _require_temporal_index(self, method: str) -> str:
-        """Raise MissingDateColumnError if the index is not temporal, else return date col name."""
-        date_cols = self._data.date_col
-        if not date_cols:
-            raise MissingDateColumnError(method)  # pragma: no cover
-        date_col = date_cols[0]
-        if not self._data.index[date_col].dtype.is_temporal():
-            raise MissingDateColumnError(method)
+        """Raise DatesRequiredError if the index has no dates, else return the name of the date column."""
+        date_col = self._data.date_col[0]
+        require_dates(self._data.index[date_col], method)
         return date_col
 
     # ── public API ────────────────────────────────────────────────────────────
@@ -79,6 +67,7 @@ class DataUtils:
 
         """
         asset_cols = self._asset_cols()
+        check_compoundable(self._combined(), asset_cols)
         return self._combined().with_columns(
             [(pl.col(c).fill_null(0.0) + 1.0).cum_prod().mul(base).alias(c) for c in asset_cols]
         )
@@ -94,6 +83,7 @@ class DataUtils:
 
         """
         asset_cols = self._asset_cols()
+        check_compoundable(self._combined(), asset_cols)
         return self._combined().with_columns(
             [(pl.col(c).fill_null(0.0) + 1.0).log(base=math.e).alias(c) for c in asset_cols]
         )
@@ -108,8 +98,8 @@ class DataUtils:
         Divides each return by a lagged volatility estimate to avoid
         look-ahead bias: ``vol_adjusted_r_t = r_t / vol(r_{t-1})``.
 
-        By default the volatility estimate is
-        ``pl.Expr.rolling_std(window)``.  Pass *vol_estimator* to
+        By default the volatility estimate is the standard deviation of the
+        returns that exist in the last *window* rows.  Pass *vol_estimator* to
         override with any function that maps a ``pl.Expr`` to a
         ``pl.Expr`` (e.g. an EWMA standard deviation).
 
@@ -121,18 +111,22 @@ class DataUtils:
                 Defaults to ``60``.
             vol_estimator: A callable ``(pl.Expr) -> pl.Expr`` that
                 produces a volatility series from a returns expression.
-                Defaults to ``None`` (uses ``rolling_std(window)``).
+                Defaults to ``None`` (a rolling standard deviation).
 
         Returns:
             DataFrame with the same columns as the input returns, values
             replaced by their volatility adjusted equivalents.
 
+        Raises:
+            ValueError: If *window* is not a positive integer.
+
         """
+        require_window(window)
         if vol_estimator is None:
 
             def vol_estimator(expr: pl.Expr) -> pl.Expr:
                 """Return rolling standard deviation over *window*."""
-                return expr.rolling_std(window)
+                return rolling_std(expr, window)
 
         asset_cols = self._asset_cols()
         return self._combined().with_columns([pl.col(c) / vol_estimator(pl.col(c)).shift(1) for c in asset_cols])
@@ -170,8 +164,8 @@ class DataUtils:
         """Winsorise returns by clipping to within *n_sigma* rolling standard deviations.
 
         For each asset column, values outside
-        ``rolling_mean ± n_sigma * rolling_std`` (computed over *window*)
-        are clipped to the respective bound.
+        ``rolling_mean ± n_sigma * rolling_std`` (computed over the returns
+        that exist in the last *window* rows) are clipped to the respective bound.
 
         Args:
             window: Rolling lookback for mean and standard deviation.
@@ -182,14 +176,21 @@ class DataUtils:
         Returns:
             DataFrame with the same columns as the input returns, extreme
             values clipped.
+
+        Raises:
+            ValueError: If *window* is not a positive integer, or *n_sigma* is
+                negative or NaN.
         """
+        require_window(window)
+        if not n_sigma >= 0:
+            raise ValueError(f"n_sigma must not be negative or NaN, got {n_sigma}")  # noqa: TRY003
         asset_cols = self._asset_cols()
         df = self._combined()
         exprs = []
         for c in asset_cols:
             col = pl.col(c)
-            r_mean = col.rolling_mean(window).shift(1)
-            r_std = col.rolling_std(window).shift(1)
+            r_mean = rolling_mean(col, window).shift(1)
+            r_std = rolling_std(col, window).shift(1)
             lower = r_mean - n_sigma * r_std
             upper = r_mean + n_sigma * r_std
             exprs.append(col.clip(lower_bound=lower, upper_bound=upper).alias(c))
@@ -199,39 +200,36 @@ class DataUtils:
         """Aggregate returns by a calendar period.
 
         Requires a temporal (Date/Datetime) index; raises
-        `MissingDateColumnError` for integer-indexed data.
-
-        Human-readable aliases are accepted alongside native Polars interval
-        strings (``"1mo"``, ``"1q"``, ``"1y"``, ``"1w"``, ``"1d"``):
-
-        ``"daily"``, ``"weekly"``, ``"monthly"``, ``"quarterly"``,
-        ``"annual"`` / ``"yearly"``.
+        `DatesRequiredError` for integer-indexed data.
 
         Args:
-            period: Aggregation period.  Defaults to ``"1mo"`` (monthly).
+            period: Aggregation period, as a Polars interval (``"1d"``,
+                ``"1w"``, ``"1mo"``, ``"3mo"``, ``"1y"``, or any other such as
+                ``"2w"``), a word (``"daily"``, ``"weekly"``, ``"monthly"``,
+                ``"quarterly"``, ``"yearly"`` / ``"annual"``) or a
+                pandas-style name (``"W"``, ``"ME"``, ``"QE"``, ``"YE"``).
+                Defaults to ``"1mo"`` (monthly).
             compounded: When ``True`` (default) compound the returns
                 ``prod(1 + r) - 1``; when ``False`` sum them.
 
         Returns:
-            DataFrame with one row per period and one column per asset.
+            DataFrame with one row per period and one column per asset.  Each
+            period is dated with its last date in the data, and is empty for an
+            asset without any return in it.
+
+        Raises:
+            ValueError: If *period* is not one of these.
+            DatesRequiredError: If the data has no dates.
 
         """
         date_col = self._require_temporal_index("group_returns")
-        polars_period = _PERIOD_ALIASES.get(period, period)
+        interval = period_interval(period)
         asset_cols = self._asset_cols()
 
         if compounded:
-            agg_exprs = [((pl.col(c).fill_null(0.0) + 1.0).product() - 1.0).alias(c) for c in asset_cols]
-        else:
-            agg_exprs = [pl.col(c).fill_null(0.0).sum().alias(c) for c in asset_cols]
-
-        return (
-            self._combined()
-            .sort(date_col)
-            .group_by_dynamic(date_col, every=polars_period)
-            .agg(agg_exprs)
-            .sort(date_col)
-        )
+            check_compoundable(self._combined(), asset_cols)
+        totals = [period_return(c, compounded=compounded) for c in asset_cols]
+        return aggregate_periods(self._combined().sort(date_col), date_col, interval, totals)
 
     def aggregate_returns(self, period: str = "1mo", compounded: bool = True) -> pl.DataFrame:
         """Alias for `group_returns`.
@@ -264,8 +262,13 @@ class DataUtils:
         Returns:
             DataFrame of excess returns with the same columns as the input.
 
+        Raises:
+            ValueError: If *nperiods* is not positive and finite.
+
         """
-        rf_per_period = ((1.0 + rf) ** (1.0 / nperiods) - 1.0) if nperiods is not None else rf
+        rf_per_period = rf
+        if nperiods is not None:
+            rf_per_period = (1.0 + rf) ** (1.0 / resolve_periods(nperiods, 1.0, "nperiods")) - 1.0
         asset_cols = self._asset_cols()
         return self._combined().with_columns([(pl.col(c) - rf_per_period).alias(c) for c in asset_cols])
 

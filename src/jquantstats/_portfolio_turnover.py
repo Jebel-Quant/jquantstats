@@ -8,6 +8,36 @@ import polars as pl
 
 from ._cache import cached_in_slot
 from ._portfolio_base import _PortfolioMembers
+from ._portfolio_units import _carried_units
+
+
+def _traded_units(price: pl.Series, units: pl.Series) -> pl.Series:
+    """Return ``|Δunits|``, the number of units traded in one asset.
+
+    Args:
+        price: Prices of the asset.
+        units: Units held. A missing value on a day with a price means zero.
+
+    Returns:
+        The units traded per row, zero on the first row and on days without a
+        price.
+    """
+    return _carried_units(price, units).diff().abs().fill_null(0.0)
+
+
+def _traded_notional(price: pl.Series, units: pl.Series) -> pl.Series:
+    """Return ``|Δunits| * |price|``, the value of the trades in one asset.
+
+    Args:
+        price: Prices of the asset.
+        units: Units held. A missing value on a day with a price means zero.
+
+    Returns:
+        The traded value per row, zero on the first row and on days without a
+        price.
+    """
+    # Without a price nothing is traded; the product is then null or NaN.
+    return (_traded_units(price, units) * price.cast(pl.Float64).abs()).fill_nan(0.0).fill_null(0.0)
 
 
 class PortfolioTurnoverMixin(_PortfolioMembers):
@@ -31,9 +61,10 @@ class PortfolioTurnoverMixin(_PortfolioMembers):
         would report turnover on a book that trades nothing.
 
         The first row is always zero because there is no prior position to
-        form a difference against.  A missing or zero price carries the units
-        held across it, so a gap in the data is not mistaken for a sale and a
-        rebuy.
+        form a difference against.  A missing position counts as zero.  On days
+        without a price nothing can be traded, so the units held are carried
+        across them: a gap in the prices is not mistaken for a sale and a
+        rebuy, and an asset that stops trading while it is held is never sold.
 
         The result is cached after first access so repeated calls are O(1).
 
@@ -62,12 +93,7 @@ class PortfolioTurnoverMixin(_PortfolioMembers):
         """
         units = self.units
 
-        def _traded_notional(asset: str) -> pl.Series:
-            """``|Δunits| * price`` for *asset*, holding units across a missing price."""
-            held = units[asset].forward_fill().fill_null(0.0)
-            return (held.diff().abs() * self.prices[asset]).fill_null(0.0).fill_nan(0.0)
-
-        traded = pl.select(_traded_notional(asset) for asset in self.assets)
+        traded = pl.select(_traded_notional(self.prices[a], units[a]).alias(a) for a in self.assets)
         daily = traded.select((pl.sum_horizontal(pl.all()) / self._return_base).alias("turnover"))
         if "date" in self.prices.columns:
             return daily.insert_column(0, self.prices["date"])

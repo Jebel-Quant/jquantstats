@@ -7,6 +7,7 @@ visualisations for a Portfolio.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from html import escape
 from pathlib import Path
@@ -20,7 +21,29 @@ if TYPE_CHECKING:
     from ._protocol import PortfolioLike
 
 from .._plots._backend import plot_backend
-from ._formatting import _env, _fmt, _is_finite, _plotly_div, _table_html
+from ..exceptions import JQuantStatsError, MissingDateColumnError
+from ._formatting import _are_midnights, _date_text, _env, _fmt, _is_finite, _plotly_div, _table_html
+
+_logger = logging.getLogger(__name__)
+
+
+def _unavailable_html(what: str, exc: Exception) -> str:
+    """Return the notice shown in place of a report section that failed.
+
+    A `JQuantStatsError` describes the caller's data and is explained by the
+    notice itself. Anything else is unexpected, so it is also logged.
+
+    Args:
+        what: Name of the missing section, e.g. ``"Chart"``.
+        exc: The exception that prevented the section from being built.
+
+    Returns:
+        An HTML paragraph with the escaped exception text.
+    """
+    if not isinstance(exc, JQuantStatsError):
+        _logger.error("%s failed; the report shows a notice instead", what, exc_info=exc)
+    return f'<p class="chart-unavailable">{what} unavailable: {escape(str(exc))}</p>'
+
 
 # ── Stats table ───────────────────────────────────────────────────────────────
 
@@ -162,7 +185,7 @@ def _stats_metric_row_html(metric: str, values: dict[str, Any], assets: list[str
     return f'<tr><td class="metric-name">{label}</td>{cells}</tr>\n'
 
 
-# ── Report dataclass ──────────────────────────────────────────────────────────
+# ── Chart serialisation ───────────────────────────────────────────────────────
 
 
 def _figure_div(fig: go.Figure, include_plotlyjs: bool | str) -> str:
@@ -178,6 +201,105 @@ def _figure_div(fig: go.Figure, include_plotlyjs: bool | str) -> str:
         HTML string (not a full page).
     """
     return _plotly_div(fig, include_plotlyjs=include_plotlyjs)
+
+
+# ── Report sections ───────────────────────────────────────────────────────────
+
+
+def _period_info(prices: pl.DataFrame) -> tuple[str, str]:
+    """Describe the period covered by the report.
+
+    Args:
+        prices: The portfolio's prices, with or without a ``date`` column.
+
+    Returns:
+        The period line of the page header, and the end date for the footer,
+        which is empty when there are no dates.
+    """
+    periods = f"{prices.height:,} periods"
+    if "date" not in prices.columns:
+        return periods, ""
+    dates = prices["date"]
+    midnights = _are_midnights(dates)
+    start_date, end_date = _date_text(dates.min(), midnights), _date_text(dates.max(), midnights)
+    return f"{start_date} → {end_date} &nbsp;|&nbsp; {periods}", end_date
+
+
+def _chart_divs(pf: PortfolioLike) -> dict[str, str]:
+    """Render every chart of the report.
+
+    A chart that cannot be drawn is replaced by a notice, so one failure does
+    not cost the reader the rest of the report.
+
+    Args:
+        pf: The portfolio to draw.
+
+    Returns:
+        Mapping of template variable to chart div or notice.
+    """
+    has_date = "date" in pf.prices.columns
+    plots = pf.plots
+    # Template variable, chart, and whether the chart needs a date column.
+    charts: list[tuple[str, Callable[[], go.Figure], bool]] = [
+        ("snapshot_div", plots.snapshot, True),
+        ("rolling_sharpe_div", plots.rolling_sharpe_plot, False),
+        ("rolling_vol_div", plots.rolling_volatility_plot, False),
+        ("annual_sharpe_div", plots.annual_sharpe_plot, True),
+        ("monthly_heatmap_div", plots.monthly_returns_heatmap, True),
+        ("corr_div", plots.correlation_heatmap, False),
+        ("lead_lag_div", plots.lead_lag_ir_plot, False),
+        ("trading_cost_div", plots.trading_cost_impact_plot, False),
+    ]
+
+    divs: dict[str, str] = {}
+    # The first chart includes Plotly.js from the CDN; the others reuse it.
+    include_plotlyjs: bool | str = "cdn"
+    # The report embeds Plotly JSON and links plotly.js, so its charts must be
+    # Plotly figures no matter what `set_plot_backend` has been told. Without
+    # this, a matplotlib default would leave every chart as a "Chart
+    # unavailable" notice, because the resulting failure is caught below.
+    with plot_backend("plotly"):
+        for name, build_fig, needs_date in charts:
+            if needs_date and not has_date:
+                divs[name] = _unavailable_html("Chart", MissingDateColumnError("prices"))
+                continue
+            try:
+                divs[name] = _figure_div(build_fig(), include_plotlyjs)
+                include_plotlyjs = False
+            except Exception as exc:
+                divs[name] = _unavailable_html("Chart", exc)
+    return divs
+
+
+def _turnover_table_html(pf: PortfolioLike) -> str:
+    """Render the turnover summary as an HTML table, or a notice if it fails.
+
+    Args:
+        pf: The portfolio to summarise.
+
+    Returns:
+        An HTML ``<table>`` string, or the notice shown in its place.
+    """
+    try:
+        rows = "".join(
+            f'<tr><td class="metric-name">{row["metric"].replace("_", " ").title()}</td>'
+            f'<td class="metric-value">{row["value"]:.4f}</td></tr>'
+            for row in pf.turnover_summary().iter_rows(named=True)
+        )
+    except Exception as exc:
+        return _unavailable_html("Turnover data", exc)
+    return (
+        '<table class="stats-table">'
+        "<thead><tr>"
+        '<th class="metric-header">Metric</th>'
+        '<th class="asset-header">Value</th>'
+        "</tr></thead>"
+        f"<tbody>{rows}</tbody>"
+        "</table>"
+    )
+
+
+# ── Report facade ─────────────────────────────────────────────────────────────
 
 
 class Report:
@@ -223,97 +345,17 @@ class Report:
         """
         pf = self._portfolio
 
-        # ── Metadata ──────────────────────────────────────────────────────────
-        has_date = "date" in pf.prices.columns
-        if has_date:
-            dates = pf.prices["date"]
-            start_date = str(dates.min())
-            end_date = str(dates.max())
-            n_periods = pf.prices.height
-            period_info = f"{start_date} → {end_date} &nbsp;|&nbsp; {n_periods:,} periods"
-        else:
-            start_date = ""
-            end_date = ""
-            period_info = f"{pf.prices.height:,} periods"
-
-        assets_list = ", ".join(pf.assets)
-
-        # ── Figures ───────────────────────────────────────────────────────────
-        # The first chart includes Plotly.js from CDN; subsequent ones reuse it.
-        _first = True
-
-        def _div(fig: go.Figure) -> str:
-            """Serialise *fig* to an HTML div, embedding Plotly.js only on the first call."""
-            nonlocal _first
-            include = "cdn" if _first else False
-            _first = False
-            return _figure_div(fig, include)
-
-        def _try_div(build_fig: Callable[[], go.Figure]) -> str:
-            """Call *build_fig()* and return the chart div; on error return a notice."""
-            try:
-                fig = build_fig()
-                return _div(fig)
-            except Exception as exc:
-                return f'<p class="chart-unavailable">Chart unavailable: {escape(str(exc))}</p>'
-
-        # The report embeds Plotly JSON and links plotly.js, so its charts must be
-        # Plotly figures no matter what `set_plot_backend` has been told. Without
-        # this, a matplotlib default would leave every chart as a "Chart
-        # unavailable" notice: `_try_div` swallows the resulting failure.
-        with plot_backend("plotly"):
-            snapshot_div = _try_div(pf.plots.snapshot)
-            rolling_sharpe_div = _try_div(pf.plots.rolling_sharpe_plot)
-            rolling_vol_div = _try_div(pf.plots.rolling_volatility_plot)
-            annual_sharpe_div = _try_div(pf.plots.annual_sharpe_plot)
-            monthly_heatmap_div = _try_div(pf.plots.monthly_returns_heatmap)
-            corr_div = _try_div(pf.plots.correlation_heatmap)
-            lead_lag_div = _try_div(pf.plots.lead_lag_ir_plot)
-            trading_cost_div = _try_div(pf.plots.trading_cost_impact_plot)
-
-        # ── Stats table ───────────────────────────────────────────────────────
-        stats_table = _stats_table_html(pf.stats.summary())
-
-        # ── Turnover table ────────────────────────────────────────────────────
-        try:
-            turnover_df = pf.turnover_summary()
-            turnover_rows = "".join(
-                f'<tr><td class="metric-name">{row["metric"].replace("_", " ").title()}</td>'
-                f'<td class="metric-value">{row["value"]:.4f}</td></tr>'
-                for row in turnover_df.iter_rows(named=True)
-            )
-            turnover_html = (
-                '<table class="stats-table">'
-                "<thead><tr>"
-                '<th class="metric-header">Metric</th>'
-                '<th class="asset-header">Value</th>'
-                "</tr></thead>"
-                f"<tbody>{turnover_rows}</tbody>"
-                "</table>"
-            )
-        except Exception as exc:
-            turnover_html = f'<p class="chart-unavailable">Turnover data unavailable: {escape(str(exc))}</p>'
-
-        # ── Assemble HTML ─────────────────────────────────────────────────────
-        footer_date = end_date if has_date else ""
-        template = _env.get_template("portfolio_report.html")
-        html = template.render(
+        period_info, end_date = _period_info(pf.prices)
+        html = _env.get_template("portfolio_report.html").render(
             title=title,
             period_info=period_info,
-            assets_list=assets_list,
+            assets_list=", ".join(pf.assets),
             aum=f"{pf.aum:,.0f}",
-            footer_date=footer_date,
-            snapshot_div=snapshot_div,
-            rolling_sharpe_div=rolling_sharpe_div,
-            rolling_vol_div=rolling_vol_div,
-            annual_sharpe_div=annual_sharpe_div,
-            monthly_heatmap_div=monthly_heatmap_div,
-            corr_div=corr_div,
-            lead_lag_div=lead_lag_div,
-            trading_cost_div=trading_cost_div,
-            stats_table=stats_table,
-            turnover_html=turnover_html,
+            footer_date=end_date,
+            stats_table=_stats_table_html(pf.stats.summary()),
+            turnover_html=_turnover_table_html(pf),
             container_max_width="1400px",
+            **_chart_divs(pf),
         )
 
         if path is None:
