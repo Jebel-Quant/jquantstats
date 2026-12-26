@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Hashable
-from numbers import Integral
 
 import numpy as np
 import polars as pl
@@ -13,16 +12,9 @@ from jquantstats._protocol import DataLike
 
 from .._compounding import check_compoundable
 from .._periods import aggregate_periods, period_interval, period_return, require_dates, resolve_periods
-from .._windows import rolling_mean, rolling_std
-from ..exceptions import NonPositiveWindowError
+from .._windows import require_window, rolling_mean, rolling_std
 
 __all__ = ["DataUtils"]
-
-
-def _require_window(window: int) -> None:
-    """Raise unless *window* is a positive integer."""
-    if not isinstance(window, Integral) or window <= 0:
-        raise NonPositiveWindowError("window")
 
 
 class DataUtils:
@@ -129,7 +121,7 @@ class DataUtils:
             ValueError: If *window* is not a positive integer.
 
         """
-        _require_window(window)
+        require_window(window)
         if vol_estimator is None:
 
             def vol_estimator(expr: pl.Expr) -> pl.Expr:
@@ -189,7 +181,7 @@ class DataUtils:
             ValueError: If *window* is not a positive integer, or *n_sigma* is
                 negative or NaN.
         """
-        _require_window(window)
+        require_window(window)
         if not n_sigma >= 0:
             raise ValueError(f"n_sigma must not be negative or NaN, got {n_sigma}")  # noqa: TRY003
         asset_cols = self._asset_cols()

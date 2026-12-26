@@ -8,11 +8,35 @@ missing return, for example on a weekend, therefore does not empty the window.
 from __future__ import annotations
 
 import sys
+from numbers import Integral
 
 import polars as pl
 
+from .exceptions import NonPositiveWindowError
+
 # A range below this multiple of the largest value is rounding noise.
 _NOISE = 10.0 * sys.float_info.epsilon
+
+
+def require_window(window: int, name: str = "window") -> None:
+    """Raise unless *window* is a positive integer.
+
+    Args:
+        window: The window size. Integers of numpy are accepted as well.
+        name: Name of the parameter, for the error message.
+
+    Raises:
+        NonPositiveWindowError: If *window* is not a positive integer.
+
+    Examples:
+        >>> require_window(20)
+        >>> require_window(0, "rolling_period")
+        Traceback (most recent call last):
+            ...
+        jquantstats.exceptions.NonPositiveWindowError: rolling_period must be a positive integer
+    """
+    if not isinstance(window, Integral) or window <= 0:
+        raise NonPositiveWindowError(name)
 
 
 def in_full_window(value: pl.Expr, series: pl.Expr, window: int) -> pl.Expr:
