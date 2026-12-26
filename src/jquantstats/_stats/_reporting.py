@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from .._compounding import check_compoundable
-from .._periods import frequency_interval, require_dates, resolve_periods
+from .._periods import frequency_interval, require_dates, resolve_periods, returns_per_year
 from ._core import _drawdown_series, _to_float, columnwise_stat
 from ._internals import _comp_return, _track_record
 
@@ -101,7 +101,8 @@ class _ReportingStatsMixin:
 
         Args:
             series (pl.Series): Series of additive daily returns.
-            rf (float): Annualized risk-free rate. Defaults to 0.0.
+            rf (float): Annualized risk-free rate, spread over the returns of a
+                year. Defaults to 0.0.
             compounded (bool): Whether to compound returns. Defaults to True.
                 Returns that are added up and lose more than 100% give NaN.
             periods: Periods per year for annualisation. Defaults to ``periods_per_year``.
@@ -117,7 +118,8 @@ class _ReportingStatsMixin:
         n = len(series)
         if n == 0:
             return float("nan")
-        excess = series.cast(pl.Float64) - rf / raw_periods
+        # Empty rows take no part of the rate, so the returns that exist share all of it.
+        excess = series.cast(pl.Float64) - rf / returns_per_year(raw_periods, series)
         if compounded:
             check_compoundable(series)
             # A total loss stays a total loss after the risk-free rate.
