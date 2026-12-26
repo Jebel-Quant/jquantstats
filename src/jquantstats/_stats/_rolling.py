@@ -10,8 +10,15 @@ import polars as pl
 
 from .._compounding import check_compoundable
 from .._periods import resolve_periods, returns_per_year
-from .._windows import in_full_window, rolling_alpha_beta, rolling_mean, rolling_std, undefined_if_constant
-from ..exceptions import NoBenchmarkError, NonPositiveWindowError
+from .._windows import (
+    in_full_window,
+    require_window,
+    rolling_alpha_beta,
+    rolling_mean,
+    rolling_std,
+    undefined_if_constant,
+)
+from ..exceptions import NoBenchmarkError
 from ._core import _to_float
 from ._drawdown import _DrawdownMixin
 from ._internals import _annualization_factor
@@ -58,7 +65,9 @@ class _RollingStatsMixin:
             for col, series in self._data.items()
         }
 
-    def implied_volatility(self, periods: int | None = None, annualize: bool = True) -> pl.DataFrame | dict[str, float]:
+    def implied_volatility(
+        self, periods: int | float | None = None, annualize: bool = True
+    ) -> pl.DataFrame | dict[str, float]:
         """Calculate implied volatility using log returns.
 
         Uses log returns (ln(1 + r)) instead of simple returns for mathematical
@@ -69,7 +78,8 @@ class _RollingStatsMixin:
         When ``annualize=False``, returns a scalar standard deviation per asset.
 
         Args:
-            periods (int | None): Rolling window size and annualisation factor.
+            periods (int | float | None): Rolling window size and annualisation
+                factor, a whole number.
                 Defaults to one year of observations, inferred from the dates.
             annualize (bool): Whether to annualize and return a rolling series.
                 Defaults to True.
@@ -80,11 +90,17 @@ class _RollingStatsMixin:
             dict[str, float]: Scalar log-return std per asset when
                 ``annualize=False``.
 
+        Raises:
+            ValueError: If *periods* is not positive, or not a whole number
+                when ``annualize=True``.
+
         """
         ppy = resolve_periods(periods, self._data._periods_per_year)
         check_compoundable(self.all, self._data.assets)
         if annualize:
-            window = max(2, round(ppy)) if periods is None else periods
+            window = max(2, round(ppy)) if periods is None else int(periods)
+            if periods is not None and window != periods:
+                raise ValueError(f"periods sets the window, so it must be whole, got {periods}")  # noqa: TRY003
             scale = self._scales(periods, "periods")
             return self.all.select(
                 [pl.col(name) for name in self._data.date_col]
@@ -136,8 +152,7 @@ class _RollingStatsMixin:
             ValueError: If window is not a positive integer.
 
         """
-        if not isinstance(window, int) or window <= 0:
-            raise NonPositiveWindowError("window")
+        require_window(window)
 
         cols: list[pl.Expr | pl.Series] = [pl.col(name) for name in self._data.date_col]
         for col, series in self._data.items():
@@ -171,8 +186,7 @@ class _RollingStatsMixin:
             ValueError: If rolling_period is not a positive integer.
 
         """
-        if not isinstance(rolling_period, int) or rolling_period <= 0:
-            raise NonPositiveWindowError("rolling_period")
+        require_window(rolling_period, "rolling_period")
         scale = self._scales(periods_per_year)
         exprs: list[pl.Expr] = []
         for col, _ in self._data.items():
@@ -202,8 +216,7 @@ class _RollingStatsMixin:
         """
         actual_window = rolling_period
         scale = self._scales(periods_per_year)
-        if not isinstance(actual_window, int) or actual_window <= 0:
-            raise NonPositiveWindowError("rolling_period")
+        require_window(actual_window, "rolling_period")
         return self.all.select(
             [pl.col(name) for name in self._data.date_col]
             + [
@@ -248,8 +261,7 @@ class _RollingStatsMixin:
         """
         if self._data.benchmark is None:
             raise NoBenchmarkError
-        if not isinstance(rolling_period, int) or rolling_period <= 0:
-            raise NonPositiveWindowError("rolling_period")
+        require_window(rolling_period, "rolling_period")
 
         all_df = self.all
         bench_col = benchmark or self._data.benchmark.columns[0]
@@ -287,8 +299,7 @@ class _RollingStatsMixin:
         """
         actual_window = rolling_period
         scale = self._scales(periods_per_year)
-        if not isinstance(actual_window, int) or actual_window <= 0:
-            raise NonPositiveWindowError("rolling_period")
+        require_window(actual_window, "rolling_period")
         return self.all.select(
             [pl.col(name) for name in self._data.date_col]
             + [
