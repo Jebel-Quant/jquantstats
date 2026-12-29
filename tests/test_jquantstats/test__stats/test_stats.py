@@ -1340,6 +1340,15 @@ def test_monthly_win_rate_with_date(stats):
         assert 0.0 <= result[col] <= 1.0
 
 
+def test_monthly_win_rate_with_calendar_names_as_assets():
+    """Calendar grouping preserves returns for assets named _year and _month."""
+    returns = pl.DataFrame({"_year": [-0.1, -0.2], "_month": [-0.3, 0.4]})
+    index = pl.DataFrame({"date": [date(2026, 1, 31), date(2026, 2, 1)]})
+    data = Data(returns=returns, index=index)
+
+    assert data.stats.monthly_win_rate() == {"_year": 0.0, "_month": 0.5}
+
+
 def test_monthly_win_rate_no_date(data_no_benchmark, integer_indexed_data):
     """monthly_win_rate returns nan for non-temporal index data."""
     returns = data_no_benchmark.returns.head(10)
