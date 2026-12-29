@@ -182,7 +182,9 @@ marimo_folder = "book/marimo/notebooks"
 # required-[project]-fields list, "" failing the semver regex, and
 # `Version("")` raising InvalidVersion while comparing against the latest tag. All
 # three are artefacts of the checker, not of this repo.
-pytest_rhiza = "pytest-rhiza==0.6.0"
+#
+# Raised 0.6.0 -> 0.9.0 to pick up the newer checks; 0.6.0 stays the oldest that works here.
+pytest_rhiza = "pytest-rhiza==0.9.0"
 
 # Replaces `DEPTRY_FOLDERS += api` from the old Makefile. v1.4.0 removed that
 # accumulator and now *derives* the deptry folder set — source_folder plus
