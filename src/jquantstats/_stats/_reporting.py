@@ -297,18 +297,12 @@ class _ReportingStatsMixin:
         result: dict[str, float] = {}
         for col, series in self._data.items():
             check_compoundable(series)
-            df = (
-                all_df.select([date_col_name, col])
-                .drop_nulls()
-                .with_columns(
-                    [
-                        pl.col(date_col_name).dt.year().alias("_year"),
-                        pl.col(date_col_name).dt.month().alias("_month"),
-                    ]
-                )
-            )
+            df = all_df.select([date_col_name, col]).drop_nulls()
             monthly = (
-                df.group_by(["_year", "_month"])
+                df.group_by(
+                    pl.col(date_col_name).dt.year().alias("_year"),
+                    pl.col(date_col_name).dt.month().alias("_month"),
+                )
                 .agg((pl.col(col) + 1.0).product().alias("gross"))
                 .with_columns((pl.col("gross") - 1.0).alias("monthly_return"))
             )
