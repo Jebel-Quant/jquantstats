@@ -22,7 +22,7 @@ from matplotlib.ticker import StrMethodFormatter
 import jquantstats
 from jquantstats._plots import _backend
 from jquantstats._plots._render import render, render_plotly
-from jquantstats._plots._render._mpl import _DEFAULT_WIDTH_PX, _DPI, mpl_color, render_mpl
+from jquantstats._plots._render._mpl import DEFAULT_WIDTH_PX, DPI, mpl_color, render_mpl
 from jquantstats._plots._spec import Axis, Band, BarSeries, FigureSpec, HeatmapGrid, LineSeries, Panel, RefLine
 from jquantstats.exceptions import MissingBackendError, NoBenchmarkError
 
@@ -855,13 +855,13 @@ def test_figsize_is_pixels_on_both_backends(data) -> None:
 
     assert (plotly_fig.layout.width, plotly_fig.layout.height) == (920, 420)
     assert mpl_fig.get_size_inches().tolist() == [9.2, 4.2]
-    assert mpl_fig.dpi == _DPI
+    assert mpl_fig.dpi == DPI
 
 
 def test_default_width_applies_when_no_figsize_given(data) -> None:
     """A chart that names no width still needs a concrete one."""
     fig = data.plots.returns(backend="matplotlib")
-    assert fig.get_size_inches().tolist() == [_DEFAULT_WIDTH_PX / _DPI, 600 / _DPI]
+    assert fig.get_size_inches().tolist() == [DEFAULT_WIDTH_PX / DPI, 600 / DPI]
 
 
 def test_title_becomes_the_figure_suptitle(data) -> None:

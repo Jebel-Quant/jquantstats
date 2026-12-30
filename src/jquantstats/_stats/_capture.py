@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from ..data import Data
 
 
-class _CaptureStatsMixin:
+class CaptureStatsMixin:
     """Mixin providing up-market and down-market capture ratios."""
 
     _data: Data

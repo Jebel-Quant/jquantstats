@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from .._render import Figure
 
 
-class _DistributionPlotsMixin:
+class DistributionPlotsMixin:
     """Return-distribution plots for :class:`DataPlots`."""
 
     __slots__ = ()

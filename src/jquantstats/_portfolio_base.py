@@ -7,7 +7,7 @@ properties that are actually defined on *sibling* mixins or on the composed
 ``mypy --strict``, they all inherit this base, which declares that shared
 surface once under ``TYPE_CHECKING``.
 
-At runtime the body is skipped entirely, so `_PortfolioMembers` is an empty
+At runtime the body is skipped entirely, so `PortfolioMembers` is an empty
 class: it adds nothing to instance layout (the mixins are slot-free already) and
 nothing to behaviour — it exists purely to give the type checker a single source
 of truth for the cross-mixin surface instead of repeating the stubs in every
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from .data import Data
 
 
-class _PortfolioMembers:
+class PortfolioMembers:
     """Type-only declaration of the cross-mixin Portfolio surface (see module docstring)."""
 
     if TYPE_CHECKING:

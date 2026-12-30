@@ -6,12 +6,12 @@ from typing import TYPE_CHECKING, Literal, overload
 
 from .._render import render
 from .._specs import data_snapshot_spec
-from ._cumulative import _CumulativePlotsMixin
-from ._distribution import _DistributionPlotsMixin
-from ._drawdown import _DrawdownPlotsMixin
-from ._montecarlo import _MonteCarloPlotsMixin
-from ._periodic import _PeriodicPlotsMixin
-from ._rolling import _RollingPlotsMixin
+from ._cumulative import CumulativePlotsMixin
+from ._distribution import DistributionPlotsMixin
+from ._drawdown import DrawdownPlotsMixin
+from ._montecarlo import MonteCarloPlotsMixin
+from ._periodic import PeriodicPlotsMixin
+from ._rolling import RollingPlotsMixin
 
 if TYPE_CHECKING:
     from matplotlib.figure import Figure as MplFigure
@@ -24,12 +24,12 @@ if TYPE_CHECKING:
 
 
 class DataPlots(
-    _CumulativePlotsMixin,
-    _PeriodicPlotsMixin,
-    _DistributionPlotsMixin,
-    _MonteCarloPlotsMixin,
-    _DrawdownPlotsMixin,
-    _RollingPlotsMixin,
+    CumulativePlotsMixin,
+    PeriodicPlotsMixin,
+    DistributionPlotsMixin,
+    MonteCarloPlotsMixin,
+    DrawdownPlotsMixin,
+    RollingPlotsMixin,
 ):
     """Visualization tools for financial returns data.
 

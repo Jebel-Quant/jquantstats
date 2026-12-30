@@ -170,7 +170,7 @@ def montecarlo_spec(
     return FigureSpec(title=title, panels=(panel,), figsize=figsize)
 
 
-def _metric_value(returns: np.ndarray, metric_key: str, periods_per_year: float) -> float:
+def metric_value(returns: np.ndarray, metric_key: str, periods_per_year: float) -> float:
     """Reduce the observed return path to a single number.
 
     Args:
@@ -261,7 +261,7 @@ def montecarlo_distribution_spec(
             )
         )
         history = df[ticker].cast(pl.Float64).drop_nulls().drop_nans().tail(period).to_numpy()
-        observed = _metric_value(history, metric_key, returns_per_year(data._periods_per_year, df[ticker]))
+        observed = metric_value(history, metric_key, returns_per_year(data._periods_per_year, df[ticker]))
         if math.isfinite(observed):
             ref_lines.append(
                 RefLine(

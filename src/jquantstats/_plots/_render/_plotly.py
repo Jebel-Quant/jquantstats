@@ -102,7 +102,7 @@ def _is_over_row_numbers(spec: FigureSpec) -> bool:
     return bool(positions) and all(_is_row_numbers(x) for x in positions)
 
 
-def _hovertemplate(hover: HoverSpec, *, row_numbers: bool = False) -> str:
+def hovertemplate(hover: HoverSpec, *, row_numbers: bool = False) -> str:
     """Build a Plotly hovertemplate from a structural hover description.
 
     Args:
@@ -155,7 +155,7 @@ def _scatter(line: LineSeries) -> go.Scatter:
 
     trace = go.Scatter(x=line.x, y=line.y, mode=mode, name=line.name, line=style, **fill, **grouping)
     if line.hover is not None:
-        trace.update(hovertemplate=_hovertemplate(line.hover, row_numbers=_is_row_numbers(line.x)))
+        trace.update(hovertemplate=hovertemplate(line.hover, row_numbers=_is_row_numbers(line.x)))
     return trace
 
 
@@ -183,7 +183,7 @@ def _bar(bar: BarSeries) -> go.Bar:
 
     trace = go.Bar(x=bar.x, y=bar.y, name=bar.name, **styling)
     if bar.hover is not None:
-        trace.update(hovertemplate=_hovertemplate(bar.hover, row_numbers=_is_row_numbers(bar.x)))
+        trace.update(hovertemplate=hovertemplate(bar.hover, row_numbers=_is_row_numbers(bar.x)))
     return trace
 
 
@@ -206,7 +206,7 @@ def _histogram(hist: HistogramSeries) -> go.Histogram:
         **binning,
     )
     if hist.hover is not None:
-        trace.update(hovertemplate=_hovertemplate(hist.hover))
+        trace.update(hovertemplate=hovertemplate(hist.hover))
     return trace
 
 
@@ -226,7 +226,7 @@ def _box(box: BoxSeries) -> go.Box:
 
     trace = go.Box(y=box.values, name=box.name, marker_color=box.color, boxpoints="outliers", **grouping)
     if box.hover is not None:
-        trace.update(hovertemplate=_hovertemplate(box.hover))
+        trace.update(hovertemplate=hovertemplate(box.hover))
     return trace
 
 
@@ -304,7 +304,7 @@ def _add_band(fig: go.Figure, band: Band, at: dict[str, int]) -> None:
     fig.add_vrect(x0=band.x0, x1=band.x1, fillcolor=band.color, line_width=0, **kwargs, **at)
 
 
-def _axis_kwargs(axis: Axis, *, vertical: bool = False) -> dict[str, object]:
+def axis_kwargs(axis: Axis, *, vertical: bool = False) -> dict[str, object]:
     """Collect the axis properties a spec actually asked for.
 
     Only requested properties are returned. Emitting a default for an untouched
@@ -490,10 +490,10 @@ def _apply_panel_axes(fig: go.Figure, panel: Panel, at: dict[str, int]) -> None:
         at: Subplot position, empty for a single-panel figure.
 
     """
-    x_kwargs = _axis_kwargs(panel.xaxis)
+    x_kwargs = axis_kwargs(panel.xaxis)
     if x_kwargs:
         fig.update_xaxes(**x_kwargs, **at)
-    y_kwargs = _axis_kwargs(panel.yaxis, vertical=True)
+    y_kwargs = axis_kwargs(panel.yaxis, vertical=True)
     if y_kwargs:
         fig.update_yaxes(**y_kwargs, **at)
 

@@ -15,7 +15,7 @@ import polars as pl
 
 from .._periods import resolve_periods, returns_per_year
 from ..exceptions import DuplicateDateError
-from ._internals import _annualization_factor
+from ._internals import annualization_factor
 
 if TYPE_CHECKING:
     from ..data import Data
@@ -30,7 +30,7 @@ _FACTOR_PREFIX = "__factor__"
 _EXACT_FIT = 1e-20
 
 
-def _ols(y: np.ndarray, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, float, float] | None:
+def ols(y: np.ndarray, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, float, float] | None:
     """Fit ``y = [1, x] · b + e`` by least squares.
 
     Args:
@@ -90,7 +90,7 @@ def _factor_columns(factors: pl.DataFrame) -> tuple[str | None, list[str]]:
     return (temporal[0] if temporal else None), names
 
 
-class _FactorStatsMixin:
+class FactorStatsMixin:
     """Mixin providing multi-factor regression."""
 
     _data: Data
@@ -190,11 +190,11 @@ class _FactorStatsMixin:
         rows: list[dict[str, object]] = []
         for asset, series in self._data.items():
             ppy = resolve_periods(periods, returns_per_year(self._data._periods_per_year, series))
-            scale = _annualization_factor(ppy, sqrt=False)
+            scale = annualization_factor(ppy, sqrt=False)
             matrix = aligned.select([asset, *factor_cols]).to_numpy().astype(float)
             matrix = matrix[np.isfinite(matrix).all(axis=1)]
             row: dict[str, object] = {"asset": asset, "n_obs": matrix.shape[0]}
-            fit = _ols(matrix[:, 0], matrix[:, 1:])
+            fit = ols(matrix[:, 0], matrix[:, 1:])
             if fit is None:
                 coef = t_stats = np.full(len(names) + 1, np.nan)
                 r2 = adj_r2 = float("nan")

@@ -2,7 +2,7 @@
 
 `PortfolioConstructorMixin` provides the `from_risk_position`,
 `from_position` and `from_weights` entry points (plus the shared
-`_evaluate_position_expr` helper). All funnel through
+`evaluate_position_expr` helper). All funnel through
 ``cls.from_cash_position`` — defined on the `Portfolio` dataclass — so the
 actual instantiation happens in one place.
 """
@@ -16,11 +16,11 @@ import numpy as np
 import polars as pl
 
 from ._cost_model import CostModel
-from ._portfolio_alignment import _align_to_prices
-from ._portfolio_assets import _check_assets
-from ._portfolio_base import _PortfolioMembers
-from ._portfolio_dates import _asset_columns
-from ._price_gaps import _fill_portfolio_prices
+from ._portfolio_alignment import align_to_prices
+from ._portfolio_assets import check_assets
+from ._portfolio_base import PortfolioMembers
+from ._portfolio_dates import asset_columns
+from ._price_gaps import fill_portfolio_prices
 from ._rebalance import simulate_rebalancing
 from .exceptions import (
     AssetMismatchError,
@@ -31,7 +31,7 @@ from .exceptions import (
 )
 
 
-def _evaluate_position_expr(prices: pl.DataFrame, expr: pl.Expr, param: str) -> pl.DataFrame:
+def evaluate_position_expr(prices: pl.DataFrame, expr: pl.Expr, param: str) -> pl.DataFrame:
     """Evaluate a position expression against *prices* and validate the result.
 
     Args:
@@ -57,13 +57,13 @@ def _evaluate_position_expr(prices: pl.DataFrame, expr: pl.Expr, param: str) -> 
     if extra:
         raise PositionExprColumnError(param, extra)
     written = prices.select(expr).columns
-    missing = [asset for asset in _asset_columns(prices) if asset not in written]
+    missing = [asset for asset in asset_columns(prices) if asset not in written]
     if missing:
         raise AssetMismatchError(param, missing, [])
     return evaluated
 
 
-def _validate_aum(aum: float) -> None:
+def validate_aum(aum: float) -> None:
     """Require a capital that is a finite, positive number.
 
     Args:
@@ -118,12 +118,12 @@ def _weights_matrix(prices: pl.DataFrame, weights: pl.DataFrame, assets: list[st
         AssetMismatchError: If an asset of *prices* has no numeric column in
             *weights*.
     """
-    weights = _align_to_prices(prices, weights, "weights", carry_forward=False)
-    numeric = _asset_columns(weights)
+    weights = align_to_prices(prices, weights, "weights", carry_forward=False)
+    numeric = asset_columns(weights)
     unknown = [c for c in numeric if c not in assets]
     if unknown:
         raise WeightsColumnError(unknown)
-    _check_assets(prices, weights, "weights")
+    check_assets(prices, weights, "weights")
     aligned = pl.select(
         (weights[a] if a in numeric else pl.repeat(None, prices.height, eager=True)).cast(pl.Float64).alias(a)
         for a in assets
@@ -168,7 +168,7 @@ def _validate_vola(vola: int | dict[str, int], assets: list[str]) -> None:
         raise ValueError(f"vola span must be a positive integer, got {vola!r}")  # noqa: TRY003
 
 
-class PortfolioConstructorMixin(_PortfolioMembers):
+class PortfolioConstructorMixin(PortfolioMembers):
     """Mixin providing the risk- and notional-position factory classmethods."""
 
     if TYPE_CHECKING:
@@ -263,16 +263,16 @@ class PortfolioConstructorMixin(_PortfolioMembers):
                 assets.
             DateMismatchError: If there is a position on a date without prices.
         """
-        prices = _fill_portfolio_prices(prices, max_gap)
+        prices = fill_portfolio_prices(prices, max_gap)
         if isinstance(risk_position, pl.Expr):
-            risk_position = _evaluate_position_expr(prices, risk_position, "risk_position")
+            risk_position = evaluate_position_expr(prices, risk_position, "risk_position")
         if cost_model is not None:
             cost_per_unit = cost_model.cost_per_unit
             cost_bps = cost_model.cost_bps
-        assets = _asset_columns(prices)
+        assets = asset_columns(prices)
 
-        _check_assets(prices, risk_position, "risk_position")
-        risk_position = _align_to_prices(prices, risk_position, "risk_position")
+        check_assets(prices, risk_position, "risk_position")
+        risk_position = align_to_prices(prices, risk_position, "risk_position")
         _validate_vol_cap(vol_cap)
         _validate_vola(vola, assets)
 
@@ -369,13 +369,13 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             >>> pf.cashposition["A"].to_list()
             [1000.0, 1100.0, 1050.0]
         """
-        prices = _fill_portfolio_prices(prices, max_gap)
+        prices = fill_portfolio_prices(prices, max_gap)
         if isinstance(position, pl.DataFrame):
-            _check_assets(prices, position, "position")
+            check_assets(prices, position, "position")
         if isinstance(position, pl.Expr):
-            position = _evaluate_position_expr(prices, position, "position")
-        position = _align_to_prices(prices, position, "position")
-        assets = _asset_columns(prices)
+            position = evaluate_position_expr(prices, position, "position")
+        position = align_to_prices(prices, position, "position")
+        assets = asset_columns(prices)
         units = position.with_columns(pl.col(asset).cast(pl.Float64).fill_nan(None).forward_fill() for asset in assets)
         cash_position = units.with_columns((pl.col(asset) * prices[asset]).alias(asset) for asset in assets)
         return cls.from_cash_position(
@@ -486,12 +486,12 @@ class PortfolioConstructorMixin(_PortfolioMembers):
             >>> [round(w, 2) for w in pf.weights["A"].to_list()]  # drifted on row 1
             [0.5, 0.55, 0.5]
         """
-        prices = _fill_portfolio_prices(prices, max_gap)
+        prices = fill_portfolio_prices(prices, max_gap)
         if isinstance(weights, pl.Expr):
-            weights = _evaluate_position_expr(prices, weights, "weights")
-        _validate_aum(aum)
+            weights = evaluate_position_expr(prices, weights, "weights")
+        validate_aum(aum)
         cost_bps = _validate_cost_bps(cost_bps)
-        assets = _asset_columns(prices)
+        assets = asset_columns(prices)
         target = _weights_matrix(prices, weights, assets)
         known_prices = prices.select(pl.col(a).cast(pl.Float64) for a in assets).fill_nan(None)
         # NaN keeps the units: there is no target, or no price to trade at. They are worth their last price.

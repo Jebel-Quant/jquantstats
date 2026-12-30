@@ -22,7 +22,7 @@ from starlette.testclient import TestClient
 
 from api.app import _request_log, app
 from jquantstats import Portfolio
-from jquantstats._reports._portfolio import _stats_table_html
+from jquantstats._reports._portfolio import stats_table_html
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -162,7 +162,7 @@ def test_report_uses_the_dates_in_the_upload(client: TestClient, date_format: st
     assert response.status_code == 200
     assert '<p class="chart-unavailable">' not in response.text
     expected = Portfolio.from_cash_position(prices=prices, cash_position=positions, aum=AUM)
-    assert _stats_table_html(expected.stats.summary()) in response.text
+    assert stats_table_html(expected.stats.summary()) in response.text
 
 
 @pytest.mark.parametrize("n", [3, 30])

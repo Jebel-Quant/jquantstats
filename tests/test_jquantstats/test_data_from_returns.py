@@ -118,7 +118,7 @@ def test_narwhals_polars_round_trip(returns):
     """Validates that a native Polars DataFrame round-trips correctly through Data.from_returns.
 
     Narwhals identifies polars DataFrames natively; this test ensures the
-    fast-path (``isinstance(df, pl.DataFrame) → return df``) in ``_to_polars``
+    fast-path (``isinstance(df, pl.DataFrame) → return df``) in ``to_polars``
     is covered and produces identical output.
 
     Args:

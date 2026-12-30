@@ -12,8 +12,8 @@ import polars as pl
 
 from .._compounding import check_compoundable
 from .._periods import frequency_interval, require_dates, resolve_periods, returns_per_year
-from ._core import _drawdown_series, _to_float, columnwise_stat
-from ._internals import _comp_return, _track_record
+from ._core import columnwise_stat, drawdown_series, to_float
+from ._internals import compounded_return, track_record
 
 if TYPE_CHECKING:
     from ..data import Data
@@ -21,15 +21,15 @@ if TYPE_CHECKING:
 # ── Reporting statistics mixin ───────────────────────────────────────────────
 
 
-class _ReportingStatsMixin:
+class ReportingStatsMixin:
     """Mixin providing temporal reporting metrics.
 
     Covers: periods per year, average drawdown, CAGR, expected return, RAR,
     Calmar ratio, recovery factor, max drawdown duration, and monthly win rate.
 
     Cross-mixin dependencies:
-        - _BasicStatsMixin: exposure
-        - _DrawdownMixin: drawdown_details
+        - BasicStatsMixin: exposure
+        - DrawdownMixin: drawdown_details
     """
 
     _data: Data
@@ -41,10 +41,10 @@ class _ReportingStatsMixin:
         data: DataLike
 
         def exposure(self) -> dict[str, float]:
-            """Defined on _BasicStatsMixin."""
+            """Defined on BasicStatsMixin."""
 
         def drawdown_details(self) -> dict[str, pl.DataFrame]:
-            """Defined on _DrawdownMixin."""
+            """Defined on DrawdownMixin."""
 
     @property
     def periods_per_year(self) -> float:
@@ -76,12 +76,12 @@ class _ReportingStatsMixin:
         Returns:
             float: Mean drawdown in [-1, 0].
         """
-        dd = _drawdown_series(series)
+        dd = drawdown_series(series)
         in_dd = dd.filter(dd > 0)
         # A series that never falls below its high-water mark has an average drawdown of exactly 0.0.
         if in_dd.is_empty():
             return 0.0
-        return -_to_float(in_dd.mean())
+        return -to_float(in_dd.mean())
 
     @columnwise_stat
     def cagr(
@@ -114,7 +114,7 @@ class _ReportingStatsMixin:
             ``float("nan")`` when the series has no returns.
         """
         raw_periods = resolve_periods(periods, self._data._periods_per_year)
-        series = _track_record(series)
+        series = track_record(series)
         n = len(series)
         if n == 0:
             return float("nan")
@@ -123,9 +123,9 @@ class _ReportingStatsMixin:
         if compounded:
             check_compoundable(series)
             # A total loss stays a total loss after the risk-free rate.
-            total = _comp_return(excess.clip(lower_bound=-1.0))
+            total = compounded_return(excess.clip(lower_bound=-1.0))
         else:
-            total = _to_float(excess.sum())
+            total = to_float(excess.sum())
         years = n / raw_periods
         if total < -1.0:
             return float("nan")  # added-up losses above 100% have no growth rate
@@ -170,7 +170,7 @@ class _ReportingStatsMixin:
             if n == 0:
                 return float("nan")
             check_compoundable(s)
-            return float(_to_float((1.0 + s.cast(pl.Float64)).product()) ** (1.0 / n) - 1.0)
+            return float(to_float((1.0 + s.cast(pl.Float64)).product()) ** (1.0 / n) - 1.0)
 
         def _raw_expected_returns() -> dict[str, float]:
             """Return the geometric mean of each raw return series."""
@@ -231,11 +231,11 @@ class _ReportingStatsMixin:
             float: Calmar ratio, or ``nan`` if max drawdown is zero.
         """
         raw_periods = float(resolve_periods(periods, self._data._periods_per_year))
-        max_dd = _to_float(_drawdown_series(series).max())
+        max_dd = to_float(drawdown_series(series).max())
         if max_dd <= 0:
             return float("nan")
-        n = len(_track_record(series))
-        comp_return = _comp_return(series)
+        n = len(track_record(series))
+        comp_return = compounded_return(series)
         cagr = float((1.0 + comp_return) ** (raw_periods / n)) - 1.0
         return cagr / max_dd
 
@@ -254,10 +254,10 @@ class _ReportingStatsMixin:
         Returns:
             float: Recovery factor, or ``nan`` if max drawdown is zero.
         """
-        max_dd = _to_float(_drawdown_series(series).max())
+        max_dd = to_float(drawdown_series(series).max())
         if max_dd <= 0:
             return float("nan")
-        total_return = _to_float(series.sum())
+        total_return = to_float(series.sum())
         return total_return / max_dd
 
     def max_drawdown_duration(self) -> dict[str, float | int | None]:
@@ -274,7 +274,7 @@ class _ReportingStatsMixin:
 
         """
         details = self.drawdown_details()
-        return {col: int(_to_float(periods["duration"].max())) for col, periods in details.items()}
+        return {col: int(to_float(periods["duration"].max())) for col, periods in details.items()}
 
     def monthly_win_rate(self) -> dict[str, float]:
         """Fraction of calendar months with a positive compounded return per asset.

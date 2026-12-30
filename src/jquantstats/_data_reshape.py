@@ -1,6 +1,6 @@
 """Reshaping operations for `Data`: resampling, copying, slicing, truncation.
 
-`_ReshapeMixin` collects the methods that return a *new* `Data` derived from an
+`ReshapeMixin` collects the methods that return a *new* `Data` derived from an
 existing one. They are factored out of ``data.py`` to keep that module focused
 on construction and accessors; the mixin only reads the three dataclass fields
 (``returns``, ``index``, ``benchmark``) and rebuilds via `_rebuild`, which
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from .data import Data
 
 
-class _ReshapeMixin:
+class ReshapeMixin:
     """Mixin providing the `Data` operations that yield a new `Data`.
 
     The concrete class (`Data`) supplies the ``returns``, ``index`` and

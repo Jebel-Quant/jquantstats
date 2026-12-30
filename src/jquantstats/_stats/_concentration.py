@@ -15,7 +15,7 @@ from ._core import columnwise_stat
 # ── Concentration metrics (HHI) mixin ────────────────────────────────────────
 
 
-class _ConcentrationStatsMixin:
+class ConcentrationStatsMixin:
     """Mixin providing temporal concentration metrics for gains and losses.
 
     ``hhi_positive`` and ``hhi_negative`` apply the Herfindahl-Hirschman Index to

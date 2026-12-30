@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import polars as pl
 
-from ._portfolio_dates import _find_date_column
+from ._portfolio_dates import find_date_column
 from .exceptions import AssetMismatchError
 
 
-def _check_assets(prices: pl.DataFrame, positions: pl.DataFrame, frame_name: str) -> None:
+def check_assets(prices: pl.DataFrame, positions: pl.DataFrame, frame_name: str) -> None:
     """Require a numeric column in both frames for every asset.
 
     A column that is text in both frames, or text in one and absent in the
@@ -26,7 +26,7 @@ def _check_assets(prices: pl.DataFrame, positions: pl.DataFrame, frame_name: str
 
     def split(frame: pl.DataFrame) -> tuple[list[str], set[str]]:
         """Return the numeric columns, and those that have no type."""
-        date_column = _find_date_column(frame)
+        date_column = find_date_column(frame)
         schema = {name: dtype for name, dtype in frame.schema.items() if name != date_column}
         numeric = [name for name, dtype in schema.items() if dtype.is_numeric()]
         return numeric, {name for name, dtype in schema.items() if dtype == pl.Null}

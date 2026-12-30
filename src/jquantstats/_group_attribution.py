@@ -156,7 +156,7 @@ def attribute(
     return result
 
 
-def _carino_factor(r: np.ndarray | float, r_b: np.ndarray | float) -> np.ndarray:
+def carino_factor(r: np.ndarray | float, r_b: np.ndarray | float) -> np.ndarray:
     """Return the Carino scaling ``(ln(1 + r) - ln(1 + r_b)) / (r - r_b)``.
 
     Args:
@@ -192,7 +192,7 @@ def _link(effects: np.ndarray, r: np.ndarray, r_b: np.ndarray, linking: str) -> 
         return np.asarray(effects.sum(axis=0))
     total_r = float(np.prod(1.0 + r) - 1.0)
     total_b = float(np.prod(1.0 + r_b) - 1.0)
-    k = _carino_factor(r, r_b) / _carino_factor(total_r, total_b)
+    k = carino_factor(r, r_b) / carino_factor(total_r, total_b)
     return np.asarray((effects * k[:, None]).sum(axis=0))
 
 

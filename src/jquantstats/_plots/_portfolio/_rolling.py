@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from .._render import Figure
 
 
-class _RollingPortfolioPlotsMixin:
+class RollingPortfolioPlotsMixin:
     """Rolling-window and annual risk charts for :class:`PortfolioPlots`."""
 
     __slots__ = ()

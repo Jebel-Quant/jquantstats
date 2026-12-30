@@ -9,9 +9,9 @@ from scipy.stats import norm
 
 from jquantstats import Data
 from jquantstats._stats._performance import (
-    _deflated_sharpe_from_moments,
-    _expected_max_sharpe,
-    _min_track_record_length_from_moments,
+    deflated_sharpe_from_moments,
+    expected_max_sharpe,
+    min_track_record_length_from_moments,
 )
 
 
@@ -40,27 +40,27 @@ def test_dsr_paper_example():
     """
     sr = 2.5 / np.sqrt(250)
     trials_variance = 0.5 / 250
-    sr0 = _expected_max_sharpe(100, trials_variance)
+    sr0 = expected_max_sharpe(100, trials_variance)
     assert sr0 == pytest.approx(0.1132, abs=1e-4)
-    dsr = _deflated_sharpe_from_moments(sr, 1250, -3.0, 10.0, 100, trials_variance)
+    dsr = deflated_sharpe_from_moments(sr, 1250, -3.0, 10.0, 100, trials_variance)
     assert dsr == pytest.approx(0.9004, abs=1e-3)
 
 
 def test_expected_max_sharpe_single_trial_is_zero():
     """With one trial there is no selection, so SR₀ is zero."""
-    assert _expected_max_sharpe(1, 0.5) == 0.0
+    assert expected_max_sharpe(1, 0.5) == 0.0
 
 
 def test_expected_max_sharpe_grows_with_trials():
     """More trials raise the bar the observed Sharpe ratio must clear."""
-    values = [_expected_max_sharpe(n, 1.0) for n in (2, 10, 100, 1000)]
+    values = [expected_max_sharpe(n, 1.0) for n in (2, 10, 100, 1000)]
     assert values == sorted(values)
     assert values[0] > 0
 
 
 def test_dsr_non_positive_variance_is_nan():
     """A non-positive estimator variance makes the DSR indeterminate."""
-    assert np.isnan(_deflated_sharpe_from_moments(1.0, 100, 10.0, 3.0, 10, 0.01))
+    assert np.isnan(deflated_sharpe_from_moments(1.0, 100, 10.0, 3.0, 10, 0.01))
 
 
 # ── Minimum track record length ──────────────────────────────────────────────
@@ -71,13 +71,13 @@ def test_min_trl_normal_closed_form():
     sr, target = 0.1, 0.02
     z = norm.ppf(0.95)
     expected = 1 + (1 + sr**2 / 2) * (z / (sr - target)) ** 2
-    assert _min_track_record_length_from_moments(sr, 0.0, 3.0, target, 0.95) == pytest.approx(expected)
+    assert min_track_record_length_from_moments(sr, 0.0, 3.0, target, 0.95) == pytest.approx(expected)
 
 
 def test_min_trl_matches_psr_at_threshold():
     """A track record of exactly MinTRL observations has PSR equal to the confidence level."""
     sr, skew, kurt, target, confidence = 0.08, -0.7, 6.0, 0.03, 0.9
-    n = _min_track_record_length_from_moments(sr, skew, kurt, target, confidence)
+    n = min_track_record_length_from_moments(sr, skew, kurt, target, confidence)
     numerator = 1 - skew * sr + (kurt - 1) / 4 * sr**2
     psr = norm.cdf((sr - target) * np.sqrt(n - 1) / np.sqrt(numerator))
     assert psr == pytest.approx(confidence)
@@ -85,12 +85,12 @@ def test_min_trl_matches_psr_at_threshold():
 
 def test_min_trl_below_target_is_inf():
     """No track record is long enough when the Sharpe ratio does not beat the target."""
-    assert _min_track_record_length_from_moments(0.01, 0.0, 3.0, 0.01, 0.95) == float("inf")
+    assert min_track_record_length_from_moments(0.01, 0.0, 3.0, 0.01, 0.95) == float("inf")
 
 
 def test_min_trl_non_positive_variance_is_nan():
     """A non-positive estimator variance makes MinTRL indeterminate."""
-    assert np.isnan(_min_track_record_length_from_moments(1.0, 10.0, 3.0, 0.0, 0.95))
+    assert np.isnan(min_track_record_length_from_moments(1.0, 10.0, 3.0, 0.0, 0.95))
 
 
 # ── Public API on Data.stats ─────────────────────────────────────────────────
@@ -148,7 +148,7 @@ def test_min_trl_api_matches_helper(skilled):
     sr = series.mean() / series.std()
     skew = series.skew(bias=False)
     kurt = series.kurtosis(bias=False) + 3
-    expected = _min_track_record_length_from_moments(sr, skew, kurt, 0.5 / np.sqrt(252), 0.99)
+    expected = min_track_record_length_from_moments(sr, skew, kurt, 0.5 / np.sqrt(252), 0.99)
     result = skilled.stats.min_track_record_length(target_sharpe=0.5, confidence=0.99, periods=252)
     assert result["asset"] == pytest.approx(expected)
 

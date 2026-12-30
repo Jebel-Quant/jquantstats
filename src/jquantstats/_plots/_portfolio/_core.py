@@ -4,18 +4,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ._diagnostics import _DiagnosticPlotsMixin
-from ._nav import _NavPlotsMixin
-from ._rolling import _RollingPortfolioPlotsMixin
+from ._diagnostics import DiagnosticPlotsMixin
+from ._nav import NavPlotsMixin
+from ._rolling import RollingPortfolioPlotsMixin
 
 if TYPE_CHECKING:
     from .._protocol import PortfolioLike
 
 
 class PortfolioPlots(
-    _NavPlotsMixin,
-    _RollingPortfolioPlotsMixin,
-    _DiagnosticPlotsMixin,
+    NavPlotsMixin,
+    RollingPortfolioPlotsMixin,
+    DiagnosticPlotsMixin,
 ):
     """Facade for portfolio plots built with Plotly.
 
@@ -25,11 +25,11 @@ class PortfolioPlots(
 
     Charts are organised into focused mixins:
 
-    - `_NavPlotsMixin` — accumulated-NAV curves: snapshot, lag sweep,
+    - `NavPlotsMixin` — accumulated-NAV curves: snapshot, lag sweep,
       smoothed holdings.
-    - `_RollingPortfolioPlotsMixin` — rolling Sharpe/volatility and the
+    - `RollingPortfolioPlotsMixin` — rolling Sharpe/volatility and the
       per-year Sharpe breakdown.
-    - `_DiagnosticPlotsMixin` — lead/lag IR, correlation heatmap, monthly
+    - `DiagnosticPlotsMixin` — lead/lag IR, correlation heatmap, monthly
       returns calendar, trading-cost impact.
     """
 

@@ -3,26 +3,26 @@
 This module provides the `Stats` dataclass, which is the public-facing
 class that combines five mixin classes:
 
-- `_BasicStatsMixin` — basic statistics,
+- `BasicStatsMixin` — basic statistics,
   volatility, win/loss metrics, and risk metrics (VaR, Sharpe inputs, Kelly).
-- `_RiskStatsMixin` — the risk-adjusted ratio family: Sharpe, Sortino, Omega and
+- `RiskStatsMixin` — the risk-adjusted ratio family: Sharpe, Sortino, Omega and
   their probabilistic / smart / adjusted variants.
-- `_ConcentrationStatsMixin` — Herfindahl-Hirschman concentration of gains and
+- `ConcentrationStatsMixin` — Herfindahl-Hirschman concentration of gains and
   losses (`hhi_positive`, `hhi_negative`).
-- `_BenchmarkStatsMixin` — benchmark-relative and factor analytics (R², alpha,
+- `BenchmarkStatsMixin` — benchmark-relative and factor analytics (R², alpha,
   beta, information ratio, Treynor).
-- `_FactorStatsMixin` — multi-factor OLS regression (alpha, betas, t-stats).
-- `_DrawdownMixin` — cumulative returns, drawdown series, max drawdown, and
+- `FactorStatsMixin` — multi-factor OLS regression (alpha, betas, t-stats).
+- `DrawdownMixin` — cumulative returns, drawdown series, max drawdown, and
   per-episode drawdown details.
-- `_ReportingStatsMixin` — temporal reporting: CAGR, expected return, RAR,
+- `ReportingStatsMixin` — temporal reporting: CAGR, expected return, RAR,
   Calmar, recovery factor, drawdown duration, monthly win rate.
-- `_CaptureStatsMixin` — up- and down-market capture ratios.
-- `_SummaryStatsMixin` — the tidy `summary` table and its `annual_breakdown`.
-- `_PeriodicReportingMixin` — period-bucketed tables: monthly-returns pivot,
+- `CaptureStatsMixin` — up- and down-market capture ratios.
+- `SummaryStatsMixin` — the tidy `summary` table and its `annual_breakdown`.
+- `PeriodicReportingMixin` — period-bucketed tables: monthly-returns pivot,
   distribution across calendar frequencies, benchmark comparison, worst-N periods.
-- `_RollingStatsMixin` — rolling-window
+- `RollingStatsMixin` — rolling-window
   time-series metrics (rolling Sharpe, Sortino, and volatility).
-- `_MonteCarloStatsMixin` — block-bootstrap Monte Carlo simulation distributions
+- `MonteCarloStatsMixin` — block-bootstrap Monte Carlo simulation distributions
   for total return, Sharpe, max drawdown, and CAGR.
 
 Module-level helpers and the ``columnwise_stat`` / ``to_frame`` decorators are
@@ -36,62 +36,62 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from ._basic import _BasicStatsMixin
-from ._benchmark import _BenchmarkStatsMixin
-from ._capture import _CaptureStatsMixin
-from ._concentration import _ConcentrationStatsMixin
+from ._basic import BasicStatsMixin
+from ._benchmark import BenchmarkStatsMixin
+from ._capture import CaptureStatsMixin
+from ._concentration import ConcentrationStatsMixin
 from ._core import (
-    _drawdown_series,
-    _mean,
-    _to_float,
     columnwise_stat,
+    drawdown_series,
+    series_mean,
+    to_float,
     to_frame,
 )
-from ._drawdown import _DrawdownMixin
-from ._factor import _FactorStatsMixin
+from ._drawdown import DrawdownMixin
+from ._factor import FactorStatsMixin
 from ._internals import (
-    _annualization_factor,
-    _comp_return,
-    _downside_deviation,
-    _nav_series,
+    annualization_factor,
+    compounded_return,
+    downside_risk,
+    nav_series,
 )
-from ._montecarlo import _MonteCarloStatsMixin
-from ._performance import _RiskStatsMixin
-from ._periodic import _PeriodicReportingMixin
-from ._reporting import _ReportingStatsMixin
-from ._rolling import _RollingStatsMixin
-from ._summary import _SummaryStatsMixin
+from ._montecarlo import MonteCarloStatsMixin
+from ._performance import RiskStatsMixin
+from ._periodic import PeriodicReportingMixin
+from ._reporting import ReportingStatsMixin
+from ._rolling import RollingStatsMixin
+from ._summary import SummaryStatsMixin
 
 if TYPE_CHECKING:
     from ..data import Data
 
 __all__ = [
     "Stats",
-    "_annualization_factor",
-    "_comp_return",
-    "_downside_deviation",
-    "_drawdown_series",
-    "_mean",
-    "_nav_series",
-    "_to_float",
+    "annualization_factor",
     "columnwise_stat",
+    "compounded_return",
+    "downside_risk",
+    "drawdown_series",
+    "nav_series",
+    "series_mean",
+    "to_float",
     "to_frame",
 ]
 
 
 class Stats(
-    _BasicStatsMixin,
-    _RiskStatsMixin,
-    _ConcentrationStatsMixin,
-    _BenchmarkStatsMixin,
-    _FactorStatsMixin,
-    _DrawdownMixin,
-    _ReportingStatsMixin,
-    _CaptureStatsMixin,
-    _SummaryStatsMixin,
-    _PeriodicReportingMixin,
-    _RollingStatsMixin,
-    _MonteCarloStatsMixin,
+    BasicStatsMixin,
+    RiskStatsMixin,
+    ConcentrationStatsMixin,
+    BenchmarkStatsMixin,
+    FactorStatsMixin,
+    DrawdownMixin,
+    ReportingStatsMixin,
+    CaptureStatsMixin,
+    SummaryStatsMixin,
+    PeriodicReportingMixin,
+    RollingStatsMixin,
+    MonteCarloStatsMixin,
 ):
     """Statistical analysis tools for financial returns data.
 
@@ -114,18 +114,18 @@ class Stats(
 
     Metrics are organised into focused modules:
 
-    - `_BasicStatsMixin`
-    - `_RiskStatsMixin`
-    - `_ConcentrationStatsMixin`
-    - `_BenchmarkStatsMixin`
-    - `_FactorStatsMixin`
-    - `_DrawdownMixin`
-    - `_ReportingStatsMixin`
-    - `_CaptureStatsMixin`
-    - `_SummaryStatsMixin`
-    - `_PeriodicReportingMixin`
-    - `_RollingStatsMixin`
-    - `_MonteCarloStatsMixin`
+    - `BasicStatsMixin`
+    - `RiskStatsMixin`
+    - `ConcentrationStatsMixin`
+    - `BenchmarkStatsMixin`
+    - `FactorStatsMixin`
+    - `DrawdownMixin`
+    - `ReportingStatsMixin`
+    - `CaptureStatsMixin`
+    - `SummaryStatsMixin`
+    - `PeriodicReportingMixin`
+    - `RollingStatsMixin`
+    - `MonteCarloStatsMixin`
 
     Attributes:
         all: A DataFrame combining all data (index, returns, benchmark) for

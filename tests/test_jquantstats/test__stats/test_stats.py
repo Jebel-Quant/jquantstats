@@ -1064,19 +1064,19 @@ def test_max_drawdown(stats):
 
 
 def test_to_float_none():
-    """_to_float(None) returns 0.0 (sentinel for absent aggregation results)."""
-    from jquantstats._stats._core import _to_float
+    """to_float(None) returns 0.0 (sentinel for absent aggregation results)."""
+    from jquantstats._stats._core import to_float
 
-    assert _to_float(None) == 0.0
+    assert to_float(None) == 0.0
 
 
 def test_to_float_timedelta():
-    """_to_float(timedelta) returns total seconds."""
+    """to_float(timedelta) returns total seconds."""
     from datetime import timedelta
 
-    from jquantstats._stats._core import _to_float
+    from jquantstats._stats._core import to_float
 
-    assert _to_float(timedelta(seconds=42)) == 42.0
+    assert to_float(timedelta(seconds=42)) == 42.0
 
 
 def test_columnwise_stat_missing_data_attr_raises_descriptive_error():
@@ -2000,20 +2000,20 @@ def test_probabilistic_ratio_invalid_base_raises(stats):
 
 def test_probabilistic_ratio_from_base_small_n():
     """_probabilistic_ratio_from_base returns nan when n <= 1."""
-    from jquantstats._stats._performance import _RiskStatsMixin
+    from jquantstats._stats._performance import RiskStatsMixin
 
-    result = _RiskStatsMixin._probabilistic_ratio_from_base(1.0, pl.Series([0.01]))
+    result = RiskStatsMixin._probabilistic_ratio_from_base(1.0, pl.Series([0.01]))
     assert np.isnan(result)
 
 
 def test_probabilistic_ratio_from_base_negative_variance():
     """_probabilistic_ratio_from_base returns nan when computed variance <= 0."""
-    from jquantstats._stats._performance import _RiskStatsMixin
+    from jquantstats._stats._performance import RiskStatsMixin
 
     # The bias-corrected excess kurtosis of a tiny two-point sample is -6, below
     # the -2 floor of a population, so the kurtosis term turns the variance negative.
     series = pl.Series([0.0, 0.0, 1.0, 1.0])
-    result = _RiskStatsMixin._probabilistic_ratio_from_base(2.0, series)
+    result = RiskStatsMixin._probabilistic_ratio_from_base(2.0, series)
     assert np.isnan(result)
 
 
@@ -2168,113 +2168,113 @@ def test_monthly_returns_missing_months_filled(partial_year_data):
 
 
 def test_comp_return_known_values():
-    """_comp_return returns the correct compounded return for a simple series."""
+    """compounded_return returns the correct compounded return for a simple series."""
     import polars as pl
 
-    from jquantstats._stats._internals import _comp_return
+    from jquantstats._stats._internals import compounded_return
 
     s = pl.Series([0.1, -0.05, 0.2])
     # (1.1)(0.95)(1.2) - 1 = 1.254 - 1 = 0.254
-    assert _comp_return(s) == pytest.approx(1.1 * 0.95 * 1.2 - 1.0)
+    assert compounded_return(s) == pytest.approx(1.1 * 0.95 * 1.2 - 1.0)
 
 
 def test_comp_return_all_zeros():
-    """_comp_return returns 0.0 for a series of zeros."""
+    """compounded_return returns 0.0 for a series of zeros."""
     import polars as pl
 
-    from jquantstats._stats._internals import _comp_return
+    from jquantstats._stats._internals import compounded_return
 
-    assert _comp_return(pl.Series([0.0, 0.0, 0.0])) == pytest.approx(0.0)
+    assert compounded_return(pl.Series([0.0, 0.0, 0.0])) == pytest.approx(0.0)
 
 
 def test_comp_return_drops_nulls():
-    """_comp_return ignores null values when computing the product."""
+    """compounded_return ignores null values when computing the product."""
     import polars as pl
 
-    from jquantstats._stats._internals import _comp_return
+    from jquantstats._stats._internals import compounded_return
 
     s_with_null = pl.Series([0.1, None, 0.1], dtype=pl.Float64)
     s_no_null = pl.Series([0.1, 0.1])
-    assert _comp_return(s_with_null) == pytest.approx(_comp_return(s_no_null))
+    assert compounded_return(s_with_null) == pytest.approx(compounded_return(s_no_null))
 
 
 def test_nav_series_starts_at_one_plus_r():
-    """_nav_series first value equals 1 + first return."""
+    """nav_series first value equals 1 + first return."""
     import polars as pl
 
-    from jquantstats._stats._internals import _nav_series
+    from jquantstats._stats._internals import nav_series
 
     s = pl.Series([0.05, -0.02, 0.03])
-    nav = _nav_series(s)
+    nav = nav_series(s)
     assert nav[0] == pytest.approx(1.05)
     assert nav[1] == pytest.approx(1.05 * 0.98)
     assert nav[2] == pytest.approx(1.05 * 0.98 * 1.03)
 
 
 def test_nav_series_flat_returns():
-    """_nav_series on a zero-return series stays constant at 1.0."""
+    """nav_series on a zero-return series stays constant at 1.0."""
     import polars as pl
 
-    from jquantstats._stats._internals import _nav_series
+    from jquantstats._stats._internals import nav_series
 
-    nav = _nav_series(pl.Series([0.0, 0.0, 0.0]))
+    nav = nav_series(pl.Series([0.0, 0.0, 0.0]))
     assert nav.to_list() == pytest.approx([1.0, 1.0, 1.0])
 
 
 def test_annualization_factor_sqrt():
-    """_annualization_factor(252) returns sqrt(252)."""
+    """annualization_factor(252) returns sqrt(252)."""
     import math
 
-    from jquantstats._stats._internals import _annualization_factor
+    from jquantstats._stats._internals import annualization_factor
 
-    assert _annualization_factor(252) == pytest.approx(math.sqrt(252))
+    assert annualization_factor(252) == pytest.approx(math.sqrt(252))
 
 
 def test_annualization_factor_linear():
-    """_annualization_factor(252, sqrt=False) returns 252.0."""
-    from jquantstats._stats._internals import _annualization_factor
+    """annualization_factor(252, sqrt=False) returns 252.0."""
+    from jquantstats._stats._internals import annualization_factor
 
-    assert _annualization_factor(252, sqrt=False) == pytest.approx(252.0)
+    assert annualization_factor(252, sqrt=False) == pytest.approx(252.0)
 
 
 def test_annualization_factor_invalid():
-    """_annualization_factor raises ValueError for non-positive periods."""
-    from jquantstats._stats._internals import _annualization_factor
+    """annualization_factor raises ValueError for non-positive periods."""
+    from jquantstats._stats._internals import annualization_factor
 
     with pytest.raises(ValueError, match="positive finite number"):
-        _annualization_factor(0)
+        annualization_factor(0)
     with pytest.raises(ValueError, match="positive finite number"):
-        _annualization_factor(-1)
+        annualization_factor(-1)
 
 
 def test_downside_deviation_known_values():
-    """_downside_deviation matches manual computation."""
+    """downside_risk matches manual computation."""
     import math
 
     import polars as pl
 
-    from jquantstats._stats._internals import _downside_deviation
+    from jquantstats._stats._internals import downside_risk
 
     s = pl.Series([0.05, -0.02, 0.03, -0.01, 0.0])
     # Only -0.02 and -0.01 are negative; sum of squares = 0.0004 + 0.0001 = 0.0005
     # n = 5 (total count); downside_dev = sqrt(0.0005 / 5) = sqrt(0.0001) = 0.01
     expected = math.sqrt(0.0005 / 5)
-    assert _downside_deviation(s) == pytest.approx(expected)
+    assert downside_risk(s) == pytest.approx(expected)
 
 
 def test_downside_deviation_all_positive():
-    """_downside_deviation returns 0.0 when there are no negative returns."""
+    """downside_risk returns 0.0 when there are no negative returns."""
     import polars as pl
 
-    from jquantstats._stats._internals import _downside_deviation
+    from jquantstats._stats._internals import downside_risk
 
-    assert _downside_deviation(pl.Series([0.1, 0.2, 0.3])) == pytest.approx(0.0)
+    assert downside_risk(pl.Series([0.1, 0.2, 0.3])) == pytest.approx(0.0)
 
 
 def test_downside_deviation_empty():
-    """_downside_deviation returns 0.0 for an empty series."""
+    """downside_risk returns 0.0 for an empty series."""
     import polars as pl
 
-    from jquantstats._stats._internals import _downside_deviation
+    from jquantstats._stats._internals import downside_risk
 
-    assert _downside_deviation(pl.Series([], dtype=pl.Float64)) == pytest.approx(0.0)
+    assert downside_risk(pl.Series([], dtype=pl.Float64)) == pytest.approx(0.0)

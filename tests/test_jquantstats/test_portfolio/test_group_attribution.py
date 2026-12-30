@@ -9,7 +9,7 @@ import polars as pl
 import pytest
 
 from jquantstats import Portfolio
-from jquantstats._group_attribution import _carino_factor
+from jquantstats._group_attribution import carino_factor
 from jquantstats.exceptions import RowCountMismatchError
 
 ASSETS = ["A", "B", "C", "D"]
@@ -203,8 +203,8 @@ def test_summary_auto_follows_compounding(prices, positions):
 
 def test_carino_factor_limit():
     """Where the two returns coincide the factor is its limit 1 / (1 + r)."""
-    assert float(_carino_factor(0.05, 0.05)) == pytest.approx(1 / 1.05)
-    assert float(_carino_factor(0.1, 0.0)) == pytest.approx(np.log(1.1) / 0.1)
+    assert float(carino_factor(0.05, 0.05)) == pytest.approx(1 / 1.05)
+    assert float(carino_factor(0.1, 0.0)) == pytest.approx(np.log(1.1) / 0.1)
 
 
 # ── Validation ───────────────────────────────────────────────────────────────

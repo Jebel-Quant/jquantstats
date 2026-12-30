@@ -10,7 +10,7 @@ import polars as pl
 import pytest
 
 from jquantstats import Data, Portfolio
-from jquantstats._price_gaps import _fill_short_gaps
+from jquantstats._price_gaps import fill_short_gaps
 from jquantstats.exceptions import (
     DateMismatchError,
     NullsInReturnsError,
@@ -52,13 +52,13 @@ def _frame(*values: float | None, **columns: list[float | None]) -> pl.DataFrame
 def test_fill_short_gaps(prices: list[float | None], max_gap: int, expected: list[float | None]) -> None:
     """Only gaps of at most max_gap rows between two prices are filled."""
     frame = pl.DataFrame({"A": pl.Series(prices, dtype=pl.Float64)})
-    assert _fill_short_gaps(frame, ["A"], max_gap)["A"].to_list() == expected
+    assert fill_short_gaps(frame, ["A"], max_gap)["A"].to_list() == expected
 
 
 def test_types_and_columns_are_kept() -> None:
     """Whole-number prices stay whole, and other columns are not touched."""
     frame = pl.DataFrame({"label": ["x", None, "z"], "A": [1, None, 3], "B": [None, 5, None]})
-    filled = _fill_short_gaps(frame, ["A", "B"], 1)
+    filled = fill_short_gaps(frame, ["A", "B"], 1)
     assert filled.schema == frame.schema
     assert filled.to_dict(as_series=False) == {"label": ["x", None, "z"], "A": [1, 1, 3], "B": [None, 5, None]}
 

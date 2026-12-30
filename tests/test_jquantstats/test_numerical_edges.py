@@ -19,8 +19,8 @@ import pytest
 
 from jquantstats import Data, Portfolio
 from jquantstats._plots._specs._drawdown import compute_drawdown_periods
-from jquantstats._plots._specs._montecarlo import _metric_value
-from jquantstats._stats._core import _drawdown_series, _std_is_negligible
+from jquantstats._plots._specs._montecarlo import metric_value
+from jquantstats._stats._core import drawdown_series, std_is_negligible
 
 hypothesis = pytest.importorskip("hypothesis")
 given = hypothesis.given
@@ -39,7 +39,7 @@ def test_drawdown_series_bounded_and_finite(returns: list[float]) -> None:
 
     This includes series whose first return is (effectively) -100 %.
     """
-    dd = _drawdown_series(pl.Series(returns, dtype=pl.Float64))
+    dd = drawdown_series(pl.Series(returns, dtype=pl.Float64))
     for value in dd.to_list():
         assert math.isfinite(value), f"drawdown must be finite, got {value}"
         assert 0.0 <= value <= 1.0, f"drawdown must be in [0, 1], got {value}"
@@ -48,7 +48,7 @@ def test_drawdown_series_bounded_and_finite(returns: list[float]) -> None:
 def test_total_wipeout_first_return_is_a_full_drawdown() -> None:
     """A -100 % first return is a drawdown of 1.0 from the initial capital."""
     series = pl.Series([-1.0, 0.0], dtype=pl.Float64)
-    assert _drawdown_series(series).to_list() == [1.0, 1.0]
+    assert drawdown_series(series).to_list() == [1.0, 1.0]
 
 
 @pytest.fixture
@@ -102,22 +102,22 @@ def test_first_day_loss_counts_in_simulated_drawdowns() -> None:
     data = Data.from_returns(returns=pl.DataFrame({"Date": dates, "A": [-0.1] * 10}))
     simulated = data.stats.montecarlo_drawdown(n=3, period=2)["A"].to_list()
     assert simulated == pytest.approx([0.9**2 - 1] * 3)
-    assert _metric_value(np.array([-0.1, -0.1]), "drawdown", 252) == pytest.approx(0.9**2 - 1)
+    assert metric_value(np.array([-0.1, -0.1]), "drawdown", 252) == pytest.approx(0.9**2 - 1)
 
 
 def test_near_wipeout_drawdown_stays_bounded() -> None:
     """A first return a hair above -100 % keeps the drawdown defined and within [0, 1]."""
     series = pl.Series([-1.0 + 1e-12, 0.5, -0.5], dtype=pl.Float64)
-    dd = _drawdown_series(series)
+    dd = drawdown_series(series)
     assert all(math.isfinite(v) and 0.0 <= v <= 1.0 for v in dd.to_list())
 
 
 def test_std_is_negligible_handles_none_zero_and_real_dispersion() -> None:
     """The shared zero-std guard: None and 0.0 are negligible, genuine dispersion is not."""
-    assert _std_is_negligible(None, 1.0)
-    assert _std_is_negligible(0.0, 0.05)
-    assert _std_is_negligible(1e-18, 0.05)  # rounding noise relative to the mean
-    assert not _std_is_negligible(0.01, 0.05)
+    assert std_is_negligible(None, 1.0)
+    assert std_is_negligible(0.0, 0.05)
+    assert std_is_negligible(1e-18, 0.05)  # rounding noise relative to the mean
+    assert not std_is_negligible(0.01, 0.05)
 
 
 def test_sharpe_is_nan_for_constant_nonzero_returns() -> None:
@@ -145,24 +145,24 @@ def test_trading_cost_impact_is_nan_for_zero_variance_returns() -> None:
 
 def test_drawdown_series_exact_values():
     """Drawdown values are exact, not just bounded."""
-    dd = _drawdown_series(pl.Series([0.0, -0.1, 0.2], dtype=pl.Float64))
+    dd = drawdown_series(pl.Series([0.0, -0.1, 0.2], dtype=pl.Float64))
     assert [round(x, 10) for x in dd.to_list()] == [0.0, 0.1, 0.0]
 
 
 def test_to_float_conversions():
-    """_to_float maps None to 0.0, timedeltas to seconds, and floats through."""
-    from jquantstats._stats._core import _to_float
+    """to_float maps None to 0.0, timedeltas to seconds, and floats through."""
+    from jquantstats._stats._core import to_float
 
-    assert _to_float(None) == 0.0
-    assert _to_float(2.5) == 2.5
-    assert _to_float(timedelta(seconds=90)) == 90.0
+    assert to_float(None) == 0.0
+    assert to_float(2.5) == 2.5
+    assert to_float(timedelta(seconds=90)) == 90.0
 
 
 def test_mean_of_empty_series_is_nan():
-    """_mean returns NaN (not an error, not 0.0) for empty input."""
-    from jquantstats._stats._core import _mean
+    """series_mean returns NaN (not an error, not 0.0) for empty input."""
+    from jquantstats._stats._core import series_mean
 
-    assert math.isnan(_mean(pl.Series([], dtype=pl.Float64)))
+    assert math.isnan(series_mean(pl.Series([], dtype=pl.Float64)))
 
 
 def test_std_is_negligible_threshold_boundaries():
@@ -171,12 +171,12 @@ def test_std_is_negligible_threshold_boundaries():
 
     eps = sys.float_info.epsilon
     # threshold scales with |mean|: cutoff is 10 * eps * |mean|
-    assert _std_is_negligible(9.9 * eps * 0.05, 0.05)
-    assert not _std_is_negligible(10.5 * eps * 0.05, 0.05)
+    assert std_is_negligible(9.9 * eps * 0.05, 0.05)
+    assert not std_is_negligible(10.5 * eps * 0.05, 0.05)
     # well above the relative threshold but below an eps/|mean| mis-scaling
-    assert not _std_is_negligible(1e-15, 0.05)
+    assert not std_is_negligible(1e-15, 0.05)
     # absolute floor for zero mean, boundary is inclusive (<=)
-    assert _std_is_negligible(eps * eps * 10.0, 0.0)
+    assert std_is_negligible(eps * eps * 10.0, 0.0)
 
 
 def test_decorators_raise_for_hosts_without_data_attr():

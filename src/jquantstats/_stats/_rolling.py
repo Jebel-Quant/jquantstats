@@ -19,9 +19,9 @@ from .._windows import (
     undefined_if_constant,
 )
 from ..exceptions import NoBenchmarkError
-from ._core import _to_float
-from ._drawdown import _DrawdownMixin
-from ._internals import _annualization_factor
+from ._core import to_float
+from ._drawdown import DrawdownMixin
+from ._internals import annualization_factor
 
 if TYPE_CHECKING:
     from ..data import Data
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 # ── Rolling statistics mixin ─────────────────────────────────────────────────
 
 
-class _RollingStatsMixin:
+class RollingStatsMixin:
     """Mixin class providing rolling-window financial statistics methods.
 
     Separates rolling-window computations from the core point-in-time metrics
@@ -61,7 +61,7 @@ class _RollingStatsMixin:
         """
         rows = self._data._periods_per_year
         return {
-            col: _annualization_factor(resolve_periods(periods, returns_per_year(rows, series), name))
+            col: annualization_factor(resolve_periods(periods, returns_per_year(rows, series), name))
             for col, series in self._data.items()
         }
 
@@ -110,7 +110,7 @@ class _RollingStatsMixin:
                 ]
             )
         return {
-            col: _to_float((1.0 + series.cast(pl.Float64)).log(math.e).cast(pl.Float64).std())
+            col: to_float((1.0 + series.cast(pl.Float64)).log(math.e).cast(pl.Float64).std())
             for col, series in self._data.items()
         }
 
@@ -156,7 +156,7 @@ class _RollingStatsMixin:
 
         cols: list[pl.Expr | pl.Series] = [pl.col(name) for name in self._data.date_col]
         for col, series in self._data.items():
-            prices = _DrawdownMixin.prices(series)
+            prices = DrawdownMixin.prices(series)
             ranked = prices.rolling_map(
                 function=self._pct_rank_series,
                 window_size=window,

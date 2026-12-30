@@ -10,29 +10,29 @@ from typing import Literal, cast
 
 import polars as pl
 
-from ._data_reshape import _ReshapeMixin
+from ._data_reshape import ReshapeMixin
 from ._plots import DataPlots
-from ._price_gaps import _fill_short_gaps, _validate_max_gap
+from ._price_gaps import fill_short_gaps, validate_max_gap
 from ._reports import Reports
 from ._stats import Stats
 from ._types import NativeFrame, NativeFrameOrScalar
 from ._utils import DataUtils
 from ._utils._construction import (
     DATE_COLUMN,
-    _align_returns_benchmark,
-    _apply_null_strategy,
-    _canonicalise_date_column,
-    _handle_missing_prices,
-    _match_dates,
-    _nan_to_null,
-    _parse_date_column,
-    _prices_to_returns,
-    _reject_duplicate_dates,
-    _reject_non_numeric_columns,
-    _reject_unusable_prices,
-    _subtract_risk_free,
-    _to_polars,
-    _value_columns,
+    align_returns_benchmark,
+    apply_null_strategy,
+    canonicalise_date_column,
+    handle_missing_prices,
+    match_dates,
+    nan_to_null,
+    parse_date_column,
+    prices_to_returns,
+    reject_duplicate_dates,
+    reject_non_numeric_columns,
+    reject_unusable_prices,
+    subtract_risk_free,
+    to_polars,
+    value_columns,
 )
 from ._utils._construction import (
     interpolate as interpolate,  # re-exported for `from jquantstats import interpolate`
@@ -40,7 +40,7 @@ from ._utils._construction import (
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class Data(_ReshapeMixin):
+class Data(ReshapeMixin):
     """A container for financial returns data and an optional benchmark.
 
     Provides methods for analyzing and manipulating financial returns data,
@@ -71,9 +71,9 @@ class Data(_ReshapeMixin):
 
     def __post_init__(self) -> None:
         """Normalise the index column name and missing values, and validate the Data object."""
-        object.__setattr__(self, "returns", _nan_to_null(self.returns))
+        object.__setattr__(self, "returns", nan_to_null(self.returns))
         if self.benchmark is not None:
-            object.__setattr__(self, "benchmark", _nan_to_null(self.benchmark))
+            object.__setattr__(self, "benchmark", nan_to_null(self.benchmark))
         self._canonicalise_index()
         self._validate_index()
         self._validate_row_counts()
@@ -85,7 +85,7 @@ class Data(_ReshapeMixin):
         by hand (or rebuilt by a reshape) carries the same index column name.
         """
         if self.index.width:
-            object.__setattr__(self, "index", _parse_date_column(self.index, "index", self.index.columns[0]))
+            object.__setattr__(self, "index", parse_date_column(self.index, "index", self.index.columns[0]))
         temporal = [name for name, dtype in self.index.schema.items() if dtype.is_temporal()]
         if temporal and temporal[0] != DATE_COLUMN:
             object.__setattr__(self, "index", self.index.rename({temporal[0]: DATE_COLUMN}))
@@ -244,43 +244,41 @@ class Data(_ReshapeMixin):
         # canonical 'date' on every frame, so the joins below — and the resulting
         # object — speak one column name whatever the caller's frames were labelled.
         # A frame-valued rf carries the same date_col, so it resolves the same way.
-        returns_pl, resolved_col = _canonicalise_date_column(_to_polars(returns), "returns", date_col)
+        returns_pl, resolved_col = canonicalise_date_column(to_polars(returns), "returns", date_col)
         benchmark_pl = (
-            _canonicalise_date_column(_to_polars(benchmark), "benchmark", date_col)[0]
-            if benchmark is not None
-            else None
+            canonicalise_date_column(to_polars(benchmark), "benchmark", date_col)[0] if benchmark is not None else None
         )
         # accept ints (e.g. rf=0) by coercing to float
         rf_converted: float | pl.DataFrame = (
-            float(rf) if isinstance(rf, int | float) else _canonicalise_date_column(_to_polars(rf), "rf", date_col)[0]
+            float(rf) if isinstance(rf, int | float) else canonicalise_date_column(to_polars(rf), "rf", date_col)[0]
         )
 
-        _reject_non_numeric_columns(returns_pl, "returns", resolved_col)
+        reject_non_numeric_columns(returns_pl, "returns", resolved_col)
         if benchmark_pl is not None:
-            _reject_non_numeric_columns(benchmark_pl, "benchmark", resolved_col)
+            reject_non_numeric_columns(benchmark_pl, "benchmark", resolved_col)
         if isinstance(rf_converted, pl.DataFrame):
-            _reject_non_numeric_columns(rf_converted, "rf", resolved_col)
+            reject_non_numeric_columns(rf_converted, "rf", resolved_col)
 
-        returns_pl = _apply_null_strategy(returns_pl, resolved_col, "returns", null_strategy)
-        _reject_duplicate_dates(returns_pl, "returns", resolved_col)
+        returns_pl = apply_null_strategy(returns_pl, resolved_col, "returns", null_strategy)
+        reject_duplicate_dates(returns_pl, "returns", resolved_col)
         date_type = returns_pl.schema[resolved_col]
         if isinstance(rf_converted, pl.DataFrame):
-            _reject_duplicate_dates(rf_converted, "rf", resolved_col)
+            reject_duplicate_dates(rf_converted, "rf", resolved_col)
             rf_converted = rf_converted.with_columns(
-                _match_dates(rf_converted[resolved_col], date_type, "rf", "returns")
+                match_dates(rf_converted[resolved_col], date_type, "rf", "returns")
             )
         if benchmark_pl is not None:
-            benchmark_pl = _apply_null_strategy(benchmark_pl, resolved_col, "benchmark", null_strategy)
-            _reject_duplicate_dates(benchmark_pl, "benchmark", resolved_col)
+            benchmark_pl = apply_null_strategy(benchmark_pl, resolved_col, "benchmark", null_strategy)
+            reject_duplicate_dates(benchmark_pl, "benchmark", resolved_col)
             benchmark_pl = benchmark_pl.with_columns(
-                _match_dates(benchmark_pl[resolved_col], date_type, "benchmark", "returns")
+                match_dates(benchmark_pl[resolved_col], date_type, "benchmark", "returns")
             )
-            returns_pl, benchmark_pl = _align_returns_benchmark(returns_pl, benchmark_pl, resolved_col)
+            returns_pl, benchmark_pl = align_returns_benchmark(returns_pl, benchmark_pl, resolved_col)
 
         index = returns_pl.select(resolved_col)
-        excess_returns = _subtract_risk_free(returns_pl, rf_converted, resolved_col).drop(resolved_col)
+        excess_returns = subtract_risk_free(returns_pl, rf_converted, resolved_col).drop(resolved_col)
         excess_benchmark = (
-            _subtract_risk_free(benchmark_pl, rf_converted, resolved_col).drop(resolved_col)
+            subtract_risk_free(benchmark_pl, rf_converted, resolved_col).drop(resolved_col)
             if benchmark_pl is not None
             else None
         )
@@ -388,28 +386,28 @@ class Data(_ReshapeMixin):
             [0.0, -0.01, 0.0]
 
         """
-        _validate_max_gap(max_gap)
-        prices_pl, resolved_col = _canonicalise_date_column(_to_polars(prices), "prices", date_col)
-        _reject_non_numeric_columns(prices_pl, "prices", resolved_col)
-        _reject_unusable_prices(prices_pl, "prices", resolved_col)
+        validate_max_gap(max_gap)
+        prices_pl, resolved_col = canonicalise_date_column(to_polars(prices), "prices", date_col)
+        reject_non_numeric_columns(prices_pl, "prices", resolved_col)
+        reject_unusable_prices(prices_pl, "prices", resolved_col)
         if max_gap:
-            prices_pl = _fill_short_gaps(prices_pl, _value_columns(prices_pl, resolved_col), max_gap)
+            prices_pl = fill_short_gaps(prices_pl, value_columns(prices_pl, resolved_col), max_gap)
         benchmark_pl: pl.DataFrame | None = None
         if benchmark is not None:
-            benchmark_pl, benchmark_col = _canonicalise_date_column(_to_polars(benchmark), "benchmark", date_col)
-            _reject_non_numeric_columns(benchmark_pl, "benchmark", benchmark_col)
-            _reject_unusable_prices(benchmark_pl, "benchmark", benchmark_col)
+            benchmark_pl, benchmark_col = canonicalise_date_column(to_polars(benchmark), "benchmark", date_col)
+            reject_non_numeric_columns(benchmark_pl, "benchmark", benchmark_col)
+            reject_unusable_prices(benchmark_pl, "benchmark", benchmark_col)
             if max_gap:
-                benchmark_pl = _fill_short_gaps(benchmark_pl, _value_columns(benchmark_pl, benchmark_col), max_gap)
+                benchmark_pl = fill_short_gaps(benchmark_pl, value_columns(benchmark_pl, benchmark_col), max_gap)
 
-        prices_pl, benchmark_pl = _handle_missing_prices(prices_pl, benchmark_pl, resolved_col, null_strategy)
-        returns_pl = _prices_to_returns(prices_pl, resolved_col)
-        benchmark_returns = None if benchmark_pl is None else _prices_to_returns(benchmark_pl, resolved_col)
+        prices_pl, benchmark_pl = handle_missing_prices(prices_pl, benchmark_pl, resolved_col, null_strategy)
+        returns_pl = prices_to_returns(prices_pl, resolved_col)
+        benchmark_returns = None if benchmark_pl is None else prices_to_returns(benchmark_pl, resolved_col)
 
         # A frame-valued rf is canonicalised here too, since the frames handed on
         # below are resolved already and date_col no longer describes them.
         rf_forwarded: NativeFrameOrScalar = (
-            rf if isinstance(rf, int | float) else _canonicalise_date_column(_to_polars(rf), "rf", date_col)[0]
+            rf if isinstance(rf, int | float) else canonicalise_date_column(to_polars(rf), "rf", date_col)[0]
         )
 
         # Naming the resolved column keeps auto-detection from picking a different

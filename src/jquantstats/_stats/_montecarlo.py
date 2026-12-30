@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from ..data import Data
 
 
-class _MonteCarloStatsMixin:
+class MonteCarloStatsMixin:
     """Mixin providing Monte Carlo simulation statistics for return series."""
 
     _data: Data
