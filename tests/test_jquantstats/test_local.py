@@ -20,7 +20,7 @@ pytest.importorskip("fastapi", reason="fastapi not installed (pip install jquant
 from fastapi import HTTPException, UploadFile
 from starlette.testclient import TestClient
 
-from api.app import _request_log, app
+from api.app import app, request_log
 from jquantstats import Portfolio
 from jquantstats._reports._portfolio import stats_table_html
 
@@ -71,7 +71,7 @@ def _to_csv_bytes(rows: list[dict]) -> bytes:
 @pytest.fixture(autouse=True)
 def _fresh_rate_limit() -> None:
     """Forget earlier requests, so that the tests together stay below the API's rate limit."""
-    _request_log.clear()
+    request_log.clear()
 
 
 @pytest.fixture(scope="session")
@@ -510,14 +510,14 @@ def test_report_rate_limit_returns_429(
     import api.app as app_module
 
     monkeypatch.setattr(app_module, "RATE_LIMIT_MAX_REQUESTS", 1)
-    app_module._request_log.clear()
+    app_module.request_log.clear()
     files = {
         "prices": ("prices.csv", csv_files["prices"], "text/csv"),
         "positions": ("positions.csv", csv_files["positions"], "text/csv"),
     }
     first = client.post("/report", files=files)
     second = client.post("/report", files=files)
-    app_module._request_log.clear()
+    app_module.request_log.clear()
     assert first.status_code == 200
     assert second.status_code == 429
 
@@ -528,8 +528,8 @@ def test_rate_limit_window_evicts_old_requests(monkeypatch: pytest.MonkeyPatch) 
 
     monkeypatch.setattr(app_module, "RATE_LIMIT_MAX_REQUESTS", 1)
     monkeypatch.setattr(app_module, "RATE_LIMIT_WINDOW_SECONDS", 0.0)
-    app_module._request_log.clear()
-    app_module._request_log["testclient"].append(-1.0)  # stale entry, outside any window
+    app_module.request_log.clear()
+    app_module.request_log["testclient"].append(-1.0)  # stale entry, outside any window
 
     class _FakeClient:
         """Stand-in for starlette's request.client address."""
@@ -542,7 +542,7 @@ def test_rate_limit_window_evicts_old_requests(monkeypatch: pytest.MonkeyPatch) 
         client = _FakeClient()
 
     app_module._enforce_rate_limit(_FakeRequest())  # stale entry evicted, no 429
-    app_module._request_log.clear()
+    app_module.request_log.clear()
 
 
 def test_rate_limit_forgets_expired_clients(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -553,7 +553,7 @@ def test_rate_limit_forgets_expired_clients(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(app_module, "time", SimpleNamespace(monotonic=lambda: clock.now))
     monkeypatch.setattr(app_module, "RATE_LIMIT_WINDOW_SECONDS", 60.0)
     monkeypatch.setattr(app_module, "RATE_LIMIT_MAX_REQUESTS", 1)
-    monkeypatch.setattr(app_module, "_request_log", defaultdict(deque))
+    monkeypatch.setattr(app_module, "request_log", defaultdict(deque))
     monkeypatch.setattr(app_module, "_last_sweep", float("-inf"))
 
     def _call(host: str) -> None:
@@ -564,11 +564,11 @@ def test_rate_limit_forgets_expired_clients(monkeypatch: pytest.MonkeyPatch) -> 
         _call(f"client-{i}")
     clock.now += 50.0
     _call("recent")
-    assert len(app_module._request_log) == 5_001
+    assert len(app_module.request_log) == 5_001
 
     clock.now += 20.0  # the first 5,000 are now outside the window, "recent" is not
     _call("new")
-    assert set(app_module._request_log) == {"recent", "new"}
+    assert set(app_module.request_log) == {"recent", "new"}
     with pytest.raises(HTTPException) as excinfo:
         _call("recent")
     assert excinfo.value.status_code == 429

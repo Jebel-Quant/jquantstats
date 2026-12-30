@@ -69,7 +69,7 @@ app.add_middleware(
 RATE_LIMIT_MAX_REQUESTS = int(os.environ.get("JQS_RATE_LIMIT_MAX_REQUESTS", "30"))
 RATE_LIMIT_WINDOW_SECONDS = float(os.environ.get("JQS_RATE_LIMIT_WINDOW_SECONDS", "60"))
 
-_request_log: dict[str, deque[float]] = defaultdict(deque)
+request_log: dict[str, deque[float]] = defaultdict(deque)
 _last_sweep = float("-inf")
 
 # What unusable uploads raise while a report is built: the library's own data
@@ -163,9 +163,9 @@ def _forget_expired_clients(now: float) -> None:
         return
     _last_sweep = now
     # Timestamps are appended in order, so the last one is the most recent.
-    expired = [c for c, window in _request_log.items() if not window or now - window[-1] > RATE_LIMIT_WINDOW_SECONDS]
+    expired = [c for c, window in request_log.items() if not window or now - window[-1] > RATE_LIMIT_WINDOW_SECONDS]
     for client in expired:
-        del _request_log[client]
+        del request_log[client]
 
 
 def _enforce_rate_limit(request: Request) -> None:
@@ -185,7 +185,7 @@ def _enforce_rate_limit(request: Request) -> None:
     now = time.monotonic()
     _forget_expired_clients(now)
     client = request.client.host if request.client else "unknown"
-    window = _request_log[client]
+    window = request_log[client]
     while window and now - window[0] > RATE_LIMIT_WINDOW_SECONDS:
         window.popleft()
     if len(window) >= RATE_LIMIT_MAX_REQUESTS:
