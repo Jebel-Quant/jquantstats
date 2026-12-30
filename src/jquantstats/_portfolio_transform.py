@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Self, cast
 
 import polars as pl
 
-from ._portfolio_base import _PortfolioMembers
-from ._portfolio_dates import _asset_columns
+from ._portfolio_base import PortfolioMembers
+from ._portfolio_dates import asset_columns
 
 if TYPE_CHECKING:
     from ._cost_model import CostModel
@@ -113,7 +113,7 @@ def _pairwise_correlation(frame: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-class PortfolioTransformMixin(_PortfolioMembers):
+class PortfolioTransformMixin(PortfolioMembers):
     """Mixin providing range/lag/smoothing transforms and correlation for Portfolio."""
 
     if TYPE_CHECKING:
@@ -408,5 +408,5 @@ class PortfolioTransformMixin(_PortfolioMembers):
             between a pair of series (values in [-1, 1]), or NaN if the two
             share fewer than two days or one of them is constant.
         """
-        returns = frame.select(_returns(frame[asset]) for asset in _asset_columns(frame))
+        returns = frame.select(_returns(frame[asset]) for asset in asset_columns(frame))
         return _pairwise_correlation(returns.with_columns(pl.Series(name, self.profit["profit"])))

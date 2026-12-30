@@ -1,6 +1,6 @@
 """Core descriptive, return, volatility and risk statistics.
 
-The `_BasicCoreMixin` here holds the leaf statistics that the composite
+The `BasicCoreMixin` here holds the leaf statistics that the composite
 ratios in `_basic` build on, plus the shared static helpers.
 """
 
@@ -14,8 +14,8 @@ from scipy.stats import norm
 
 from .._compounding import check_compoundable
 from .._periods import require_fraction, resolve_periods, returns_per_year
-from ._core import _drawdown_series, _mean, columnwise_stat
-from ._internals import _annualization_factor, _comp_return, _track_record
+from ._core import columnwise_stat, drawdown_series, series_mean
+from ._internals import annualization_factor, compounded_return, track_record
 
 if TYPE_CHECKING:
     from ..data import Data
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 # ── Basic statistics mixin ───────────────────────────────────────────────────
 
 
-class _BasicCoreMixin:
+class BasicCoreMixin:
     """Mixin providing basic return/risk and win/loss financial statistics.
 
     Covers: basic statistics (skew, kurtosis, avg return/win/loss), volatility,
@@ -52,12 +52,12 @@ class _BasicCoreMixin:
     @staticmethod
     def _mean_positive_expr(series: pl.Series) -> float:
         """Return the mean of all positive values in *series*, or NaN if none exist."""
-        return _mean(_BasicCoreMixin._positive(series))
+        return series_mean(BasicCoreMixin._positive(series))
 
     @staticmethod
     def _mean_negative_expr(series: pl.Series) -> float:
         """Return the mean of all negative values in *series*, or NaN if none exist."""
-        return _mean(_BasicCoreMixin._negative(series))
+        return series_mean(BasicCoreMixin._negative(series))
 
     @staticmethod
     def _gaussian_quantile(alpha: float, mu: float, sigma: float) -> float:
@@ -114,7 +114,7 @@ class _BasicCoreMixin:
             float: The average return value.
 
         """
-        return _mean(series.filter(series.is_not_null() & (series != 0)))
+        return series_mean(series.filter(series.is_not_null() & (series != 0)))
 
     @columnwise_stat
     def avg_win(self, series: pl.Series) -> float:
@@ -155,7 +155,7 @@ class _BasicCoreMixin:
             float: Total compounded return.
 
         """
-        return _comp_return(series)
+        return compounded_return(series)
 
     @columnwise_stat
     def geometric_mean(self, series: pl.Series, periods: int | float | None = None, annualize: bool = False) -> float:
@@ -210,7 +210,7 @@ class _BasicCoreMixin:
         """
         raw_periods = resolve_periods(periods, returns_per_year(self._data._periods_per_year, series))
 
-        factor = _annualization_factor(raw_periods) if annualize else 1.0
+        factor = annualization_factor(raw_periods) if annualize else 1.0
         std_val = cast(float, series.std())
         return (std_val if std_val is not None else 0.0) * factor
 
@@ -234,8 +234,8 @@ class _BasicCoreMixin:
         """
         raw_periods = resolve_periods(periods, returns_per_year(self._data._periods_per_year, series))
 
-        factor = _annualization_factor(raw_periods) if annualize else 1.0
-        mean_val = _mean(series)
+        factor = annualization_factor(raw_periods) if annualize else 1.0
+        mean_val = series_mean(series)
         mad_val = cast(float, (series - mean_val).abs().mean())
         return (mad_val if mad_val is not None else 0.0) * factor
 
@@ -281,8 +281,8 @@ class _BasicCoreMixin:
         if wins.is_empty() or losses.is_empty():
             return float("nan")  # indeterminate: no wins or no losses
 
-        win_mean = _mean(wins)
-        loss_mean = _mean(losses)
+        win_mean = series_mean(wins)
+        loss_mean = series_mean(losses)
         win_ratio = float(np.abs(win_mean / wins.count()))
         loss_ratio = float(np.abs(loss_mean / losses.count()))
 
@@ -330,7 +330,7 @@ class _BasicCoreMixin:
 
         """
         require_fraction("alpha", alpha)
-        mean_val = _mean(series)
+        mean_val = series_mean(series)
         std_val = cast(float, series.std())
         mu = mean_val
         sigma *= std_val if std_val is not None else 0.0
@@ -359,11 +359,11 @@ class _BasicCoreMixin:
             return float("nan")
         if method == "historical":
             threshold = cast(float, series.quantile(alpha, interpolation="linear"))
-            return _mean(series.filter(series <= threshold))
+            return series_mean(series.filter(series <= threshold))
         std_val = cast(float | None, series.std())
         if std_val is None:
             return float("nan")  # indeterminate: a single observation has no spread
-        return self._gaussian_expected_shortfall(alpha, _mean(series), sigma * std_val)
+        return self._gaussian_expected_shortfall(alpha, series_mean(series), sigma * std_val)
 
     def conditional_value_at_risk(
         self,
@@ -423,7 +423,7 @@ class _BasicCoreMixin:
     def _ulcer_index_series(series: pl.Series) -> float:
         """Compute ulcer index for a single returns series, NaN for fewer than two rows."""
         # On an empty row the asset is still in the drawdown of the row before.
-        dd = _track_record(_drawdown_series(series)).forward_fill()
+        dd = track_record(drawdown_series(series)).forward_fill()
         n = len(dd)
         if n < 2:
             return float("nan")
@@ -465,7 +465,7 @@ class _BasicCoreMixin:
         Returns NaN when:
             ``float("nan")`` when the ulcer index is zero (no drawdowns).
         """
-        comp = _comp_return(series)
+        comp = compounded_return(series)
         ui = self._ulcer_index_series(series)
         return float("nan") if ui == 0 else (comp - rf) / ui
 
@@ -495,8 +495,8 @@ class _BasicCoreMixin:
             return float("nan")  # indeterminate: zero variance
 
         # Negate drawdowns to match quantstats sign convention (negative = below peak)
-        dd_neg = -_drawdown_series(series)
-        cvar_val = self._gaussian_expected_shortfall(0.05, _mean(dd_neg), cast(float, dd_neg.std()))
+        dd_neg = -drawdown_series(series)
+        cvar_val = self._gaussian_expected_shortfall(0.05, series_mean(dd_neg), cast(float, dd_neg.std()))
 
         pitfall = -cvar_val / std_val
         ui = self._ulcer_index_series(series)

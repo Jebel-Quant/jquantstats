@@ -8,7 +8,7 @@ import polars as pl
 
 from .._compounding import check_compoundable
 from ._core import columnwise_stat, to_frame
-from ._internals import _nav_series
+from ._internals import nav_series
 
 if TYPE_CHECKING:
     from ..data import Data
@@ -24,7 +24,7 @@ def _drawdown_underwater(series: pl.Series) -> pl.Series:
         A Polars Series of positive drawdown values (e.g., 0.15 for 15% drawdown)
         for periods where the strategy is underwater. Empty if never underwater.
     """
-    nav = _nav_series(series)
+    nav = nav_series(series)
     hwm = nav.cum_max().clip(lower_bound=1.0)  # the peak starts at the initial capital
     dd = nav / hwm - 1  # negative or zero
     return -dd.filter(dd < 0)  # positive values only
@@ -33,7 +33,7 @@ def _drawdown_underwater(series: pl.Series) -> pl.Series:
 # ── Drawdown statistics mixin ─────────────────────────────────────────────────
 
 
-class _DrawdownMixin:
+class DrawdownMixin:
     """Mixin providing cumulative-return and drawdown metrics.
 
     Covers: compounded cumulative returns (``compsum``), the drawdown series,
@@ -97,7 +97,7 @@ class _DrawdownMixin:
             pl.Series: The price series.
 
         """
-        return _nav_series(series)
+        return nav_series(series)
 
     @staticmethod
     def max_drawdown_single_series(series: pl.Series) -> float:
@@ -112,7 +112,7 @@ class _DrawdownMixin:
         Returns:
             float: The maximum drawdown as a negative fraction (e.g. -0.2 for 20%).
         """
-        price = _DrawdownMixin.prices(series)
+        price = DrawdownMixin.prices(series)
         peak = price.cum_max().clip(lower_bound=1.0)
         drawdown = price / peak - 1
         dd_min = cast(float, drawdown.min())
@@ -129,7 +129,7 @@ class _DrawdownMixin:
             float: The maximum drawdown value.
 
         """
-        return _DrawdownMixin.max_drawdown_single_series(series)
+        return DrawdownMixin.max_drawdown_single_series(series)
 
     @columnwise_stat
     def expected_drawdown(self, series: pl.Series) -> float:
@@ -270,7 +270,7 @@ class _DrawdownMixin:
         result: dict[str, pl.DataFrame] = {}
         for col, series in self._data.items():
             # An empty return leaves the NAV unchanged, so it does not end a drawdown.
-            nav = _nav_series(series.fill_null(0.0))
+            nav = nav_series(series.fill_null(0.0))
             hwm = nav.cum_max().clip(lower_bound=1.0)
             in_dd = nav < hwm
             dd_pct = nav / hwm - 1  # negative or zero

@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 # ── Periodic reporting mixin ──────────────────────────────────────────────────
 
 
-class _PeriodicReportingMixin:
+class PeriodicReportingMixin:
     """Mixin providing period-bucketed reporting tables.
 
     Covers: monthly-returns pivot table, distribution across calendar

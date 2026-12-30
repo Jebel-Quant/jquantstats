@@ -8,15 +8,15 @@ the stats mixin modules (`_basic`,
 
 Helpers
 -------
-`_comp_return`
+`compounded_return`
     Total compounded return: ``∏(1 + rᵢ) - 1``.
-`_track_record`
+`track_record`
     The returns from the first to the last one, without the empty rows around.
-`_nav_series`
+`nav_series`
     Cumulative NAV (price) series: ``cum_prod(1 + rᵢ)``.
-`_annualization_factor`
+`annualization_factor`
     ``sqrt(periods)`` or ``periods`` for annualizing rates and ratios.
-`_downside_deviation`
+`downside_risk`
     Downside semi-deviation used by the Sortino ratio family.
 
 All functions operate on a `polars.Series` of returns and are
@@ -33,7 +33,7 @@ import polars as pl
 from .._compounding import check_compoundable
 
 
-def _comp_return(series: pl.Series) -> float:
+def compounded_return(series: pl.Series) -> float:
     """Compute the total compounded return over a full period.
 
     Computed as ``∏(1 + rᵢ) - 1`` after dropping null values and casting
@@ -48,17 +48,17 @@ def _comp_return(series: pl.Series) -> float:
     Examples:
         >>> import polars as pl
         >>> s = pl.Series([0.1, -0.05, 0.2])
-        >>> round(_comp_return(s), 4)
+        >>> round(compounded_return(s), 4)
         0.254
 
-        >>> _comp_return(pl.Series([], dtype=pl.Float64))
+        >>> compounded_return(pl.Series([], dtype=pl.Float64))
         0.0
     """
     check_compoundable(series)
     return float((1.0 + series.drop_nulls().cast(pl.Float64)).product()) - 1.0
 
 
-def _track_record(series: pl.Series) -> pl.Series:
+def track_record(series: pl.Series) -> pl.Series:
     """Return the part of *series* from its first to its last return.
 
     An asset can start later or end earlier than the others. Its empty rows
@@ -72,16 +72,16 @@ def _track_record(series: pl.Series) -> pl.Series:
         pl.Series: The series without leading and trailing null values.
 
     Examples:
-        >>> _track_record(pl.Series([None, 0.1, None, 0.2, None])).to_list()
+        >>> track_record(pl.Series([None, 0.1, None, 0.2, None])).to_list()
         [0.1, None, 0.2]
-        >>> _track_record(pl.Series([None, None], dtype=pl.Float64)).to_list()
+        >>> track_record(pl.Series([None, None], dtype=pl.Float64)).to_list()
         []
     """
     rows = series.is_not_null().arg_true()
     return series.slice(rows[0], rows[-1] - rows[0] + 1) if len(rows) else series.clear()
 
 
-def _nav_series(series: pl.Series) -> pl.Series:
+def nav_series(series: pl.Series) -> pl.Series:
     """Convert a returns series to a cumulative NAV (price) series.
 
     Computed as ``cum_prod(1 + rᵢ)``, which gives the value of one unit of
@@ -96,14 +96,14 @@ def _nav_series(series: pl.Series) -> pl.Series:
     Examples:
         >>> import polars as pl
         >>> s = pl.Series([0.0, 0.1, -0.1])
-        >>> [round(x, 10) for x in _nav_series(s).to_list()]
+        >>> [round(x, 10) for x in nav_series(s).to_list()]
         [1.0, 1.1, 0.99]
     """
     check_compoundable(series)
     return (1.0 + series.cast(pl.Float64)).cum_prod()
 
 
-def _annualization_factor(periods: int | float, sqrt: bool = True) -> float:
+def annualization_factor(periods: int | float, sqrt: bool = True) -> float:
     """Return the annualization factor for a given number of periods per year.
 
     When ``sqrt=True`` (the default) returns ``sqrt(periods)``, which is used
@@ -123,13 +123,13 @@ def _annualization_factor(periods: int | float, sqrt: bool = True) -> float:
         ValueError: If *periods* is not a positive finite number.
 
     Examples:
-        >>> _annualization_factor(252)
+        >>> annualization_factor(252)
         15.874507866387544
 
-        >>> _annualization_factor(252, sqrt=False)
+        >>> annualization_factor(252, sqrt=False)
         252.0
 
-        >>> _annualization_factor(12)
+        >>> annualization_factor(12)
         3.4641016151377544
     """
     if periods <= 0 or not math.isfinite(periods):
@@ -137,7 +137,7 @@ def _annualization_factor(periods: int | float, sqrt: bool = True) -> float:
     return math.sqrt(periods) if sqrt else float(periods)
 
 
-def _downside_deviation(series: pl.Series) -> float:
+def downside_risk(series: pl.Series) -> float:
     r"""Compute the downside semi-deviation of a returns series.
 
     Calculates the root-mean-square of all *negative* returns:
@@ -159,10 +159,10 @@ def _downside_deviation(series: pl.Series) -> float:
     Examples:
         >>> import polars as pl
         >>> s = pl.Series([0.05, -0.02, 0.03, -0.01, 0.0])
-        >>> round(_downside_deviation(s), 10)
+        >>> round(downside_risk(s), 10)
         0.01
 
-        >>> _downside_deviation(pl.Series([0.1, 0.2, 0.3]))
+        >>> downside_risk(pl.Series([0.1, 0.2, 0.3]))
         0.0
     """
     downside_sum = float(((series.filter(series < 0)) ** 2).sum())

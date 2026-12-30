@@ -19,8 +19,8 @@ import polars as pl
 
 from .._periods import resolve_periods, returns_per_year
 from ..exceptions import NoBenchmarkError
-from ._core import _mean, _std_is_negligible, columnwise_stat
-from ._internals import _comp_return, _track_record
+from ._core import columnwise_stat, series_mean, std_is_negligible
+from ._internals import compounded_return, track_record
 
 if TYPE_CHECKING:
     from ..data import Data
@@ -36,7 +36,7 @@ def _varies(values: np.ndarray) -> bool:
         >>> _varies(np.array([0.01, 0.02])), _varies(np.full(400, 0.001)), _varies(np.array([0.01]))
         (True, False, False)
     """
-    return len(values) > 1 and not _std_is_negligible(float(np.std(values, ddof=1)), float(np.mean(values)))
+    return len(values) > 1 and not std_is_negligible(float(np.std(values, ddof=1)), float(np.mean(values)))
 
 
 def _beta(strategy: np.ndarray, benchmark: np.ndarray) -> float:
@@ -61,7 +61,7 @@ def _beta(strategy: np.ndarray, benchmark: np.ndarray) -> float:
 # ── Benchmark & factor mixin ─────────────────────────────────────────────────
 
 
-class _BenchmarkStatsMixin:
+class BenchmarkStatsMixin:
     """Mixin providing benchmark-relative and factor analytics.
 
     Covers R-squared, information ratio, the CAPM Greeks (alpha/beta) and the
@@ -153,9 +153,9 @@ class _BenchmarkStatsMixin:
         valid_pairs = pl.DataFrame({"strategy": series, "benchmark": all_series[benchmark_col]}).drop_nulls()
         active = valid_pairs["strategy"] - valid_pairs["benchmark"]
 
-        mean_f = _mean(active)
+        mean_f = series_mean(active)
         std_val = cast(float | None, active.std())
-        if _std_is_negligible(std_val, mean_f):
+        if std_is_negligible(std_val, mean_f):
             return 0.0 if mean_f == 0.0 else float("nan")
 
         ir = mean_f / cast(float, std_val)
@@ -261,8 +261,8 @@ class _BenchmarkStatsMixin:
         if np.isnan(beta) or beta == 0:
             return float("nan")
 
-        n = len(_track_record(series))
-        nav_final = 1.0 + _comp_return(series)
+        n = len(track_record(series))
+        nav_final = 1.0 + compounded_return(series)
         if nav_final <= 0:
             return float("nan")
         cagr = float(nav_final ** (ppy / n) - 1.0)

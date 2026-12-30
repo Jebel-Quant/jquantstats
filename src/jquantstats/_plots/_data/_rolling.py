@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from .._render import Figure
 
 
-class _RollingPlotsMixin:
+class RollingPlotsMixin:
     """Rolling-window metric plots for :class:`DataPlots`."""
 
     __slots__ = ()

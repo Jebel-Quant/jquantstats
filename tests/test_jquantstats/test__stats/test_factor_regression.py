@@ -9,7 +9,7 @@ import polars as pl
 import pytest
 
 from jquantstats import Data
-from jquantstats._stats._factor import _ols
+from jquantstats._stats._factor import ols
 
 N = 400
 BETAS = np.array([1.1, -0.4, 0.3])
@@ -130,7 +130,7 @@ def test_exact_fit_has_nan_tstats(data, factors):
 def test_ols_constant_dependent_variable():
     """A constant y has no variance to explain, so R² is NaN."""
     x = np.random.default_rng(2).normal(size=(20, 1))
-    coef, _, r2, adj_r2 = _ols(np.full(20, 0.01), x)
+    coef, _, r2, adj_r2 = ols(np.full(20, 0.01), x)
     assert coef[1] == pytest.approx(0.0, abs=1e-12)
     assert np.isnan(r2)
     assert np.isnan(adj_r2)

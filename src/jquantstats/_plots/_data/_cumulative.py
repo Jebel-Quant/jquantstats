@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from .._render import Figure
 
 
-class _CumulativePlotsMixin:
+class CumulativePlotsMixin:
     """Cumulative-return and equity-curve plots for :class:`DataPlots`.
 
     Every method here accepts a ``backend`` keyword selecting the renderer, and

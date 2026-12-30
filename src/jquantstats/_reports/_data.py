@@ -15,20 +15,20 @@ if TYPE_CHECKING:
 from .._compounding import check_compoundable
 from .._periods import resolve_periods, returns_per_year
 from .._plots._backend import plot_backend
-from ._formatting import _are_midnights, _date_text, _env
+from ._formatting import are_midnights, date_text, env
 from ._html import (
-    _drawdowns_section_html,
-    _metrics_table_html,
-    _try_plotly_div,
+    drawdowns_section_html,
+    metrics_table_html,
+    try_plotly_div,
 )
 from ._metrics import (
-    _add_drawdown_rows,
-    _add_full_mode_rows,
-    _add_overview_rows,
-    _add_recent_returns_rows,
-    _add_risk_adjusted_rows,
-    _add_trading_rows,
-    _build_metrics_df,
+    add_drawdown_rows,
+    add_full_mode_rows,
+    add_overview_rows,
+    add_recent_returns_rows,
+    add_risk_adjusted_rows,
+    add_trading_rows,
+    build_metrics_df,
 )
 
 
@@ -132,18 +132,18 @@ class Reports:
             has_dates = all_df[date_col].dtype.is_temporal()
             check_compoundable(all_df, asset_cols)
 
-        _add_overview_rows(rows, s, ppy)
-        _add_risk_adjusted_rows(rows, excess, ppy)
-        _add_drawdown_rows(rows, s, rf)
-        _add_trading_rows(rows, s)
+        add_overview_rows(rows, s, ppy)
+        add_risk_adjusted_rows(rows, excess, ppy)
+        add_drawdown_rows(rows, s, rf)
+        add_trading_rows(rows, s)
 
         if has_dates and date_col is not None and all_df is not None:  # pragma: no branch
-            _add_recent_returns_rows(rows, all_df, date_col, asset_cols, annual, ppy, s)
+            add_recent_returns_rows(rows, all_df, date_col, asset_cols, annual, ppy, s)
 
         if is_full:
-            _add_full_mode_rows(rows, s, excess, rf, ppy, self._data, all_df, date_col, asset_cols)
+            add_full_mode_rows(rows, s, excess, rf, ppy, self._data, all_df, date_col, asset_cols)
 
-        return _build_metrics_df(rows)
+        return build_metrics_df(rows)
 
     def full(
         self,
@@ -172,20 +172,20 @@ class Reports:
         # ── Metrics ───────────────────────────────────────────────────────────
         metrics_df = self.metrics(mode="full", periods_per_year=periods_per_year, rf=rf)
         assets = [c for c in metrics_df.columns if c != "Metric"]
-        metrics_html = _metrics_table_html(metrics_df)
+        metrics_html = metrics_table_html(metrics_df)
 
         # ── Period info for header ────────────────────────────────────────────
         all_df: pl.DataFrame | None = getattr(self._data, "all", None)
         period_info, temporal_index = _report_period_info(all_df)
 
         # ── Drawdowns ─────────────────────────────────────────────────────────
-        drawdowns_html = _drawdowns_section_html(self._data, assets)
+        drawdowns_html = drawdowns_section_html(self._data, assets)
 
         # ── Charts ────────────────────────────────────────────────────────────
         plots = getattr(self._data, "plots", None)
         charts_html = _report_charts_html(plots, temporal_index, periods_per_year)
 
-        return _env.get_template("data_report.html").render(
+        return env.get_template("data_report.html").render(
             title=title,
             period_info=period_info,
             assets_str=", ".join(assets),
@@ -214,8 +214,8 @@ def _report_period_info(all_df: pl.DataFrame | None) -> tuple[str, bool]:
         temporal_index = all_df[date_col].dtype.is_temporal()
         if temporal_index:
             dates = all_df[date_col]
-            midnights = _are_midnights(dates)
-            start, end = _date_text(dates.min(), midnights), _date_text(dates.max(), midnights)
+            midnights = are_midnights(dates)
+            start, end = date_text(dates.min(), midnights), date_text(dates.max(), midnights)
             n = len(all_df)
             period_info = f"{start} → {end} | {n:,} observations"
     return period_info, temporal_index
@@ -261,7 +261,7 @@ def _report_charts_html(plots: Any, temporal_index: bool, periods_per_year: int 
         # The report embeds Plotly JSON and links plotly.js, so its charts must be
         # Plotly figures no matter what `set_plot_backend` has been told. Without
         # this, a matplotlib default would leave every chart silently blank:
-        # `_try_plotly_div` only logs the resulting failure and returns "".
+        # `try_plotly_div` only logs the resulting failure and returns "".
         with plot_backend("plotly"):
             chart_parts = _collect_chart_divs(plots, _chart_methods, _calendar_charts, temporal_index)
 
@@ -293,7 +293,7 @@ def _collect_chart_divs(
         fn = getattr(plots, method, None)
         if fn is None:
             continue
-        div = _try_plotly_div(fn(**kwargs), include_cdn=not chart_parts)
-        if div:  # pragma: no branch — _try_plotly_div only returns falsy on render failure
+        div = try_plotly_div(fn(**kwargs), include_cdn=not chart_parts)
+        if div:  # pragma: no branch — try_plotly_div only returns falsy on render failure
             chart_parts.append(f'<div style="margin-bottom:24px">{div}</div>')
     return chart_parts

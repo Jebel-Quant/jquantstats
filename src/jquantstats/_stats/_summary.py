@@ -18,16 +18,16 @@ if TYPE_CHECKING:
     from ..data import Data
 
 
-class _SummaryStatsMixin:
+class SummaryStatsMixin:
     """Mixin providing the `summary` table and `annual_breakdown`.
 
     Cross-mixin dependencies:
-        - _BasicStatsMixin: avg_return, avg_win, avg_loss, win_rate, profit_factor,
+        - BasicStatsMixin: avg_return, avg_win, avg_loss, win_rate, profit_factor,
           payoff_ratio, best, worst, volatility, skew, kurtosis, value_at_risk,
           conditional_value_at_risk
-        - _RiskStatsMixin: sharpe
-        - _DrawdownMixin: max_drawdown
-        - _ReportingStatsMixin: monthly_win_rate, avg_drawdown,
+        - RiskStatsMixin: sharpe
+        - DrawdownMixin: max_drawdown
+        - ReportingStatsMixin: monthly_win_rate, avg_drawdown,
           max_drawdown_duration, calmar, recovery_factor
     """
 
@@ -40,64 +40,64 @@ class _SummaryStatsMixin:
         data: DataLike
 
         def avg_return(self) -> dict[str, float]:
-            """Defined on _BasicStatsMixin."""
+            """Defined on BasicStatsMixin."""
 
         def avg_win(self) -> dict[str, float]:
-            """Defined on _BasicStatsMixin."""
+            """Defined on BasicStatsMixin."""
 
         def avg_loss(self) -> dict[str, float]:
-            """Defined on _BasicStatsMixin."""
+            """Defined on BasicStatsMixin."""
 
         def win_rate(self) -> dict[str, float]:
-            """Defined on _BasicStatsMixin."""
+            """Defined on BasicStatsMixin."""
 
         def profit_factor(self) -> dict[str, float]:
-            """Defined on _BasicStatsMixin."""
+            """Defined on BasicStatsMixin."""
 
         def payoff_ratio(self) -> dict[str, float]:
-            """Defined on _BasicStatsMixin."""
+            """Defined on BasicStatsMixin."""
 
         def best(self) -> dict[str, float | None]:
-            """Defined on _BasicStatsMixin."""
+            """Defined on BasicStatsMixin."""
 
         def worst(self) -> dict[str, float | None]:
-            """Defined on _BasicStatsMixin."""
+            """Defined on BasicStatsMixin."""
 
         def volatility(self, *, annualize: bool = True) -> dict[str, float]:
-            """Defined on _BasicStatsMixin."""
+            """Defined on BasicStatsMixin."""
 
         def sharpe(self, *, periods: float | None = None) -> dict[str, float]:
-            """Defined on _RiskStatsMixin."""
+            """Defined on RiskStatsMixin."""
 
         def skew(self) -> dict[str, int | float | None]:
-            """Defined on _BasicStatsMixin."""
+            """Defined on BasicStatsMixin."""
 
         def kurtosis(self) -> dict[str, int | float | None]:
-            """Defined on _BasicStatsMixin."""
+            """Defined on BasicStatsMixin."""
 
         def value_at_risk(self) -> dict[str, float]:
-            """Defined on _BasicStatsMixin."""
+            """Defined on BasicStatsMixin."""
 
         def conditional_value_at_risk(self) -> dict[str, float]:
-            """Defined on _BasicStatsMixin."""
+            """Defined on BasicStatsMixin."""
 
         def max_drawdown(self) -> dict[str, float]:
-            """Defined on _DrawdownMixin."""
+            """Defined on DrawdownMixin."""
 
         def monthly_win_rate(self) -> dict[str, float]:
-            """Defined on _ReportingStatsMixin."""
+            """Defined on ReportingStatsMixin."""
 
         def avg_drawdown(self) -> dict[str, float]:
-            """Defined on _ReportingStatsMixin."""
+            """Defined on ReportingStatsMixin."""
 
         def max_drawdown_duration(self) -> dict[str, float | int | None]:
-            """Defined on _ReportingStatsMixin."""
+            """Defined on ReportingStatsMixin."""
 
         def calmar(self, *, periods: float | None = None) -> dict[str, float]:
-            """Defined on _ReportingStatsMixin."""
+            """Defined on ReportingStatsMixin."""
 
         def recovery_factor(self) -> dict[str, float]:
-            """Defined on _ReportingStatsMixin."""
+            """Defined on ReportingStatsMixin."""
 
     def annual_breakdown(self) -> pl.DataFrame:
         """Summary statistics broken down by calendar year.

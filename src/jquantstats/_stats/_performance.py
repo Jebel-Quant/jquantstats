@@ -24,8 +24,8 @@ import polars as pl
 from scipy.stats import norm
 
 from .._periods import resolve_periods, returns_per_year
-from ._core import _mean, _std_is_negligible, _to_float, columnwise_stat
-from ._internals import _annualization_factor, _downside_deviation
+from ._core import columnwise_stat, series_mean, std_is_negligible, to_float
+from ._internals import annualization_factor, downside_risk
 
 if TYPE_CHECKING:
     from ..data import Data
@@ -53,7 +53,7 @@ def _sharpe_moments(series: pl.Series) -> tuple[float, int, float, float] | None
     kurt_val = series.kurtosis(bias=False)
     if std_val is None or std_val == 0 or skew_val is None or kurt_val is None:
         return None
-    return _mean(series) / std_val, series.count(), float(skew_val), float(kurt_val) + 3
+    return series_mean(series) / std_val, series.count(), float(skew_val), float(kurt_val) + 3
 
 
 def _sharpe_se_numerator(sr: float, skew: float, raw_kurt: float) -> float:
@@ -70,7 +70,7 @@ def _sharpe_se_numerator(sr: float, skew: float, raw_kurt: float) -> float:
     return 1 - skew * sr + ((raw_kurt - 1) / 4) * sr**2
 
 
-def _expected_max_sharpe(n_trials: int, trials_sharpe_variance: float) -> float:
+def expected_max_sharpe(n_trials: int, trials_sharpe_variance: float) -> float:
     """Return the expected maximum Sharpe ratio across *n_trials* trials whose true Sharpe ratio is zero.
 
     This is ``SR₀`` of Bailey & López de Prado (2014), eq. (3).
@@ -90,7 +90,7 @@ def _expected_max_sharpe(n_trials: int, trials_sharpe_variance: float) -> float:
     return float(np.sqrt(trials_sharpe_variance) * z)
 
 
-def _deflated_sharpe_from_moments(
+def deflated_sharpe_from_moments(
     sr: float, n: int, skew: float, raw_kurt: float, n_trials: int, trials_sharpe_variance: float
 ) -> float:
     """Return the deflated Sharpe ratio from per-period moments.
@@ -110,11 +110,11 @@ def _deflated_sharpe_from_moments(
     numerator = _sharpe_se_numerator(sr, skew, raw_kurt)
     if numerator <= 0:
         return float("nan")  # indeterminate: non-positive estimator variance
-    sr0 = _expected_max_sharpe(n_trials, trials_sharpe_variance)
+    sr0 = expected_max_sharpe(n_trials, trials_sharpe_variance)
     return float(norm.cdf((sr - sr0) * np.sqrt(n - 1) / np.sqrt(numerator)))
 
 
-def _min_track_record_length_from_moments(
+def min_track_record_length_from_moments(
     sr: float, skew: float, raw_kurt: float, target_sr: float, confidence: float
 ) -> float:
     """Return the minimum track record length (in observations) from per-period moments.
@@ -141,19 +141,19 @@ def _min_track_record_length_from_moments(
 # ── Risk statistics mixin ────────────────────────────────────────────────────
 
 
-class _RiskStatsMixin:
+class RiskStatsMixin:
     """Mixin providing risk-adjusted return ratios.
 
     Covers: Sharpe ratio, Sortino ratio, Omega, adjusted Sortino, and the
     probabilistic / smart variants of each.
 
     Cross-mixin dependencies:
-        - _BasicStatsMixin: geometric_mean, autocorr_penalty
+        - BasicStatsMixin: geometric_mean, autocorr_penalty
 
     Sibling mixins split out of this one, both composed into the same ``Stats``
     class so the public API is unchanged:
-        - _ConcentrationStatsMixin: hhi_positive, hhi_negative
-        - _BenchmarkStatsMixin: r_squared, information_ratio, greeks, treynor_ratio
+        - ConcentrationStatsMixin: hhi_positive, hhi_negative
+        - BenchmarkStatsMixin: r_squared, information_ratio, greeks, treynor_ratio
     """
 
     _data: Data
@@ -165,10 +165,10 @@ class _RiskStatsMixin:
         data: DataLike
 
         def autocorr_penalty(self) -> dict[str, float]:
-            """Defined on _BasicStatsMixin."""
+            """Defined on BasicStatsMixin."""
 
         def geometric_mean(self) -> dict[str, float]:
-            """Defined on _BasicStatsMixin."""
+            """Defined on BasicStatsMixin."""
 
     # ── Sharpe & Sortino ──────────────────────────────────────────────────────
 
@@ -195,11 +195,11 @@ class _RiskStatsMixin:
         mean_val = series.mean()
         mean_f = cast(float, mean_val) if mean_val is not None else 0.0
 
-        if _std_is_negligible(std_val, mean_f):
+        if std_is_negligible(std_val, mean_f):
             return float("nan")
 
         res = mean_f / cast(float, std_val)
-        return float(res * _annualization_factor(periods))
+        return float(res * annualization_factor(periods))
 
     @columnwise_stat
     def sharpe_variance(self, series: pl.Series, periods: int | float | None = None) -> float:
@@ -241,7 +241,7 @@ class _RiskStatsMixin:
         if numerator <= 0:
             return float("nan")  # indeterminate: non-positive estimator variance
         # Annualize by scaling with the number of periods
-        return float(numerator / (n - 1) * _annualization_factor(periods, sqrt=False))
+        return float(numerator / (n - 1) * annualization_factor(periods, sqrt=False))
 
     @columnwise_stat
     def probabilistic_sharpe_ratio(self, series: pl.Series) -> float:
@@ -279,7 +279,7 @@ class _RiskStatsMixin:
         if moments is None:
             return float("nan")  # indeterminate: zero/missing std or missing moments
         # A single trial involves no selection, so the threshold Sharpe ratio is zero.
-        return _deflated_sharpe_from_moments(*moments, n_trials=1, trials_sharpe_variance=0.0)
+        return deflated_sharpe_from_moments(*moments, n_trials=1, trials_sharpe_variance=0.0)
 
     @columnwise_stat
     def deflated_sharpe_ratio(
@@ -354,8 +354,8 @@ class _RiskStatsMixin:
         if trials_sharpe_variance is None:
             per_period_variance = 1 / (n - 1)
         else:
-            per_period_variance = trials_sharpe_variance / _annualization_factor(periods, sqrt=False)
-        return _deflated_sharpe_from_moments(sr, n, skew, raw_kurt, n_trials, per_period_variance)
+            per_period_variance = trials_sharpe_variance / annualization_factor(periods, sqrt=False)
+        return deflated_sharpe_from_moments(sr, n, skew, raw_kurt, n_trials, per_period_variance)
 
     @columnwise_stat
     def min_track_record_length(
@@ -413,8 +413,8 @@ class _RiskStatsMixin:
         if moments is None:
             return float("nan")  # indeterminate: zero/missing std or missing moments
         sr, _, skew, raw_kurt = moments
-        target_sr = target_sharpe / _annualization_factor(periods)
-        return _min_track_record_length_from_moments(sr, skew, raw_kurt, target_sr, confidence)
+        target_sr = target_sharpe / annualization_factor(periods)
+        return min_track_record_length_from_moments(sr, skew, raw_kurt, target_sr, confidence)
 
     @columnwise_stat
     def sortino(self, series: pl.Series, periods: int | float | None = None) -> float:
@@ -437,8 +437,8 @@ class _RiskStatsMixin:
             are zero.
         """
         periods = resolve_periods(periods, returns_per_year(self._data._periods_per_year, series))
-        downside_deviation = _downside_deviation(series)
-        mean_f = _mean(series)
+        downside_deviation = downside_risk(series)
+        mean_f = series_mean(series)
         if downside_deviation == 0.0:
             if mean_f > 0:
                 return float("inf")
@@ -447,7 +447,7 @@ class _RiskStatsMixin:
             else:
                 return float("nan")  # indeterminate: zero mean and zero downside deviation
         ratio = mean_f / downside_deviation
-        return float(ratio * _annualization_factor(periods))
+        return float(ratio * annualization_factor(periods))
 
     @columnwise_stat
     def omega(
@@ -554,8 +554,8 @@ class _RiskStatsMixin:
             missing, or the estimated variance is non-positive.
         """
         resolve_periods(periods, self._data._periods_per_year)  # has no effect, but a wrong value is still a mistake
-        downside_deviation = _downside_deviation(series)
-        mean_f = _mean(series)
+        downside_deviation = downside_risk(series)
+        mean_f = series_mean(series)
         if downside_deviation == 0.0:
             return float("nan")  # indeterminate: zero downside deviation
         base = float(mean_f / downside_deviation)
@@ -583,8 +583,8 @@ class _RiskStatsMixin:
             missing, or the estimated variance is non-positive.
         """
         resolve_periods(periods, self._data._periods_per_year)  # has no effect, but a wrong value is still a mistake
-        downside_deviation = _downside_deviation(series)
-        mean_f = _mean(series)
+        downside_deviation = downside_risk(series)
+        mean_f = series_mean(series)
         if downside_deviation == 0.0:
             return float("nan")  # indeterminate: zero downside deviation
         base = float(mean_f / downside_deviation) / np.sqrt(2)
@@ -622,7 +622,7 @@ class _RiskStatsMixin:
 
         def _sharpe_base(s: pl.Series) -> float:
             """Return the per-period Sharpe ratio (mean / std, ddof=1) of *s*."""
-            mean_val = _mean(s)
+            mean_val = series_mean(s)
             std_val = cast(float, s.std(ddof=1))
             if not std_val or std_val == 0:
                 return float("nan")
@@ -630,11 +630,11 @@ class _RiskStatsMixin:
 
         def _sortino_base(s: pl.Series) -> float:
             """Return the per-period Sortino ratio (mean / downside_dev) of *s*."""
-            downside_sum = _to_float((s.filter(s < 0) ** 2).sum())
+            downside_sum = to_float((s.filter(s < 0) ** 2).sum())
             downside_dev = float(np.sqrt(downside_sum / s.count()))
             if downside_dev == 0.0:
                 return float("nan")
-            return _mean(s) / downside_dev
+            return series_mean(s) / downside_dev
 
         _builtin: dict[str, Callable[[pl.Series], float]] = {
             "sharpe": _sharpe_base,
@@ -655,7 +655,7 @@ class _RiskStatsMixin:
             if np.isnan(base_val):
                 result[col] = float("nan")
             else:
-                result[col] = _RiskStatsMixin._probabilistic_ratio_from_base(base_val, series)
+                result[col] = RiskStatsMixin._probabilistic_ratio_from_base(base_val, series)
         return result
 
     def smart_sharpe(self, periods: int | float | None = None) -> dict[str, float]:

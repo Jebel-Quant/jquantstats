@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from .._render import Figure
 
 
-class _MonteCarloPlotsMixin:
+class MonteCarloPlotsMixin:
     """Monte Carlo simulation plots for :class:`DataPlots`."""
 
     __slots__ = ()

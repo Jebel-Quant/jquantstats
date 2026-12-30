@@ -11,51 +11,51 @@ import pytest
 from polars.testing import assert_frame_equal
 
 from jquantstats import Data
-from jquantstats._reports._formatting import _env, _fmt, _is_finite
+from jquantstats._reports._formatting import env, format_value, is_finite
 from jquantstats._reports._html import (
-    _drawdowns_section_html,
-    _metrics_table_html,
-    _try_plotly_div,
+    drawdowns_section_html,
+    metrics_table_html,
+    try_plotly_div,
 )
 from jquantstats._reports._metrics import (
-    _add_drawdown_rows,
-    _add_full_mode_rows,
-    _add_overview_rows,
-    _add_recent_returns_rows,
-    _add_risk_adjusted_rows,
-    _add_trading_rows,
-    _build_metrics_df,
-    _cagr_since,
-    _comp_since,
-    _cutoff_months,
-    _pct,
-    _safe,
+    add_drawdown_rows,
+    add_full_mode_rows,
+    add_overview_rows,
+    add_recent_returns_rows,
+    add_risk_adjusted_rows,
+    add_trading_rows,
+    build_metrics_df,
+    cagr_since,
+    comp_since,
+    cutoff_months,
+    pct,
+    safe,
 )
 from jquantstats.exceptions import NoBenchmarkError
 
 # ── Module-level helper unit tests ────────────────────────────────────────────
 
 
-# ── _cutoff_months ────────────────────────────────────────────────────────────
+# ── cutoff_months ────────────────────────────────────────────────────────────
 
 
 def test_cutoff_months_basic():
     """Subtracting months stays in same year."""
     today = date(2024, 6, 15)
-    assert _cutoff_months(today, 3) == date(2024, 3, 15)
+    assert cutoff_months(today, 3) == date(2024, 3, 15)
 
 
 def test_cutoff_months_crosses_year_boundary():
     """Subtracting months crossing year boundary wraps correctly."""
     today = date(2024, 2, 10)
-    assert _cutoff_months(today, 3) == date(2023, 11, 10)
+    assert cutoff_months(today, 3) == date(2023, 11, 10)
 
 
 def test_cutoff_months_clamps_to_month_end():
     """Day is clamped when target month has fewer days."""
     today = date(2024, 3, 31)
     # 1 month back is Feb 2024 which has only 29 days
-    assert _cutoff_months(today, 1) == date(2024, 2, 29)
+    assert cutoff_months(today, 1) == date(2024, 2, 29)
 
 
 # ── _add_*_rows helpers ───────────────────────────────────────────────────────
@@ -74,16 +74,16 @@ def _make_stub_stats(**method_returns: dict) -> object:
 
 
 def test_add_overview_rows_appends_three_rows():
-    """_add_overview_rows appends exactly three labelled rows."""
+    """add_overview_rows appends exactly three labelled rows."""
     s = _make_stub_stats(exposure={}, comp={}, cagr={})
     rows: list = []
-    _add_overview_rows(rows, s, 252.0)
+    add_overview_rows(rows, s, 252.0)
     labels = [r[0] for r in rows]
     assert labels == ["Time in Market", "Cumulative Return", "CAGR"]
 
 
 def test_add_risk_adjusted_rows_appends_five_rows():
-    """_add_risk_adjusted_rows appends exactly five labelled rows."""
+    """add_risk_adjusted_rows appends exactly five labelled rows."""
     s = _make_stub_stats(
         sharpe={},
         probabilistic_sharpe_ratio={},
@@ -92,13 +92,13 @@ def test_add_risk_adjusted_rows_appends_five_rows():
         omega={},
     )
     rows: list = []
-    _add_risk_adjusted_rows(rows, s, 252.0)
+    add_risk_adjusted_rows(rows, s, 252.0)
     labels = [r[0] for r in rows]
     assert labels == ["Sharpe", "Prob. Sharpe Ratio", "Sortino", "Sortino / √2", "Omega"]
 
 
 def test_add_drawdown_rows_appends_six_rows():
-    """_add_drawdown_rows appends exactly six labelled rows."""
+    """add_drawdown_rows appends exactly six labelled rows."""
     s = _make_stub_stats(
         max_drawdown={},
         max_drawdown_duration={},
@@ -108,7 +108,7 @@ def test_add_drawdown_rows_appends_six_rows():
         serenity_index={},
     )
     rows: list = []
-    _add_drawdown_rows(rows, s, 0.0)
+    add_drawdown_rows(rows, s, 0.0)
     labels = [r[0] for r in rows]
     assert labels == [
         "Max Drawdown",
@@ -121,7 +121,7 @@ def test_add_drawdown_rows_appends_six_rows():
 
 
 def test_add_trading_rows_appends_nine_rows():
-    """_add_trading_rows appends exactly nine labelled rows."""
+    """add_trading_rows appends exactly nine labelled rows."""
     s = _make_stub_stats(
         gain_to_pain_ratio={},
         payoff_ratio={},
@@ -133,7 +133,7 @@ def test_add_trading_rows_appends_nine_rows():
         outlier_loss_ratio={},
     )
     rows: list = []
-    _add_trading_rows(rows, s)
+    add_trading_rows(rows, s)
     labels = [r[0] for r in rows]
     assert labels == [
         "Gain/Pain Ratio",
@@ -149,24 +149,24 @@ def test_add_trading_rows_appends_nine_rows():
 
 
 def test_add_recent_returns_rows_appends_eight_rows():
-    """_add_recent_returns_rows appends exactly eight labelled rows."""
+    """add_recent_returns_rows appends exactly eight labelled rows."""
     df = pl.DataFrame({"Date": [date(2023, 1, d) for d in range(1, 6)], "ret": [0.01] * 5}).with_columns(
         pl.col("Date").cast(pl.Date)
     )
     s = _make_stub_stats(cagr={"ret": 0.05})
     rows: list = []
-    _add_recent_returns_rows(rows, df, "Date", ["ret"], {"ret": 252.0}, 252.0, s)
+    add_recent_returns_rows(rows, df, "Date", ["ret"], {"ret": 252.0}, 252.0, s)
     labels = [r[0] for r in rows]
     assert labels == ["MTD", "3M", "6M", "YTD", "1Y", "3Y (ann.)", "5Y (ann.)", "All-time (ann.)"]
 
 
-# ── _build_metrics_df ─────────────────────────────────────────────────────────
+# ── build_metrics_df ─────────────────────────────────────────────────────────
 
 
 def test_build_metrics_df_basic():
-    """_build_metrics_df builds a DataFrame with a Metric column."""
+    """build_metrics_df builds a DataFrame with a Metric column."""
     rows = [("Sharpe", {"AAPL": 1.5}), ("Sortino", {"AAPL": 2.0})]
-    df = _build_metrics_df(rows)
+    df = build_metrics_df(rows)
     assert "Metric" in df.columns
     assert "AAPL" in df.columns
     assert df["Metric"].to_list() == ["Sharpe", "Sortino"]
@@ -175,60 +175,60 @@ def test_build_metrics_df_basic():
 def test_build_metrics_df_preserves_asset_order():
     """Assets appear in the order they are first encountered."""
     rows = [("A", {"X": 1.0, "Y": 2.0}), ("B", {"Y": 3.0, "Z": 4.0})]
-    df = _build_metrics_df(rows)
+    df = build_metrics_df(rows)
     assert df.columns == ["Metric", "X", "Y", "Z"]
 
 
 def test_build_metrics_df_missing_asset_is_none():
     """Assets absent from a row map to None in that row."""
     rows = [("A", {"X": 1.0}), ("B", {"Y": 2.0})]
-    df = _build_metrics_df(rows)
+    df = build_metrics_df(rows)
     assert df.filter(pl.col("Metric") == "A")["Y"][0] is None
 
 
 def test_is_finite_accepts_int():
     """Integer values are finite."""
-    assert _is_finite(1)
+    assert is_finite(1)
 
 
 def test_is_finite_accepts_float():
     """Normal float values are finite."""
-    assert _is_finite(0.5)
+    assert is_finite(0.5)
 
 
 def test_is_finite_rejects_nan():
     """NaN is not finite."""
-    assert not _is_finite(float("nan"))
+    assert not is_finite(float("nan"))
 
 
 def test_is_finite_rejects_inf():
     """Infinity is not finite."""
-    assert not _is_finite(float("inf"))
+    assert not is_finite(float("inf"))
 
 
 def test_is_finite_rejects_non_numeric():
     """Non-numeric types are not finite."""
-    assert not _is_finite("hello")
-    assert not _is_finite(None)
+    assert not is_finite("hello")
+    assert not is_finite(None)
 
 
 def test_fmt_returns_na_for_nan():
     """Non-finite values produce 'N/A'."""
-    assert _fmt(float("nan")) == "N/A"
-    assert _fmt(float("inf")) == "N/A"
-    assert _fmt("text") == "N/A"
+    assert format_value(float("nan")) == "N/A"
+    assert format_value(float("inf")) == "N/A"
+    assert format_value("text") == "N/A"
 
 
 def test_fmt_formats_finite_value():
     """Finite values are formatted with the given format string."""
-    assert _fmt(1.2345) == "1.2345"
-    assert _fmt(0.5, ".2%", "") == "50.00%"
-    assert _fmt(7.0, ".1f", "x") == "7.0x"
+    assert format_value(1.2345) == "1.2345"
+    assert format_value(0.5, ".2%", "") == "50.00%"
+    assert format_value(7.0, ".1f", "x") == "7.0x"
 
 
 def test_pct_multiplies_finite_values():
-    """_pct multiplies finite values by 100."""
-    result = _pct({"a": 0.1, "b": float("nan")})
+    """Pct multiplies finite values by 100."""
+    result = pct({"a": 0.1, "b": float("nan")})
     assert result["a"] == pytest.approx(10.0)
     assert math.isnan(result["b"])
 
@@ -237,14 +237,14 @@ def test_comp_since_empty_window():
     """Empty window after filtering returns nan."""
     df = pl.DataFrame({"Date": [date(2023, 1, 1)], "ret": [0.01]}).with_columns(pl.col("Date").cast(pl.Date))
     # cutoff beyond the data range → empty filter
-    result = _comp_since(df, "Date", ["ret"], date(2025, 1, 1))
+    result = comp_since(df, "Date", ["ret"], date(2025, 1, 1))
     assert math.isnan(result["ret"])
 
 
 def test_cagr_since_single_observation():
     """Fewer than 2 observations returns nan."""
     df = pl.DataFrame({"Date": [date(2023, 1, 1)], "ret": [0.01]}).with_columns(pl.col("Date").cast(pl.Date))
-    result = _cagr_since(df, "Date", ["ret"], date(2023, 1, 1), {"ret": 252})
+    result = cagr_since(df, "Date", ["ret"], date(2023, 1, 1), {"ret": 252})
     assert math.isnan(result["ret"])
 
 
@@ -258,14 +258,14 @@ def test_cagr_since_negative_total_return_is_negative():
     daily = 0.5 ** (1.0 / n) - 1.0  # compounds to exactly -50% over n periods
     days = [date(2023, 1, 1) + timedelta(days=i) for i in range(n)]
     df = pl.DataFrame({"Date": days, "ret": [daily] * n})
-    result = _cagr_since(df, "Date", ["ret"], date(2023, 1, 1), {"ret": 252})
+    result = cagr_since(df, "Date", ["ret"], date(2023, 1, 1), {"ret": 252})
     assert result["ret"] == pytest.approx(-0.5)
 
 
 def test_metrics_table_html_contains_table_tag():
-    """_metrics_table_html returns an HTML table string."""
+    """metrics_table_html returns an HTML table string."""
     df = pl.DataFrame({"Metric": ["Sharpe", "Sortino"], "AAPL": [1.5, 2.0]})
-    html = _metrics_table_html(df)
+    html = metrics_table_html(df)
     assert "<table" in html
     assert "Sharpe" in html
     assert "Sortino" in html
@@ -274,42 +274,42 @@ def test_metrics_table_html_contains_table_tag():
 def test_metrics_table_html_section_headers():
     """Known metrics are grouped under their section headers."""
     df = pl.DataFrame({"Metric": ["Sharpe"], "A": [1.0]})
-    html = _metrics_table_html(df)
+    html = metrics_table_html(df)
     assert "Risk-Adjusted Ratios" in html
 
 
 def test_metrics_table_html_unrecognised_float_metric():
     """Metrics not in any section are still rendered as float cells."""
     df = pl.DataFrame({"Metric": ["Unknown Metric"], "A": [3.14]})
-    html = _metrics_table_html(df)
+    html = metrics_table_html(df)
     assert "Unknown Metric" in html
 
 
 def test_metrics_table_html_unrecognised_string_metric():
     """Metrics with string values in unrecognised rows are rendered as-is."""
     df = pl.DataFrame({"Metric": ["Label"], "A": ["some text"]})
-    html = _metrics_table_html(df)
+    html = metrics_table_html(df)
     assert "some text" in html
 
 
 def test_metrics_table_html_pct_metrics_not_double_multiplied():
     """Pre-multiplied percentage values must not be multiplied again by .2% format.
 
-    Values in _PCT_METRICS rows arrive pre-multiplied by 100 (via _pct()).
+    Values in _PCT_METRICS rows arrive pre-multiplied by 100 (via pct()).
     The HTML table must display e.g. 15.00% not 1500.00%.
     """
     # Simulate a pre-multiplied value of 15.0 (represents 15%)
     df = pl.DataFrame({"Metric": ["Max Drawdown"], "A": [-15.0]})
-    html = _metrics_table_html(df)
+    html = metrics_table_html(df)
     assert "-15.00%" in html
     assert "-1500" not in html
 
 
 def test_metrics_table_html_win_rate_pct_format():
     """Win Rate pre-multiplied value is formatted correctly as a percentage."""
-    # Win rate of 65% arrives as 65.0 after _pct()
+    # Win rate of 65% arrives as 65.0 after pct()
     df = pl.DataFrame({"Metric": ["Win Rate"], "A": [65.0]})
-    html = _metrics_table_html(df)
+    html = metrics_table_html(df)
     assert "65.00%" in html
     assert "6500" not in html
 
@@ -320,7 +320,7 @@ def test_drawdowns_section_html_no_stats_attr():
     class _NoStats:
         """Stub with no stats attribute."""
 
-    html = _drawdowns_section_html(_NoStats(), ["X"])
+    html = drawdowns_section_html(_NoStats(), ["X"])
     assert "No drawdown data available" in html
 
 
@@ -339,7 +339,7 @@ def test_drawdowns_section_html_stats_raises(caplog):
 
         stats = _BadStats()
 
-    html = _drawdowns_section_html(_FakeData(), ["X"])
+    html = drawdowns_section_html(_FakeData(), ["X"])
     assert "unavailable" in html
     assert "RuntimeError: boom" in caplog.text
 
@@ -359,21 +359,21 @@ def test_drawdowns_section_html_empty_dataframe():
 
         stats = _EmptyStats()
 
-    html = _drawdowns_section_html(_FakeData(), ["X"])
+    html = drawdowns_section_html(_FakeData(), ["X"])
     assert "No drawdown periods found" in html
 
 
 def test_drawdowns_section_html_with_real_data(data):
     """Renders an HTML table when real drawdown data is present."""
     assets = list(data.returns.columns)
-    html = _drawdowns_section_html(data, assets)
+    html = drawdowns_section_html(data, assets)
     assert "<table" in html
 
 
 def test_try_plotly_div_with_valid_figure():
     """Returns a non-empty HTML div for a valid Plotly figure."""
     fig = go.Figure(go.Scatter(x=[1, 2], y=[3, 4]))
-    result = _try_plotly_div(fig)
+    result = try_plotly_div(fig)
     assert isinstance(result, str)
     assert len(result) > 0
 
@@ -381,13 +381,13 @@ def test_try_plotly_div_with_valid_figure():
 def test_try_plotly_div_with_cdn():
     """include_cdn=True embeds the Plotly JS CDN script."""
     fig = go.Figure()
-    result = _try_plotly_div(fig, include_cdn=True)
+    result = try_plotly_div(fig, include_cdn=True)
     assert "plotly" in result.lower()
 
 
 def test_try_plotly_div_with_invalid_object(caplog):
     """Returns an empty string and logs the traceback when conversion fails."""
-    result = _try_plotly_div("not a figure")
+    result = try_plotly_div("not a figure")
     assert result == ""
     assert "Could not convert str to a chart" in caplog.text
     assert caplog.records[0].exc_info is not None
@@ -401,7 +401,7 @@ def test_safe_is_silent_when_a_metric_is_unavailable(caplog, error):
         """Raise the expected error."""
         raise error
 
-    assert _safe(metric) == {}
+    assert safe(metric) == {}
     assert not caplog.records
 
 
@@ -412,7 +412,7 @@ def test_safe_logs_unexpected_errors(caplog):
         """Simulate a genuine bug."""
         raise TypeError("boom")
 
-    assert _safe(broken_metric) == {}
+    assert safe(broken_metric) == {}
     (record,) = caplog.records
     assert record.levelno == logging.ERROR
     assert "broken_metric" in record.getMessage()
@@ -425,12 +425,12 @@ def test_full_metrics_table_logs_no_errors(request, caplog, fixture):
     df = request.getfixturevalue(fixture).reports.metrics(mode="full")
     assert not caplog.records
     monthly = df.filter(pl.col("Metric") == "Gain/Pain (1M)")
-    assert _is_finite(monthly["AAPL"].item())
+    assert is_finite(monthly["AAPL"].item())
 
 
 def test_data_report_template_structure():
     """The Data report template renders its landmarks and passes pre-rendered fragments through."""
-    html = _env.get_template("data_report.html").render(
+    html = env.get_template("data_report.html").render(
         title="My Report",
         period_info="2023 → 2024",
         assets_str="AAPL",
@@ -543,7 +543,7 @@ def test_metrics_rf_changes_exactly_the_ratio_rows(reports):
 
 def test_full_report_uses_rf(reports):
     """full() passes rf on to its metrics table."""
-    expected = _metrics_table_html(reports.metrics(mode="full", rf=0.05))
+    expected = metrics_table_html(reports.metrics(mode="full", rf=0.05))
     assert expected in reports.full(rf=0.05)
     assert expected not in reports.full()
 
@@ -772,7 +772,7 @@ def test_full_mode_unexpected_greeks_error_propagates(data):
 
     rows: list = []
     with pytest.raises(ValueError, match="boom"):
-        _add_full_mode_rows(
+        add_full_mode_rows(
             rows,
             _BoomStats(data.stats),
             data.stats,
@@ -816,7 +816,7 @@ def test_full_mode_unexpected_correlation_error_propagates(data):
     # greeks() succeeds on the real stats (benchmark present), so we only reach
     # the correlation block, where the RuntimeError must propagate.
     with pytest.raises(RuntimeError, match="boom"):
-        _add_full_mode_rows(
+        add_full_mode_rows(
             rows,
             data.stats,
             data.stats,
@@ -918,7 +918,7 @@ def test_avg_underwater_drawdown_row(data, reports):
     df = reports.metrics()
     value = df.filter(pl.col("Metric") == "Avg Underwater Drawdown")["AAPL"].item()
     assert value == pytest.approx(100 * data.stats.avg_drawdown()["AAPL"])
-    html = _metrics_table_html(df)
+    html = metrics_table_html(df)
     assert f'<td class="metric-name">Avg Underwater Drawdown</td><td class="metric-value">{value:.2f}%</td>' in html
 
 

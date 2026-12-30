@@ -43,12 +43,12 @@ DATE_COLUMN = "date"
 _YEAR_FIRST = r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}"
 
 
-def _is_text(dtype: pl.DataType) -> bool:
+def is_text(dtype: pl.DataType) -> bool:
     """Return whether *dtype* holds text, including categorical text."""
     return isinstance(dtype, pl.String | pl.Categorical | pl.Enum)
 
 
-def _text_to_dates(series: pl.Series) -> pl.Series | None:
+def text_to_dates(series: pl.Series) -> pl.Series | None:
     """Parse year-first text such as ``2023-12-31`` or ``2023/12/31 16:00``.
 
     Args:
@@ -78,7 +78,7 @@ def _looks_like_yyyymmdd(series: pl.Series) -> bool:
     return values.cast(pl.String).str.to_date("%Y%m%d", strict=False).null_count() == 0
 
 
-def _parse_date_column(frame: pl.DataFrame, frame_name: str, column: str) -> pl.DataFrame:
+def parse_date_column(frame: pl.DataFrame, frame_name: str, column: str) -> pl.DataFrame:
     """Make sure *column* holds real dates or plain row numbers.
 
     Text left as it is would be treated as an undated index, and every
@@ -97,8 +97,8 @@ def _parse_date_column(frame: pl.DataFrame, frame_name: str, column: str) -> pl.
             numbers that look like ``YYYYMMDD`` dates.
     """
     series = frame[column]
-    if _is_text(series.dtype) and series.null_count() < series.len():
-        parsed = _text_to_dates(series)
+    if is_text(series.dtype) and series.null_count() < series.len():
+        parsed = text_to_dates(series)
         if parsed is None:
             raise InvalidDateColumnError(frame_name, column, str(series.drop_nulls()[0]))
         return frame.with_columns(parsed.alias(column))
@@ -107,13 +107,13 @@ def _parse_date_column(frame: pl.DataFrame, frame_name: str, column: str) -> pl.
     return frame
 
 
-def _to_polars(df: NativeFrame) -> pl.DataFrame:
+def to_polars(df: NativeFrame) -> pl.DataFrame:
     """Convert any narwhals-compatible DataFrame to a polars DataFrame, with NaN as null."""
     frame = df if isinstance(df, pl.DataFrame) else nw.from_native(df, eager_only=True).to_polars()
-    return _nan_to_null(frame)
+    return nan_to_null(frame)
 
 
-def _nan_to_null(frame: pl.DataFrame) -> pl.DataFrame:
+def nan_to_null(frame: pl.DataFrame) -> pl.DataFrame:
     """Turn every NaN into null, so that NaN counts as a missing value.
 
     Polars sorts NaN above all numbers and carries it through cumulative
@@ -122,12 +122,12 @@ def _nan_to_null(frame: pl.DataFrame) -> pl.DataFrame:
     return frame.with_columns(cs.float().fill_nan(None))
 
 
-def _value_columns(dframe: pl.DataFrame, date_col: str) -> list[str]:
+def value_columns(dframe: pl.DataFrame, date_col: str) -> list[str]:
     """Return every column of *dframe* except the date column."""
     return [c for c in dframe.columns if c != date_col]
 
 
-def _reject_non_numeric_columns(frame: pl.DataFrame, frame_name: str, date_col: str) -> None:
+def reject_non_numeric_columns(frame: pl.DataFrame, frame_name: str, date_col: str) -> None:
     """Require every column except the dates to be numeric.
 
     A column without any value has no type, and is accepted.
@@ -140,7 +140,7 @@ def _reject_non_numeric_columns(frame: pl.DataFrame, frame_name: str, date_col: 
     Raises:
         NonNumericColumnError: If there is another column.
     """
-    for column in _value_columns(frame, date_col):
+    for column in value_columns(frame, date_col):
         dtype = frame.schema[column]
         if not dtype.is_numeric() and dtype != pl.Null:
             raise NonNumericColumnError(frame_name, column, dtype)
@@ -152,7 +152,7 @@ def _columns_with_nulls(dframe: pl.DataFrame, value_cols: list[str]) -> list[str
     return [col for col, count in zip(value_cols, null_counts, strict=False) if count > 0]
 
 
-def _apply_null_strategy(
+def apply_null_strategy(
     dframe: pl.DataFrame,
     date_col: str,
     frame_name: str,
@@ -189,7 +189,7 @@ def _apply_null_strategy(
     if null_strategy is None:
         return dframe
 
-    value_cols = _value_columns(dframe, date_col)
+    value_cols = value_columns(dframe, date_col)
     cols_with_nulls = _columns_with_nulls(dframe, value_cols)
 
     if not cols_with_nulls:
@@ -277,7 +277,7 @@ def interpolate(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns(pl.int_range(0, df.height).alias(tmp_col)).select(out)
 
 
-def _subtract_risk_free(dframe: pl.DataFrame, rf: float | pl.DataFrame, date_col: str) -> pl.DataFrame:
+def subtract_risk_free(dframe: pl.DataFrame, rf: float | pl.DataFrame, date_col: str) -> pl.DataFrame:
     """Subtract the risk-free rate from all numeric columns in the DataFrame.
 
     Args:
@@ -324,7 +324,7 @@ def _subtract_risk_free(dframe: pl.DataFrame, rf: float | pl.DataFrame, date_col
     )
 
 
-def _canonicalise_date_column(frame: pl.DataFrame, frame_name: str, date_col: str | None) -> tuple[pl.DataFrame, str]:
+def canonicalise_date_column(frame: pl.DataFrame, frame_name: str, date_col: str | None) -> tuple[pl.DataFrame, str]:
     """Resolve *frame*'s date column and rename a temporal one to `DATE_COLUMN`.
 
     When *date_col* is ``None`` the date column is auto-detected as the first
@@ -357,14 +357,14 @@ def _canonicalise_date_column(frame: pl.DataFrame, frame_name: str, date_col: st
         raise MissingDateColumnError(frame_name, column=date_col, available=list(frame.columns))
     else:
         source = date_col
-        frame = _parse_date_column(frame, frame_name, source)
+        frame = parse_date_column(frame, frame_name, source)
 
     if source == DATE_COLUMN or not frame.schema[source].is_temporal():
         return frame, source
     return frame.rename({source: DATE_COLUMN}), DATE_COLUMN
 
 
-def _reject_duplicate_dates(frame: pl.DataFrame, frame_name: str, date_col: str) -> None:
+def reject_duplicate_dates(frame: pl.DataFrame, frame_name: str, date_col: str) -> None:
     """Reject a frame in which a date occurs more than once.
 
     The frames are joined on their dates, and a repeated date would multiply rows.
@@ -383,7 +383,7 @@ def _reject_duplicate_dates(frame: pl.DataFrame, frame_name: str, date_col: str)
         raise DuplicateDateError(frame_name, date_col, repeated[0])
 
 
-def _match_dates(dates: pl.Series, dtype: pl.DataType, frame_name: str, reference_name: str) -> pl.Series:
+def match_dates(dates: pl.Series, dtype: pl.DataType, frame_name: str, reference_name: str) -> pl.Series:
     """Convert *dates* to the date type of another frame, so that both can be joined.
 
     A date equals the datetime at midnight of that day, in the time zone of
@@ -418,7 +418,7 @@ def _match_dates(dates: pl.Series, dtype: pl.DataType, frame_name: str, referenc
     return converted.to_frame("date").select(pl.when(exact).then("date")).to_series().alias(dates.name)
 
 
-def _align_returns_benchmark(
+def align_returns_benchmark(
     returns_pl: pl.DataFrame, benchmark_pl: pl.DataFrame, date_col: str
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """Inner-join returns and benchmark on their common dates.
@@ -457,7 +457,7 @@ def _align_returns_benchmark(
     return returns_pl, benchmark_pl
 
 
-def _reject_unusable_prices(frame: pl.DataFrame, frame_name: str, date_col: str) -> None:
+def reject_unusable_prices(frame: pl.DataFrame, frame_name: str, date_col: str) -> None:
     """Reject prices of zero or infinity, after which no return can be computed.
 
     Args:
@@ -468,7 +468,7 @@ def _reject_unusable_prices(frame: pl.DataFrame, frame_name: str, date_col: str)
     Raises:
         UnusablePriceError: If there is such a price.
     """
-    for asset in _value_columns(frame, date_col):
+    for asset in value_columns(frame, date_col):
         price = frame[asset].cast(pl.Float64)
         unusable = ((price == 0.0) | price.is_infinite()).fill_null(False).arg_true()
         if not unusable.is_empty():
@@ -476,7 +476,7 @@ def _reject_unusable_prices(frame: pl.DataFrame, frame_name: str, date_col: str)
             raise UnusablePriceError(frame_name, asset, price[row], frame[date_col][row])
 
 
-def _handle_missing_prices(
+def handle_missing_prices(
     prices: pl.DataFrame,
     benchmark: pl.DataFrame | None,
     date_col: str,
@@ -513,7 +513,7 @@ def _handle_missing_prices(
     frames = {"prices": prices} if benchmark is None else {"prices": prices, "benchmark": benchmark}
     gaps: dict[str, pl.Series] = {}
     for name, frame in frames.items():
-        value_cols = _value_columns(frame, date_col)
+        value_cols = value_columns(frame, date_col)
         cols_with_nulls = _columns_with_nulls(frame, value_cols)
         if cols_with_nulls and null_strategy == "raise":
             raise NullsInReturnsError(name, cols_with_nulls, prices=True)
@@ -522,14 +522,14 @@ def _handle_missing_prices(
     def without_gaps(name: str, frame: pl.DataFrame) -> pl.DataFrame:
         """Drop the dates on which either frame misses a price."""
         for other, dates in gaps.items():
-            missing = _match_dates(dates, frame.schema[date_col], other, name).to_frame()
+            missing = match_dates(dates, frame.schema[date_col], other, name).to_frame()
             frame = frame.join(missing, on=date_col, how="anti", maintain_order="left")
         return frame
 
     return without_gaps("prices", prices), None if benchmark is None else without_gaps("benchmark", benchmark)
 
 
-def _prices_to_returns(frame: pl.DataFrame, date_col: str) -> pl.DataFrame:
+def prices_to_returns(frame: pl.DataFrame, date_col: str) -> pl.DataFrame:
     """Convert a price-level frame to a returns frame via percentage change.
 
     The first row is dropped because no prior price is available to compute a
@@ -545,5 +545,5 @@ def _prices_to_returns(frame: pl.DataFrame, date_col: str) -> pl.DataFrame:
         pl.DataFrame: Returns frame with the same columns as *frame*, one row
         shorter.
     """
-    asset_cols = _value_columns(frame, date_col)
+    asset_cols = value_columns(frame, date_col)
     return frame.with_columns([pl.col(c).pct_change().alias(c) for c in asset_cols]).slice(1)

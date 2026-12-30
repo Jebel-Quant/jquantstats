@@ -16,14 +16,14 @@ from typing import Any, cast
 import polars as pl
 
 from ..exceptions import DatesRequiredError, NoBenchmarkError
-from ._formatting import _is_finite
+from ._formatting import is_finite
 
 _logger = logging.getLogger(__name__)
 
 # ── Private helpers ───────────────────────────────────────────────────────────
 
 
-def _safe(fn: Any, *args: Any, **kwargs: Any) -> dict[str, float]:
+def safe(fn: Any, *args: Any, **kwargs: Any) -> dict[str, float]:
     """Call ``fn(*args, **kwargs)`` and return ``{}`` if the metric is unavailable.
 
     A missing benchmark, missing dates or a zero denominator mean that the
@@ -41,15 +41,15 @@ def _safe(fn: Any, *args: Any, **kwargs: Any) -> dict[str, float]:
     return result
 
 
-def _pct(d: dict[str, float]) -> dict[str, float]:
+def pct(d: dict[str, float]) -> dict[str, float]:
     """Multiply every finite value in *d* by 100."""
-    return {k: v * 100.0 if _is_finite(v) else float("nan") for k, v in d.items()}
+    return {k: v * 100.0 if is_finite(v) else float("nan") for k, v in d.items()}
 
 
 # ── Period-return helpers ─────────────────────────────────────────────────────
 
 
-def _comp_since(all_df: pl.DataFrame, date_col: str, asset_cols: list[str], cutoff: Any) -> dict[str, float]:
+def comp_since(all_df: pl.DataFrame, date_col: str, asset_cols: list[str], cutoff: Any) -> dict[str, float]:
     """Compounded return for each asset from *cutoff* to the last date."""
     filtered = all_df.filter(pl.col(date_col) >= cutoff)
     result: dict[str, float] = {}
@@ -59,7 +59,7 @@ def _comp_since(all_df: pl.DataFrame, date_col: str, asset_cols: list[str], cuto
     return result
 
 
-def _cagr_since(
+def cagr_since(
     all_df: pl.DataFrame,
     date_col: str,
     asset_cols: list[str],
@@ -84,7 +84,7 @@ def _cagr_since(
 # ── Metrics-row helpers ───────────────────────────────────────────────────────
 
 
-def _cutoff_months(today: Any, n: int) -> Any:
+def cutoff_months(today: Any, n: int) -> Any:
     """Return the date *n* calendar months before *today*.
 
     Args:
@@ -106,7 +106,7 @@ def _cutoff_months(today: Any, n: int) -> Any:
     return dt.date(y, m, d)
 
 
-def _add_overview_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, ppy: float | None) -> None:
+def add_overview_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, ppy: float | None) -> None:
     """Append overview metric rows to *rows*.
 
     Args:
@@ -115,12 +115,12 @@ def _add_overview_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, ppy: floa
         ppy: Periods per year for annualisation, or None to infer them.
 
     """
-    rows.append(("Time in Market", _pct(_safe(s.exposure))))
-    rows.append(("Cumulative Return", _pct(_safe(s.comp))))
-    rows.append(("CAGR", _pct(_safe(s.cagr, periods=ppy))))
+    rows.append(("Time in Market", pct(safe(s.exposure))))
+    rows.append(("Cumulative Return", pct(safe(s.comp))))
+    rows.append(("CAGR", pct(safe(s.cagr, periods=ppy))))
 
 
-def _add_risk_adjusted_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, ppy: float | None) -> None:
+def add_risk_adjusted_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, ppy: float | None) -> None:
     """Append risk-adjusted ratio rows to *rows*.
 
     Args:
@@ -129,14 +129,14 @@ def _add_risk_adjusted_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, ppy:
         ppy: Periods per year for annualisation, or None to infer them.
 
     """
-    rows.append(("Sharpe", _safe(s.sharpe, periods=ppy)))
-    rows.append(("Prob. Sharpe Ratio", _pct(_safe(s.probabilistic_sharpe_ratio))))
-    rows.append(("Sortino", _safe(s.sortino, periods=ppy)))
-    rows.append(("Sortino / √2", _safe(s.adjusted_sortino, periods=ppy)))
-    rows.append(("Omega", _safe(s.omega, periods=ppy)))
+    rows.append(("Sharpe", safe(s.sharpe, periods=ppy)))
+    rows.append(("Prob. Sharpe Ratio", pct(safe(s.probabilistic_sharpe_ratio))))
+    rows.append(("Sortino", safe(s.sortino, periods=ppy)))
+    rows.append(("Sortino / √2", safe(s.adjusted_sortino, periods=ppy)))
+    rows.append(("Omega", safe(s.omega, periods=ppy)))
 
 
-def _add_drawdown_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, rf: float) -> None:
+def add_drawdown_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, rf: float) -> None:
     """Append drawdown metric rows to *rows*.
 
     Args:
@@ -145,15 +145,15 @@ def _add_drawdown_rows(rows: list[tuple[str, dict[str, Any]]], s: Any, rf: float
         rf: Annualised risk-free rate, used by the Serenity Index.
 
     """
-    rows.append(("Max Drawdown", _pct(_safe(s.max_drawdown))))
-    rows.append(("Max DD Duration", _safe(s.max_drawdown_duration)))
-    rows.append(("Avg Underwater Drawdown", _pct(_safe(s.avg_drawdown))))
-    rows.append(("Recovery Factor", _safe(s.recovery_factor)))
-    rows.append(("Ulcer Index", _safe(s.ulcer_index)))
-    rows.append(("Serenity Index", _safe(s.serenity_index, rf=rf)))
+    rows.append(("Max Drawdown", pct(safe(s.max_drawdown))))
+    rows.append(("Max DD Duration", safe(s.max_drawdown_duration)))
+    rows.append(("Avg Underwater Drawdown", pct(safe(s.avg_drawdown))))
+    rows.append(("Recovery Factor", safe(s.recovery_factor)))
+    rows.append(("Ulcer Index", safe(s.ulcer_index)))
+    rows.append(("Serenity Index", safe(s.serenity_index, rf=rf)))
 
 
-def _add_trading_rows(rows: list[tuple[str, dict[str, Any]]], s: Any) -> None:
+def add_trading_rows(rows: list[tuple[str, dict[str, Any]]], s: Any) -> None:
     """Append trading metric rows to *rows*.
 
     Args:
@@ -161,18 +161,18 @@ def _add_trading_rows(rows: list[tuple[str, dict[str, Any]]], s: Any) -> None:
         s: Stats object providing the metric methods.
 
     """
-    rows.append(("Gain/Pain Ratio", _safe(s.gain_to_pain_ratio)))
-    rows.append(("Gain/Pain (1M)", _safe(s.gain_to_pain_ratio, aggregate="ME")))
-    rows.append(("Payoff Ratio", _safe(s.payoff_ratio)))
-    rows.append(("Profit Factor", _safe(s.profit_factor)))
-    rows.append(("Common Sense Ratio", _safe(s.common_sense_ratio)))
-    rows.append(("CPC Index", _safe(s.cpc_index)))
-    rows.append(("Tail Ratio", _safe(s.tail_ratio)))
-    rows.append(("Outlier Win Ratio", _safe(s.outlier_win_ratio)))
-    rows.append(("Outlier Loss Ratio", _safe(s.outlier_loss_ratio)))
+    rows.append(("Gain/Pain Ratio", safe(s.gain_to_pain_ratio)))
+    rows.append(("Gain/Pain (1M)", safe(s.gain_to_pain_ratio, aggregate="ME")))
+    rows.append(("Payoff Ratio", safe(s.payoff_ratio)))
+    rows.append(("Profit Factor", safe(s.profit_factor)))
+    rows.append(("Common Sense Ratio", safe(s.common_sense_ratio)))
+    rows.append(("CPC Index", safe(s.cpc_index)))
+    rows.append(("Tail Ratio", safe(s.tail_ratio)))
+    rows.append(("Outlier Win Ratio", safe(s.outlier_win_ratio)))
+    rows.append(("Outlier Loss Ratio", safe(s.outlier_loss_ratio)))
 
 
-def _add_recent_returns_rows(
+def add_recent_returns_rows(
     rows: list[tuple[str, dict[str, Any]]],
     all_df: pl.DataFrame,
     date_col: str,
@@ -197,17 +197,17 @@ def _add_recent_returns_rows(
     mtd_start = today.replace(day=1)
     ytd_start = today.replace(month=1, day=1)
 
-    rows.append(("MTD", _pct(_comp_since(all_df, date_col, asset_cols, mtd_start))))
-    rows.append(("3M", _pct(_comp_since(all_df, date_col, asset_cols, _cutoff_months(today, 3)))))
-    rows.append(("6M", _pct(_comp_since(all_df, date_col, asset_cols, _cutoff_months(today, 6)))))
-    rows.append(("YTD", _pct(_comp_since(all_df, date_col, asset_cols, ytd_start))))
-    rows.append(("1Y", _pct(_comp_since(all_df, date_col, asset_cols, _cutoff_months(today, 12)))))
-    rows.append(("3Y (ann.)", _pct(_cagr_since(all_df, date_col, asset_cols, _cutoff_months(today, 36), annual))))
-    rows.append(("5Y (ann.)", _pct(_cagr_since(all_df, date_col, asset_cols, _cutoff_months(today, 60), annual))))
-    rows.append(("All-time (ann.)", _pct(_safe(s.cagr, periods=ppy))))
+    rows.append(("MTD", pct(comp_since(all_df, date_col, asset_cols, mtd_start))))
+    rows.append(("3M", pct(comp_since(all_df, date_col, asset_cols, cutoff_months(today, 3)))))
+    rows.append(("6M", pct(comp_since(all_df, date_col, asset_cols, cutoff_months(today, 6)))))
+    rows.append(("YTD", pct(comp_since(all_df, date_col, asset_cols, ytd_start))))
+    rows.append(("1Y", pct(comp_since(all_df, date_col, asset_cols, cutoff_months(today, 12)))))
+    rows.append(("3Y (ann.)", pct(cagr_since(all_df, date_col, asset_cols, cutoff_months(today, 36), annual))))
+    rows.append(("5Y (ann.)", pct(cagr_since(all_df, date_col, asset_cols, cutoff_months(today, 60), annual))))
+    rows.append(("All-time (ann.)", pct(safe(s.cagr, periods=ppy))))
 
 
-def _add_full_mode_rows(
+def add_full_mode_rows(
     rows: list[tuple[str, dict[str, Any]]],
     s: Any,
     excess: Any,
@@ -236,51 +236,51 @@ def _add_full_mode_rows(
 
     """
     # Smart ratios
-    rows.append(("Smart Sharpe", _safe(excess.smart_sharpe, periods=ppy)))
-    ss = _safe(excess.smart_sortino, periods=ppy)
+    rows.append(("Smart Sharpe", safe(excess.smart_sharpe, periods=ppy)))
+    ss = safe(excess.smart_sortino, periods=ppy)
     rows.append(("Smart Sortino", ss))
-    rows.append(("Smart Sortino / √2", {k: v / math.sqrt(2) for k, v in ss.items() if _is_finite(v)}))
+    rows.append(("Smart Sortino / √2", {k: v / math.sqrt(2) for k, v in ss.items() if is_finite(v)}))
 
     # Risk
-    rows.append(("Volatility (ann.)", _pct(_safe(s.volatility, periods=ppy))))
-    rows.append(("Calmar", _safe(s.calmar, periods=ppy)))
-    rows.append(("Risk-Adjusted Return", _pct(_safe(s.rar, periods=ppy))))
-    rows.append(("Risk-Return Ratio", _safe(s.risk_return_ratio)))
-    rows.append(("Ulcer Performance Index", _safe(s.ulcer_performance_index, rf=rf)))
-    rows.append(("Skew", _safe(s.skew)))
-    rows.append(("Kurtosis", _safe(s.kurtosis)))
+    rows.append(("Volatility (ann.)", pct(safe(s.volatility, periods=ppy))))
+    rows.append(("Calmar", safe(s.calmar, periods=ppy)))
+    rows.append(("Risk-Adjusted Return", pct(safe(s.rar, periods=ppy))))
+    rows.append(("Risk-Return Ratio", safe(s.risk_return_ratio)))
+    rows.append(("Ulcer Performance Index", safe(s.ulcer_performance_index, rf=rf)))
+    rows.append(("Skew", safe(s.skew)))
+    rows.append(("Kurtosis", safe(s.kurtosis)))
 
     # Averages
-    rows.append(("Avg. Return", _pct(_safe(s.avg_return))))
-    rows.append(("Avg. Win", _pct(_safe(s.avg_win))))
-    rows.append(("Avg. Loss", _pct(_safe(s.avg_loss))))
-    rows.append(("Win/Loss Ratio", _safe(s.payoff_ratio)))
-    rows.append(("Profit Ratio", _safe(s.profit_ratio)))
-    rows.append(("Win Rate", _pct(_safe(s.win_rate))))
-    rows.append(("Monthly Win Rate", _pct(_safe(s.monthly_win_rate))))
+    rows.append(("Avg. Return", pct(safe(s.avg_return))))
+    rows.append(("Avg. Win", pct(safe(s.avg_win))))
+    rows.append(("Avg. Loss", pct(safe(s.avg_loss))))
+    rows.append(("Win/Loss Ratio", safe(s.payoff_ratio)))
+    rows.append(("Profit Ratio", safe(s.profit_ratio)))
+    rows.append(("Win Rate", pct(safe(s.win_rate))))
+    rows.append(("Monthly Win Rate", pct(safe(s.monthly_win_rate))))
 
     # Expected returns
-    rows.append(("Expected Daily", _pct(_safe(s.expected_return))))
-    rows.append(("Expected Monthly", _pct(_safe(s.expected_return, aggregate="monthly"))))
-    rows.append(("Expected Yearly", _pct(_safe(s.expected_return, aggregate="yearly"))))
+    rows.append(("Expected Daily", pct(safe(s.expected_return))))
+    rows.append(("Expected Monthly", pct(safe(s.expected_return, aggregate="monthly"))))
+    rows.append(("Expected Yearly", pct(safe(s.expected_return, aggregate="yearly"))))
 
     # Tail risk
-    rows.append(("Kelly Criterion", _pct(_safe(s.kelly_criterion))))
-    rows.append(("Risk of Ruin", _pct(_safe(s.risk_of_ruin))))
-    rows.append(("Daily VaR", _pct(_safe(s.value_at_risk))))
-    rows.append(("Expected Shortfall (cVaR)", _pct(_safe(s.conditional_value_at_risk))))
+    rows.append(("Kelly Criterion", pct(safe(s.kelly_criterion))))
+    rows.append(("Risk of Ruin", pct(safe(s.risk_of_ruin))))
+    rows.append(("Daily VaR", pct(safe(s.value_at_risk))))
+    rows.append(("Expected Shortfall (cVaR)", pct(safe(s.conditional_value_at_risk))))
 
     # Streaks & best / worst
-    rows.append(("Max Consecutive Wins", _safe(s.consecutive_wins)))
-    rows.append(("Max Consecutive Losses", _safe(s.consecutive_losses)))
-    rows.append(("Best Day", _pct(_safe(s.best))))
-    rows.append(("Worst Day", _pct(_safe(s.worst))))
+    rows.append(("Max Consecutive Wins", safe(s.consecutive_wins)))
+    rows.append(("Max Consecutive Losses", safe(s.consecutive_losses)))
+    rows.append(("Best Day", pct(safe(s.best))))
+    rows.append(("Worst Day", pct(safe(s.worst))))
 
     _append_benchmark_greeks(rows, s, ppy)
     _append_correlation(rows, data, all_df, date_col, asset_cols)
 
-    rows.append(("R²", _safe(s.r_squared)))
-    rows.append(("Treynor Ratio", _safe(excess.treynor_ratio, periods=ppy)))
+    rows.append(("R²", safe(s.r_squared)))
+    rows.append(("Treynor Ratio", safe(excess.treynor_ratio, periods=ppy)))
 
 
 def _append_benchmark_greeks(rows: list[tuple[str, dict[str, Any]]], s: Any, ppy: float | None) -> None:
@@ -347,7 +347,7 @@ def _append_correlation(
         pass
 
 
-def _build_metrics_df(rows: list[tuple[str, dict[str, Any]]]) -> pl.DataFrame:
+def build_metrics_df(rows: list[tuple[str, dict[str, Any]]]) -> pl.DataFrame:
     """Build a metrics `pl.DataFrame` from accumulated row data.
 
     Args:

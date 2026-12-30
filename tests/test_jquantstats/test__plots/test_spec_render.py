@@ -17,7 +17,7 @@ import polars as pl
 import pytest
 
 from jquantstats._plots._render import render_plotly
-from jquantstats._plots._render._plotly import _axis_kwargs, _hovertemplate
+from jquantstats._plots._render._plotly import axis_kwargs, hovertemplate
 from jquantstats._plots._spec import (
     Axis,
     Band,
@@ -132,7 +132,7 @@ def test_hex_to_rgba_accepts_both_spellings() -> None:
 )
 def test_hovertemplate_translation(hover: HoverSpec, expected: str) -> None:
     """Each semantic hover field maps onto the expected Plotly template."""
-    assert _hovertemplate(hover) == expected
+    assert hovertemplate(hover) == expected
 
 
 # ── axis translation ─────────────────────────────────────────────────────────
@@ -144,12 +144,12 @@ def test_unset_axis_emits_nothing() -> None:
     Emitting a default for a property the chart never set would change the
     serialised figure.
     """
-    assert _axis_kwargs(Axis()) == {}
+    assert axis_kwargs(Axis()) == {}
 
 
 def test_axis_translates_every_property() -> None:
     """Each semantic axis field maps onto the expected Plotly property."""
-    kwargs = _axis_kwargs(Axis(title="V", tick_format="currency0", tick_prefix="$", log=True))
+    kwargs = axis_kwargs(Axis(title="V", tick_format="currency0", tick_prefix="$", log=True))
     assert kwargs == {"title_text": "V", "tickprefix": "$", "tickformat": ",.0f", "type": "log"}
 
 
@@ -160,9 +160,9 @@ def test_opposite_side_resolves_per_axis() -> None:
     so that it cannot express an x-axis on the "left"; each renderer resolves
     it against the axis it is configuring.
     """
-    assert _axis_kwargs(Axis(opposite_side=True))["side"] == "top"
-    assert _axis_kwargs(Axis(opposite_side=True), vertical=True)["side"] == "right"
-    assert "side" not in _axis_kwargs(Axis())
+    assert axis_kwargs(Axis(opposite_side=True))["side"] == "top"
+    assert axis_kwargs(Axis(opposite_side=True), vertical=True)["side"] == "right"
+    assert "side" not in axis_kwargs(Axis())
 
 
 # ── renderer ─────────────────────────────────────────────────────────────────

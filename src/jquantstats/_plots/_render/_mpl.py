@@ -54,12 +54,12 @@ __all__ = ["render_mpl"]
 
 # Pixels per inch used to reinterpret the pixel sizes the specs carry, so
 # `figsize=(920, 420)` frames the same chart on either backend.
-_DPI = 100
+DPI = 100
 
 # Sizes for a spec that names none. Plotly lets a figure size itself to its
 # container; matplotlib needs numbers up front, so charts that never fix a
 # dimension get these.
-_DEFAULT_WIDTH_PX = 1000
+DEFAULT_WIDTH_PX = 1000
 _DEFAULT_HEIGHT_PX = 600
 
 # Semantic tick format -> a str.format field spec. Python's format mini-language
@@ -480,8 +480,8 @@ def render_mpl(spec: FigureSpec) -> Figure:
     """
     from matplotlib.figure import Figure
 
-    width, height = spec.figsize if spec.figsize is not None else (_DEFAULT_WIDTH_PX, spec.height)
-    fig = Figure(figsize=(width / _DPI, (height or _DEFAULT_HEIGHT_PX) / _DPI), dpi=_DPI)
+    width, height = spec.figsize if spec.figsize is not None else (DEFAULT_WIDTH_PX, spec.height)
+    fig = Figure(figsize=(width / DPI, (height or _DEFAULT_HEIGHT_PX) / DPI), dpi=DPI)
     axes = _make_axes(fig, spec)
 
     for ax, panel in zip(axes, spec.panels, strict=True):

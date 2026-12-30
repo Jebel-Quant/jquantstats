@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from .._render import Figure
 
 
-class _PeriodicPlotsMixin:
+class PeriodicPlotsMixin:
     """Daily/monthly/yearly bar charts and the monthly heatmap for :class:`DataPlots`."""
 
     __slots__ = ()

@@ -1,6 +1,6 @@
 """Composite ratios, streak, outlier and autocorrelation statistics.
 
-`_BasicStatsMixin` extends `_BasicCoreMixin` with the higher-level
+`BasicStatsMixin` extends `BasicCoreMixin` with the higher-level
 metrics that combine the core statistics (e.g. CPC index, common-sense
 ratio, Kelly criterion) together with streak, outlier and
 autocorrelation analytics. It remains the public mixin consumed by
@@ -16,15 +16,15 @@ import numpy as np
 import polars as pl
 
 from .._periods import frequency_interval, require_fraction
-from ._basic_core import _BasicCoreMixin
-from ._core import _mean, _std_is_negligible, columnwise_stat
-from ._internals import _track_record
+from ._basic_core import BasicCoreMixin
+from ._core import columnwise_stat, series_mean, std_is_negligible
+from ._internals import track_record
 
 
-class _BasicStatsMixin(_BasicCoreMixin):
+class BasicStatsMixin(BasicCoreMixin):
     """Mixin providing basic return/risk and win/loss financial statistics.
 
-    Extends `_BasicCoreMixin` with composite ratios (CPC, common-sense,
+    Extends `BasicCoreMixin` with composite ratios (CPC, common-sense,
     Kelly), streak and outlier analytics, and autocorrelation metrics.
     It is the public mixin consumed by `Stats`.
     """
@@ -131,7 +131,7 @@ class _BasicStatsMixin(_BasicCoreMixin):
         if num_nonzero == 0:
             return float("nan")
         wins = float(num_pos / num_nonzero)
-        n = len(_track_record(series))
+        n = len(track_record(series))
         return ((1 - wins) / (1 + wins)) ** n
 
     @columnwise_stat
@@ -248,7 +248,7 @@ class _BasicStatsMixin(_BasicCoreMixin):
             when there are no such returns.
         """
         require_fraction("quantile", quantile)
-        positive_mean = _mean(series.filter(series >= 0))
+        positive_mean = series_mean(series.filter(series >= 0))
         if positive_mean == 0 or math.isnan(positive_mean):
             return float("nan")  # indeterminate: zero or undefined mean of positive returns
         quantile_val = cast(float, series.quantile(quantile, interpolation="linear"))
@@ -322,7 +322,7 @@ class _BasicStatsMixin(_BasicCoreMixin):
     @staticmethod
     def _gain_to_pain(series: pl.Series) -> float:
         """Return the sum of *series* over the absolute sum of its losses, or NaN without losses."""
-        pain = float(_BasicCoreMixin._negative(series).abs().sum())
+        pain = float(BasicCoreMixin._negative(series).abs().sum())
         return float(series.sum()) / pain if pain else float("nan")
 
     @columnwise_stat
@@ -342,9 +342,9 @@ class _BasicStatsMixin(_BasicCoreMixin):
             ``float("nan")`` when the standard deviation is missing (fewer than two
             observations) or numerically negligible.
         """
-        mean_val = _mean(series)
+        mean_val = series_mean(series)
         std_val = cast(float | None, series.std())
-        if _std_is_negligible(std_val, mean_val):
+        if std_is_negligible(std_val, mean_val):
             return float("nan")
         return mean_val / cast(float, std_val)
 
@@ -407,7 +407,7 @@ class _BasicStatsMixin(_BasicCoreMixin):
             float: The exposure value, 0.0 when the asset has no returns.
 
         """
-        n = len(_track_record(series))
+        n = len(track_record(series))
         if n == 0:
             return 0.0
         ex = series.filter(series != 0).count() / n

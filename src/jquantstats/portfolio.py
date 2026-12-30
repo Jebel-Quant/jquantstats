@@ -33,19 +33,19 @@ from typing import Self, cast
 import polars as pl
 
 from ._cache import cached_in_slot
-from ._cost_model import CostModel, _validate_cost
+from ._cost_model import CostModel, validate_cost
 from ._plots import PortfolioPlots
-from ._portfolio_alignment import _align_to_prices
-from ._portfolio_assets import _check_assets
+from ._portfolio_alignment import align_to_prices
+from ._portfolio_assets import check_assets
 from ._portfolio_attribution import PortfolioAttributionMixin
-from ._portfolio_constructors import PortfolioConstructorMixin, _evaluate_position_expr, _validate_aum
-from ._portfolio_cost import PortfolioCostMixin, _check_realized_costs
-from ._portfolio_dates import _DATE_COLUMN, _asset_columns, _check_dates, _normalise_date_column
+from ._portfolio_constructors import PortfolioConstructorMixin, evaluate_position_expr, validate_aum
+from ._portfolio_cost import PortfolioCostMixin, check_realized_costs
+from ._portfolio_dates import DATE_COLUMN, asset_columns, check_dates, normalise_date_column
 from ._portfolio_nav import PortfolioNavMixin
 from ._portfolio_transform import PortfolioTransformMixin
 from ._portfolio_turnover import PortfolioTurnoverMixin
 from ._portfolio_units import PortfolioUnitsMixin
-from ._price_gaps import _clear_unpriced_positions, _fill_portfolio_prices
+from ._price_gaps import clear_unpriced_positions, fill_portfolio_prices
 from ._reports import Report
 from ._stats import Stats as Stats
 from ._utils import PortfolioUtils as PortfolioUtils
@@ -256,7 +256,7 @@ class Portfolio(
         cash P&L series and a NAV level as two further "assets".
 
         The date column is matched literally after a
-        `_normalise_date_column` pass, so a caller-supplied frame whose dates
+        `normalise_date_column` pass, so a caller-supplied frame whose dates
         arrived as ``'Date'`` is handled too; the positional-index fallback is
         reached only by a frame that genuinely has no temporal column.
 
@@ -272,10 +272,10 @@ class Portfolio(
         """
         if "returns" not in ret.columns:
             raise MissingReturnsColumnError(ret.columns)
-        ret = _normalise_date_column(ret, "returns")
+        ret = normalise_date_column(ret, "returns")
         returns_only = ret.select("returns")
-        if _DATE_COLUMN in ret.columns:
-            return Data(returns=returns_only, index=ret.select(_DATE_COLUMN))
+        if DATE_COLUMN in ret.columns:
+            return Data(returns=returns_only, index=ret.select(DATE_COLUMN))
         return Data(returns=returns_only, index=pl.DataFrame({"index": list(range(ret.height))}))
 
     def __post_init__(self) -> None:
@@ -284,22 +284,22 @@ class Portfolio(
             raise InvalidPricesTypeError(type(self.prices).__name__)
         if not isinstance(self.cashposition, pl.DataFrame):
             raise InvalidCashPositionTypeError(type(self.cashposition).__name__)
-        _validate_cost("cost_per_unit", self.cost_per_unit)
+        validate_cost("cost_per_unit", self.cost_per_unit)
         # Canonicalise the date axis before anything downstream looks for it; the
         # mixins match ``'date'`` by name, so this must happen on every
         # construction path, including a direct ``Portfolio(...)`` call.
-        object.__setattr__(self, "prices", _normalise_date_column(self.prices, "prices"))
-        object.__setattr__(self, "cashposition", _align_to_prices(self.prices, self.cashposition, "cashposition"))
+        object.__setattr__(self, "prices", normalise_date_column(self.prices, "prices"))
+        object.__setattr__(self, "cashposition", align_to_prices(self.prices, self.cashposition, "cashposition"))
         if self.realized_costs is not None:
-            object.__setattr__(self, "realized_costs", _normalise_date_column(self.realized_costs, "realized_costs"))
+            object.__setattr__(self, "realized_costs", normalise_date_column(self.realized_costs, "realized_costs"))
             if self.realized_costs.shape[0] != self.prices.shape[0]:
                 raise RowCountMismatchError(self.prices.shape[0], self.realized_costs.shape[0], "realized_costs")
-        _validate_aum(self.aum)
+        validate_aum(self.aum)
         if self.realized_costs is not None:
-            _check_dates(self.prices, self.realized_costs, "realized_costs")
-            _check_realized_costs(self.prices, self.realized_costs)
-        _check_assets(self.prices, self.cashposition, "cashposition")
-        object.__setattr__(self, "cashposition", _clear_unpriced_positions(self.prices, self.cashposition))
+            check_dates(self.prices, self.realized_costs, "realized_costs")
+            check_realized_costs(self.prices, self.realized_costs)
+        check_assets(self.prices, self.cashposition, "cashposition")
+        object.__setattr__(self, "cashposition", clear_unpriced_positions(self.prices, self.cashposition))
         for slot in _CACHE_SLOTS:
             object.__setattr__(self, slot, None)
 
@@ -425,9 +425,9 @@ class Portfolio(
             ValueError: If a value in *realized_costs* is NaN, infinite or
                 negative.
         """
-        prices = _fill_portfolio_prices(prices, max_gap)
+        prices = fill_portfolio_prices(prices, max_gap)
         if isinstance(cash_position, pl.Expr):
-            cash_position = _evaluate_position_expr(prices, cash_position, "cash_position")
+            cash_position = evaluate_position_expr(prices, cash_position, "cash_position")
         if cost_model is not None:
             cost_per_unit = cost_model.cost_per_unit
             cost_bps = cost_model.cost_bps
@@ -470,7 +470,7 @@ class Portfolio(
             list[str]: Names of the numeric columns in prices, without the
             date column, which may hold row numbers.
         """
-        return _asset_columns(self.prices)
+        return asset_columns(self.prices)
 
     # ── Lazy composition accessors ─────────────────────────────────────────────
 

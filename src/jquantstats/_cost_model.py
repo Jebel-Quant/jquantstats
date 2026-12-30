@@ -25,7 +25,7 @@ import dataclasses
 import math
 
 
-def _validate_cost(name: str, value: float) -> None:
+def validate_cost(name: str, value: float) -> None:
     """Require a cost that is a finite number and not negative.
 
     Args:
@@ -74,8 +74,8 @@ class CostModel:
     cost_bps: float = 0.0
 
     def __post_init__(self) -> None:
-        _validate_cost("cost_per_unit", self.cost_per_unit)
-        _validate_cost("cost_bps", self.cost_bps)
+        validate_cost("cost_per_unit", self.cost_per_unit)
+        validate_cost("cost_bps", self.cost_bps)
         if self.cost_per_unit > 0 and self.cost_bps > 0:
             raise ValueError(  # noqa: TRY003
                 "Only one cost model may be active at a time: "

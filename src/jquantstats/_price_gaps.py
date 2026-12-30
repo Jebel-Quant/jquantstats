@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import polars as pl
 
-from ._portfolio_dates import _asset_columns, _find_date_column
+from ._portfolio_dates import asset_columns, find_date_column
 
 
-def _validate_max_gap(max_gap: int) -> None:
+def validate_max_gap(max_gap: int) -> None:
     """Require a whole number that is not negative.
 
     Args:
@@ -28,7 +28,7 @@ def _is_missing(values: pl.Series) -> pl.Series:
     return values.cast(pl.Float64).fill_nan(None).is_null()
 
 
-def _fill_short_gaps(prices: pl.DataFrame, assets: list[str], max_gap: int) -> pl.DataFrame:
+def fill_short_gaps(prices: pl.DataFrame, assets: list[str], max_gap: int) -> pl.DataFrame:
     """Carry the last price over at most *max_gap* consecutive missing ones.
 
     A longer gap is left as it is, not filled in part. So are the rows before
@@ -55,7 +55,7 @@ def _fill_short_gaps(prices: pl.DataFrame, assets: list[str], max_gap: int) -> p
     return prices.with_columns(filled)
 
 
-def _fill_portfolio_prices(prices: pl.DataFrame, max_gap: int) -> pl.DataFrame:
+def fill_portfolio_prices(prices: pl.DataFrame, max_gap: int) -> pl.DataFrame:
     """Validate *max_gap* and fill the short gaps of every asset.
 
     Args:
@@ -66,19 +66,19 @@ def _fill_portfolio_prices(prices: pl.DataFrame, max_gap: int) -> pl.DataFrame:
         The filled frame, or *prices* itself if *max_gap* is zero. Anything that
         is not a frame is returned too, as `Portfolio` reports it.
     """
-    _validate_max_gap(max_gap)
+    validate_max_gap(max_gap)
     if max_gap == 0 or not isinstance(prices, pl.DataFrame):
         return prices
-    return _fill_short_gaps(prices, _asset_columns(prices), max_gap)
+    return fill_short_gaps(prices, asset_columns(prices), max_gap)
 
 
-def _row_label(frame: pl.DataFrame, row: int) -> object:
+def row_label(frame: pl.DataFrame, row: int) -> object:
     """Return the date of *row*, or the row number without dates."""
-    column = _find_date_column(frame)
+    column = find_date_column(frame)
     return f"row {row}" if column is None else frame[column][row]
 
 
-def _fill_empty_positions(prices: pl.DataFrame, positions: pl.DataFrame) -> pl.DataFrame:
+def fill_empty_positions(prices: pl.DataFrame, positions: pl.DataFrame) -> pl.DataFrame:
     """Write empty positions as zero, which is what they count as in the profit.
 
     Without this, an average would skip the days on which nothing is held.
@@ -92,12 +92,12 @@ def _fill_empty_positions(prices: pl.DataFrame, positions: pl.DataFrame) -> pl.D
         without a price.
     """
     filled = positions.with_columns(
-        positions[asset].cast(pl.Float64).fill_nan(None).fill_null(0.0) for asset in _asset_columns(prices)
+        positions[asset].cast(pl.Float64).fill_nan(None).fill_null(0.0) for asset in asset_columns(prices)
     )
-    return _clear_unpriced_positions(prices, filled)
+    return clear_unpriced_positions(prices, filled)
 
 
-def _clear_unpriced_positions(prices: pl.DataFrame, positions: pl.DataFrame) -> pl.DataFrame:
+def clear_unpriced_positions(prices: pl.DataFrame, positions: pl.DataFrame) -> pl.DataFrame:
     """Remove the positions on days without a price.
 
     Nothing can be held there, whatever was submitted, carried forward, shifted
@@ -111,5 +111,5 @@ def _clear_unpriced_positions(prices: pl.DataFrame, positions: pl.DataFrame) -> 
         The positions, null on days without a price.
     """
     return positions.with_columns(
-        positions[asset].set(_is_missing(prices[asset]), None) for asset in _asset_columns(prices)
+        positions[asset].set(_is_missing(prices[asset]), None) for asset in asset_columns(prices)
     )

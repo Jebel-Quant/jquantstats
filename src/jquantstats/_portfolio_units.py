@@ -22,11 +22,11 @@ from __future__ import annotations
 
 import polars as pl
 
-from ._portfolio_base import _PortfolioMembers
-from ._portfolio_dates import _asset_columns
+from ._portfolio_base import PortfolioMembers
+from ._portfolio_dates import asset_columns
 
 
-def _carried_units(price: pl.Series, units: pl.Series) -> pl.Series:
+def carried_units(price: pl.Series, units: pl.Series) -> pl.Series:
     """Return the units held, carried over the days without a price.
 
     Nothing can be traded on such a day, so a gap is not a sale and a rebuy, and
@@ -45,7 +45,7 @@ def _carried_units(price: pl.Series, units: pl.Series) -> pl.Series:
     return held.forward_fill().fill_null(0.0)
 
 
-class PortfolioUnitsMixin(_PortfolioMembers):
+class PortfolioUnitsMixin(PortfolioMembers):
     """Mixin providing the share-count view of a Portfolio: units, trades, weights, investment ratio."""
 
     def _numeric_frame(self, values: pl.DataFrame) -> pl.DataFrame:
@@ -137,7 +137,7 @@ class PortfolioUnitsMixin(_PortfolioMembers):
 
         def _trades(asset: str) -> pl.Series:
             """Differences of *asset*'s unit series, seeded with the opening position."""
-            held = _carried_units(self.prices[asset], units[asset])
+            held = carried_units(self.prices[asset], units[asset])
             # `diff` leaves exactly one null, at row 0; filling it with the
             # opening position records the trade that established the book.
             return held.diff().fill_null(held[0]) if held.len() else held
@@ -224,7 +224,7 @@ class PortfolioUnitsMixin(_PortfolioMembers):
             >>> pf.investment_ratio["investment_ratio"].to_list()
             [0.5, 0.5]
         """
-        assets = _asset_columns(self.cashposition)
+        assets = asset_columns(self.cashposition)
         total = pl.sum_horizontal([self.cashposition[c] for c in assets]).alias("investment_ratio")
         capital = self.nav_accumulated["NAV_accumulated"] if self.compounding else self.aum
         result = pl.select(total / capital)

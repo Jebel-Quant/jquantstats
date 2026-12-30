@@ -10,10 +10,10 @@ import polars as pl
 
 from . import _group_attribution as _ga
 from ._cache import cached_in_slot
-from ._portfolio_alignment import _align_to_prices
-from ._portfolio_base import _PortfolioMembers
-from ._portfolio_dates import _normalise_date_column
-from ._price_gaps import _fill_empty_positions
+from ._portfolio_alignment import align_to_prices
+from ._portfolio_base import PortfolioMembers
+from ._portfolio_dates import normalise_date_column
+from ._price_gaps import fill_empty_positions
 
 if TYPE_CHECKING:
     from ._cost_model import CostModel
@@ -51,7 +51,7 @@ def _benchmark_table(weights: pl.DataFrame, assets: list[str], prices: pl.DataFr
         DateMismatchError: If *weights* has a date that *prices* does not have.
         ValueError: If *weights* has columns that are not assets.
     """
-    weights = _normalise_date_column(weights, "benchmark_weights")
+    weights = normalise_date_column(weights, "benchmark_weights")
     columns = [c for c, dtype in weights.schema.items() if c != "date" and not dtype.is_temporal()]
     unknown = [c for c in columns if c not in assets]
     if unknown:
@@ -60,10 +60,10 @@ def _benchmark_table(weights: pl.DataFrame, assets: list[str], prices: pl.DataFr
         (pl.col(a).cast(pl.Float64).fill_nan(None).fill_null(0.0) if a in columns else pl.lit(0.0)).alias(a)
         for a in assets
     )
-    return _align_to_prices(prices, filled, "benchmark_weights", carry_forward=False)
+    return align_to_prices(prices, filled, "benchmark_weights", carry_forward=False)
 
 
-class PortfolioAttributionMixin(_PortfolioMembers):
+class PortfolioAttributionMixin(PortfolioMembers):
     """Mixin providing tilt/timing attribution properties for Portfolio."""
 
     if TYPE_CHECKING:
@@ -128,7 +128,7 @@ class PortfolioAttributionMixin(_PortfolioMembers):
             incorrect results because each thread stores the same deterministic
             value.
         """
-        const_position = _fill_empty_positions(self.prices, self.cashposition).with_columns(
+        const_position = fill_empty_positions(self.prices, self.cashposition).with_columns(
             pl.col(col).mean() for col in self.assets
         )
         return type(self).from_cash_position(
@@ -153,7 +153,7 @@ class PortfolioAttributionMixin(_PortfolioMembers):
         and timing add up to the portfolio's profit.
         """
         const_position = self.tilt.cashposition
-        position = _fill_empty_positions(self.prices, self.cashposition).with_columns(
+        position = fill_empty_positions(self.prices, self.cashposition).with_columns(
             (pl.col(col) - const_position[col]).alias(col) for col in self.assets
         )
         return type(self).from_cash_position(

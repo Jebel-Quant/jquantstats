@@ -7,15 +7,15 @@ import math
 import numpy as np
 import polars as pl
 
-from ._cost_model import _validate_cost
-from ._portfolio_base import _PortfolioMembers
-from ._portfolio_dates import _asset_columns
-from ._portfolio_turnover import _traded_units
-from ._stats._core import _std_is_negligible
+from ._cost_model import validate_cost
+from ._portfolio_base import PortfolioMembers
+from ._portfolio_dates import asset_columns
+from ._portfolio_turnover import traded_units
+from ._stats._core import std_is_negligible
 from .exceptions import AssetMismatchError, InvalidMaxBpsError, NegativeAnnualFeeError, NegativeCostBpsError
 
 
-def _check_realized_costs(prices: pl.DataFrame, costs: pl.DataFrame) -> None:
+def check_realized_costs(prices: pl.DataFrame, costs: pl.DataFrame) -> None:
     """Require realized costs of known assets that are finite and not negative.
 
     Args:
@@ -27,18 +27,18 @@ def _check_realized_costs(prices: pl.DataFrame, costs: pl.DataFrame) -> None:
         AssetMismatchError: If there are costs for an asset without prices.
         ValueError: If a cost is NaN, infinite or negative.
     """
-    assets = _asset_columns(costs)
-    unknown = [asset for asset in assets if asset not in _asset_columns(prices)]
+    assets = asset_columns(costs)
+    unknown = [asset for asset in assets if asset not in asset_columns(prices)]
     if unknown:
         raise AssetMismatchError("realized_costs", [], unknown)
     for asset in assets:
         paid = costs[asset].cast(pl.Float64).drop_nulls()
         invalid = paid.filter(~paid.is_finite() | (paid < 0.0))
         if not invalid.is_empty():
-            _validate_cost(f"realized_costs of '{asset}'", invalid[0])
+            validate_cost(f"realized_costs of '{asset}'", invalid[0])
 
 
-class PortfolioCostMixin(_PortfolioMembers):
+class PortfolioCostMixin(PortfolioMembers):
     """Mixin providing cost analysis methods for Portfolio."""
 
     @property
@@ -74,7 +74,7 @@ class PortfolioCostMixin(_PortfolioMembers):
             [0.0, 0.1, 0.15]
         """
         units = self.units
-        traded = pl.select(_traded_units(self.prices[a], units[a]).alias(a) for a in self.assets)
+        traded = pl.select(traded_units(self.prices[a], units[a]).alias(a) for a in self.assets)
         cost = traded.select((pl.sum_horizontal(pl.all()) * self.cost_per_unit).alias("cost"))
         if "date" in self.cashposition.columns:
             return cost.insert_column(0, self.cashposition["date"])
@@ -300,7 +300,7 @@ class PortfolioCostMixin(_PortfolioMembers):
         sharpe_values: list[float] = []
         for mean_raw, std_raw in zip(means_row, stds_row, strict=False):
             mean_val = 0.0 if mean_raw is None else float(mean_raw)
-            if _std_is_negligible(std_raw, mean_val):
+            if std_is_negligible(std_raw, mean_val):
                 sharpe_values.append(float("nan"))
             else:
                 sharpe_values.append(mean_val / float(std_raw) * sqrt_periods)

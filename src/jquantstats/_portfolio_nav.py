@@ -8,9 +8,9 @@ import polars as pl
 
 from ._cache import cached_in_slot
 from ._periods import aggregate_periods
-from ._portfolio_base import _PortfolioMembers
-from ._portfolio_dates import _asset_columns
-from ._price_gaps import _row_label
+from ._portfolio_base import PortfolioMembers
+from ._portfolio_dates import asset_columns
+from ._price_gaps import row_label
 from .exceptions import DatesRequiredError, InfinitePositionError, NoAssetColumnsError, UnpricedAssetError
 
 
@@ -41,15 +41,15 @@ def _check_profit_inputs(prices: pl.DataFrame, positions: pl.DataFrame, asset: s
     usable = (price.is_finite() & (price != 0.0)).fill_null(False)
     unusable = (traded & trades_later & ~usable).arg_true()
     if not unusable.is_empty():
-        raise UnpricedAssetError(asset, price[unusable[0]], _row_label(prices, unusable[0]))
+        raise UnpricedAssetError(asset, price[unusable[0]], row_label(prices, unusable[0]))
 
     # Checked last: an infinite price also makes the position of from_position infinite.
     infinite = position.is_infinite().arg_true()
     if not infinite.is_empty():
-        raise InfinitePositionError(asset, _row_label(prices, infinite[0]))
+        raise InfinitePositionError(asset, row_label(prices, infinite[0]))
 
 
-class PortfolioNavMixin(_PortfolioMembers):
+class PortfolioNavMixin(PortfolioMembers):
     """Mixin providing NAV & returns chain properties for Portfolio."""
 
     if TYPE_CHECKING:
@@ -94,7 +94,7 @@ class PortfolioNavMixin(_PortfolioMembers):
             >>> pf.profits.columns
             ['A']
         """
-        assets = _asset_columns(self.prices)
+        assets = asset_columns(self.prices)
         for asset in assets:
             _check_profit_inputs(self.prices, self.cashposition, asset)
 
@@ -129,7 +129,7 @@ class PortfolioNavMixin(_PortfolioMembers):
             NoAssetColumnsError: If the profits frame has no numeric asset columns.
         """
         df_profits = self.profits
-        assets = _asset_columns(df_profits)
+        assets = asset_columns(df_profits)
 
         if not assets:
             raise NoAssetColumnsError("profits")

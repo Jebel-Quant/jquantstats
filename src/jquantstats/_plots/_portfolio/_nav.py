@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from .._render import Figure
 
 
-class _NavPlotsMixin:
+class NavPlotsMixin:
     """Accumulated-NAV charts for :class:`PortfolioPlots`."""
 
     __slots__ = ()

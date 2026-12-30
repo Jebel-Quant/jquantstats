@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 from .._plots._backend import plot_backend
 from ..exceptions import JQuantStatsError, MissingDateColumnError
-from ._formatting import _are_midnights, _date_text, _env, _fmt, _is_finite, _plotly_div, _table_html
+from ._formatting import are_midnights, date_text, env, format_value, is_finite, plotly_div, table_html
 
 _logger = logging.getLogger(__name__)
 
@@ -107,7 +107,7 @@ _CATEGORIES: list[tuple[str, list[str]]] = [
 ]
 
 
-def _stats_table_html(summary: pl.DataFrame) -> str:
+def stats_table_html(summary: pl.DataFrame) -> str:
     """Render a stats summary DataFrame as a styled HTML table.
 
     Args:
@@ -140,7 +140,7 @@ def _stats_table_html(summary: pl.DataFrame) -> str:
             rows_html_parts.append(_stats_metric_row_html(metric, metric_data[metric], assets))
 
     rows_html = "".join(rows_html_parts)
-    return _table_html(header_cells, rows_html)
+    return table_html(header_cells, rows_html)
 
 
 def _best_asset(metric: str, values: dict[str, Any]) -> str | None:
@@ -157,7 +157,7 @@ def _best_asset(metric: str, values: dict[str, Any]) -> str | None:
     """
     if metric not in _HIGHER_IS_BETTER:
         return None
-    finite_pairs = [(a, float(v)) for a, v in values.items() if _is_finite(v)]
+    finite_pairs = [(a, float(v)) for a, v in values.items() if is_finite(v)]
     if not finite_pairs:
         return None
     return max(finite_pairs, key=lambda x: x[1])[0]
@@ -179,7 +179,8 @@ def _stats_metric_row_html(metric: str, values: dict[str, Any], assets: list[str
     label = _METRIC_LABELS.get(metric, metric.replace("_", " ").title())
     best_asset = _best_asset(metric, values)
     cells = "".join(
-        f'<td class="metric-value{"  best-value" if a == best_asset else ""}">{_fmt(values.get(a), fmt, suffix)}</td>'
+        f'<td class="metric-value{"  best-value" if a == best_asset else ""}">'
+        f"{format_value(values.get(a), fmt, suffix)}</td>"
         for a in assets
     )
     return f'<tr><td class="metric-name">{label}</td>{cells}</tr>\n'
@@ -200,7 +201,7 @@ def _figure_div(fig: go.Figure, include_plotlyjs: bool | str) -> str:
     Returns:
         HTML string (not a full page).
     """
-    return _plotly_div(fig, include_plotlyjs=include_plotlyjs)
+    return plotly_div(fig, include_plotlyjs=include_plotlyjs)
 
 
 # ── Report sections ───────────────────────────────────────────────────────────
@@ -220,8 +221,8 @@ def _period_info(prices: pl.DataFrame) -> tuple[str, str]:
     if "date" not in prices.columns:
         return periods, ""
     dates = prices["date"]
-    midnights = _are_midnights(dates)
-    start_date, end_date = _date_text(dates.min(), midnights), _date_text(dates.max(), midnights)
+    midnights = are_midnights(dates)
+    start_date, end_date = date_text(dates.min(), midnights), date_text(dates.max(), midnights)
     return f"{start_date} → {end_date} &nbsp;|&nbsp; {periods}", end_date
 
 
@@ -346,13 +347,13 @@ class Report:
         pf = self._portfolio
 
         period_info, end_date = _period_info(pf.prices)
-        html = _env.get_template("portfolio_report.html").render(
+        html = env.get_template("portfolio_report.html").render(
             title=title,
             period_info=period_info,
             assets_list=", ".join(pf.assets),
             aum=f"{pf.aum:,.0f}",
             footer_date=end_date,
-            stats_table=_stats_table_html(pf.stats.summary()),
+            stats_table=stats_table_html(pf.stats.summary()),
             turnover_html=_turnover_table_html(pf),
             container_max_width="1400px",
             **_chart_divs(pf),

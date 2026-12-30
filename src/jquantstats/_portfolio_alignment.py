@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import polars as pl
 
-from ._portfolio_dates import _DATE_COLUMN, _check_date_order, _normalise_date_column, _wall_clock
+from ._portfolio_dates import DATE_COLUMN, check_date_order, normalise_date_column, wall_clock
 from .exceptions import DateMismatchError, RowCountMismatchError
 
 
@@ -23,10 +23,10 @@ def _check_known_dates(expected: list[object], actual: list[object], frame: pl.D
     known = set(expected) - {None}
     unknown = next((row for row, day in enumerate(actual) if day not in known), None)
     if unknown is not None:
-        raise DateMismatchError(frame_name, unknown, None, frame[_DATE_COLUMN][unknown])
+        raise DateMismatchError(frame_name, unknown, None, frame[DATE_COLUMN][unknown])
 
 
-def _align_to_prices(
+def align_to_prices(
     prices: pl.DataFrame, frame: pl.DataFrame, frame_name: str, *, carry_forward: bool = True
 ) -> pl.DataFrame:
     """Bring positions or weights to the rows of *prices*.
@@ -51,20 +51,20 @@ def _align_to_prices(
         UnsortedDatesError: If the dates of either frame are not in ascending order.
         DateMismatchError: If *frame* has a date that *prices* does not have.
     """
-    prices = _normalise_date_column(prices, "prices")
-    frame = _normalise_date_column(frame, frame_name)
-    if _DATE_COLUMN not in prices.columns or _DATE_COLUMN not in frame.columns:
+    prices = normalise_date_column(prices, "prices")
+    frame = normalise_date_column(frame, frame_name)
+    if DATE_COLUMN not in prices.columns or DATE_COLUMN not in frame.columns:
         if frame.height != prices.height:
             raise RowCountMismatchError(prices.height, frame.height, frame_name)
         return frame
-    _check_date_order(prices, "prices")
-    expected, actual = (_wall_clock(f[_DATE_COLUMN]).to_list() for f in (prices, frame))
+    check_date_order(prices, "prices")
+    expected, actual = (wall_clock(f[DATE_COLUMN]).to_list() for f in (prices, frame))
     if actual == expected:
         return frame
     _check_known_dates(expected, actual, frame, frame_name)
-    _check_date_order(frame, frame_name)
+    check_date_order(frame, frame_name)
     row_of = {day: row for row, day in enumerate(actual)}
     rows = pl.Series([row_of.get(day) for day in expected], dtype=pl.UInt32)
     if carry_forward:
         rows = rows.forward_fill()
-    return frame.select(pl.all().gather(rows)).with_columns(prices[_DATE_COLUMN])
+    return frame.select(pl.all().gather(rows)).with_columns(prices[DATE_COLUMN])

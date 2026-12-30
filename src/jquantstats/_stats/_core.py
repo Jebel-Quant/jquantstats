@@ -2,10 +2,10 @@
 
 Provides:
 
-- `_drawdown_series` — drawdown series from a returns series.
-- `_to_float` — safe Polars aggregation result → Python float.
-- `_mean` — series mean with ``None → 0.0`` fallback.
-- `_std_is_negligible` — shared "is this std numerically zero?" test for
+- `drawdown_series` — drawdown series from a returns series.
+- `to_float` — safe Polars aggregation result → Python float.
+- `series_mean` — series mean with ``None → 0.0`` fallback.
+- `std_is_negligible` — shared "is this std numerically zero?" test for
   mean/std ratio metrics.
 - `columnwise_stat` — decorator: apply a metric to every asset column.
 - `to_frame` — decorator: build a per-column Polars DataFrame result.
@@ -17,10 +17,10 @@ These building blocks are shared across the stats mixin modules
 Null-return convention
 ----------------------
 - **Scalar metrics** return ``float("nan")`` when the series has no non-null
-  observations (use ``_mean`` for the ``None → nan`` conversion).
+  observations (use ``series_mean`` for the ``None → nan`` conversion).
 - **Ratio metrics** return ``float("nan")`` when the denominator is zero
   or indeterminate.
-- Use ``_mean`` for the ``None → nan`` conversion rather than
+- Use ``series_mean`` for the ``None → nan`` conversion rather than
   ``cast(float, ...)``.
 """
 
@@ -42,7 +42,7 @@ R = TypeVar("R")
 # ── Module helpers ────────────────────────────────────────────────────────────
 
 
-def _drawdown_series(series: pl.Series) -> pl.Series:
+def drawdown_series(series: pl.Series) -> pl.Series:
     """Compute the drawdown percentage series from a returns series.
 
     Builds a compound NAV (geometric cumulative product) from the returns
@@ -65,12 +65,12 @@ def _drawdown_series(series: pl.Series) -> pl.Series:
     Examples:
         >>> import polars as pl
         >>> s = pl.Series([0.0, -0.1, 0.2])
-        >>> [round(x, 10) for x in _drawdown_series(s).to_list()]
+        >>> [round(x, 10) for x in drawdown_series(s).to_list()]
         [0.0, 0.1, 0.0]
 
         A loss on the first day is measured from the initial capital:
 
-        >>> [round(x, 10) for x in _drawdown_series(pl.Series([-0.5, 0.1])).to_list()]
+        >>> [round(x, 10) for x in drawdown_series(pl.Series([-0.5, 0.1])).to_list()]
         [0.5, 0.45]
     """
     check_compoundable(series)
@@ -81,13 +81,13 @@ def _drawdown_series(series: pl.Series) -> pl.Series:
     return ((hwm - nav) / hwm).clip(lower_bound=0.0)
 
 
-def _to_float(value: Any) -> float:
+def to_float(value: Any) -> float:
     """Safely convert a Polars aggregation result to float.
 
     Examples:
-        >>> _to_float(2.0)
+        >>> to_float(2.0)
         2.0
-        >>> _to_float(None)
+        >>> to_float(None)
         0.0
     """
     if value is None:
@@ -97,7 +97,7 @@ def _to_float(value: Any) -> float:
     return float(cast(float, value))
 
 
-def _std_is_negligible(std: float | None, mean: float) -> bool:
+def std_is_negligible(std: float | None, mean: float) -> bool:
     """Return True when a sample standard deviation is numerically zero.
 
     Mean/std ratios (Sharpe and friends) are meaningless when the measured
@@ -115,11 +115,11 @@ def _std_is_negligible(std: float | None, mean: float) -> bool:
         mean: Sample mean of the same series, used to scale the threshold.
 
     Examples:
-        >>> _std_is_negligible(None, 1.0)
+        >>> std_is_negligible(None, 1.0)
         True
-        >>> _std_is_negligible(0.0, 0.05)
+        >>> std_is_negligible(0.0, 0.05)
         True
-        >>> _std_is_negligible(0.01, 0.05)
+        >>> std_is_negligible(0.01, 0.05)
         False
     """
     if std is None:
@@ -128,7 +128,7 @@ def _std_is_negligible(std: float | None, mean: float) -> bool:
     return float(std) <= eps * max(abs(mean), eps) * 10.0
 
 
-def _mean(series: pl.Series) -> float:
+def series_mean(series: pl.Series) -> float:
     """Return series mean, or ``float("nan")`` if the series is empty or all-null.
 
     Use this instead of ``cast(float, series.mean())`` to avoid ``None``
@@ -137,10 +137,10 @@ def _mean(series: pl.Series) -> float:
 
     Examples:
         >>> import polars as pl
-        >>> _mean(pl.Series([1.0, 3.0]))
+        >>> series_mean(pl.Series([1.0, 3.0]))
         2.0
         >>> import math
-        >>> math.isnan(_mean(pl.Series([], dtype=pl.Float64)))
+        >>> math.isnan(series_mean(pl.Series([], dtype=pl.Float64)))
         True
     """
     result = series.mean()

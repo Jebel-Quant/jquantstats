@@ -8,17 +8,17 @@ from __future__ import annotations
 
 import polars as pl
 
-from ._utils._construction import _is_text, _parse_date_column, _reject_duplicate_dates, _text_to_dates
+from ._utils._construction import is_text, parse_date_column, reject_duplicate_dates, text_to_dates
 from .exceptions import DateMismatchError, UnsortedDatesError
 
 # The canonical name of the date column throughout the Portfolio internals. Every
 # _portfolio_* mixin tests for this exact name to decide whether it has a temporal
 # axis, so inputs are normalised to it once at construction rather than each site
 # having to cope with an arbitrary caller-chosen name.
-_DATE_COLUMN = "date"
+DATE_COLUMN = "date"
 
 
-def _find_date_column(frame: pl.DataFrame) -> str | None:
+def find_date_column(frame: pl.DataFrame) -> str | None:
     """Return the column of *frame* that holds its dates.
 
     Args:
@@ -30,18 +30,18 @@ def _find_date_column(frame: pl.DataFrame) -> str | None:
         text column holding year-first dates, in that order. ``None`` if there
         is none.
     """
-    if _DATE_COLUMN in frame.columns:
-        return _DATE_COLUMN
+    if DATE_COLUMN in frame.columns:
+        return DATE_COLUMN
     schema = frame.schema
     candidates = (
         *(name for name, dtype in schema.items() if dtype.is_temporal()),
-        *(name for name in frame.columns if name.lower() == _DATE_COLUMN),
-        *(name for name, dtype in schema.items() if _is_text(dtype) and _text_to_dates(frame[name]) is not None),
+        *(name for name in frame.columns if name.lower() == DATE_COLUMN),
+        *(name for name, dtype in schema.items() if is_text(dtype) and text_to_dates(frame[name]) is not None),
     )
     return candidates[0] if candidates else None
 
 
-def _normalise_date_column(frame: pl.DataFrame, frame_name: str) -> pl.DataFrame:
+def normalise_date_column(frame: pl.DataFrame, frame_name: str) -> pl.DataFrame:
     """Parse *frame*'s date column and rename it to ``'date'``.
 
     The Portfolio internals identify the date axis by name and type, so dates
@@ -66,17 +66,17 @@ def _normalise_date_column(frame: pl.DataFrame, frame_name: str) -> pl.DataFrame
         InvalidDateColumnError: If the date column holds text that is not in
             year-month-day order, or whole numbers that look like dates.
     """
-    column = _find_date_column(frame)
+    column = find_date_column(frame)
     if column is None:
         return frame
-    frame = _parse_date_column(frame, frame_name, column)
+    frame = parse_date_column(frame, frame_name, column)
     dtype = frame.schema[column]
-    if column == _DATE_COLUMN or not (dtype.is_temporal() or dtype.is_numeric()):
+    if column == DATE_COLUMN or not (dtype.is_temporal() or dtype.is_numeric()):
         return frame
-    return frame.rename({column: _DATE_COLUMN})
+    return frame.rename({column: DATE_COLUMN})
 
 
-def _asset_columns(frame: pl.DataFrame) -> list[str]:
+def asset_columns(frame: pl.DataFrame) -> list[str]:
     """Return the numeric columns of *frame* that are assets.
 
     A numeric date column holds row numbers, which are not an asset.
@@ -87,11 +87,11 @@ def _asset_columns(frame: pl.DataFrame) -> list[str]:
     Returns:
         The asset names in column order.
     """
-    date_column = _find_date_column(frame)
+    date_column = find_date_column(frame)
     return [name for name, dtype in frame.schema.items() if dtype.is_numeric() and name != date_column]
 
 
-def _wall_clock(dates: pl.Series) -> pl.Series:
+def wall_clock(dates: pl.Series) -> pl.Series:
     """Return *dates* as datetimes without a time zone, so that all date types compare.
 
     Args:
@@ -107,7 +107,7 @@ def _wall_clock(dates: pl.Series) -> pl.Series:
     return dates.cast(pl.Datetime("us"))
 
 
-def _check_date_order(frame: pl.DataFrame, frame_name: str) -> None:
+def check_date_order(frame: pl.DataFrame, frame_name: str) -> None:
     """Require unique, ascending dates. Missing dates do not count.
 
     Args:
@@ -118,15 +118,15 @@ def _check_date_order(frame: pl.DataFrame, frame_name: str) -> None:
         DuplicateDateError: If a date is repeated.
         UnsortedDatesError: If the dates are not in ascending order.
     """
-    dated = frame.filter(pl.col(_DATE_COLUMN).is_not_null())
-    _reject_duplicate_dates(dated, frame_name, _DATE_COLUMN)
-    dates = dated[_DATE_COLUMN]
+    dated = frame.filter(pl.col(DATE_COLUMN).is_not_null())
+    reject_duplicate_dates(dated, frame_name, DATE_COLUMN)
+    dates = dated[DATE_COLUMN]
     descending = (dates < dates.shift(1)).fill_null(False).arg_true()
     if not descending.is_empty():
         raise UnsortedDatesError(dates[descending[0] - 1], dates[descending[0]], frame_name)
 
 
-def _check_dates(prices: pl.DataFrame, frame: pl.DataFrame, frame_name: str) -> None:
+def check_dates(prices: pl.DataFrame, frame: pl.DataFrame, frame_name: str) -> None:
     """Require unique, ascending dates that are the same in both frames.
 
     A frame without a ``'date'`` column is paired with the other by position,
@@ -142,13 +142,13 @@ def _check_dates(prices: pl.DataFrame, frame: pl.DataFrame, frame_name: str) -> 
         UnsortedDatesError: If the dates of *prices* are not in ascending order.
         DateMismatchError: If the dates differ in any row.
     """
-    if _DATE_COLUMN not in prices.columns:
+    if DATE_COLUMN not in prices.columns:
         return
-    _check_date_order(prices, "prices")
-    if _DATE_COLUMN not in frame.columns:
+    check_date_order(prices, "prices")
+    if DATE_COLUMN not in frame.columns:
         return
-    expected, actual = prices[_DATE_COLUMN], frame[_DATE_COLUMN]
-    left, right = _wall_clock(expected).to_list(), _wall_clock(actual).to_list()
+    expected, actual = prices[DATE_COLUMN], frame[DATE_COLUMN]
+    left, right = wall_clock(expected).to_list(), wall_clock(actual).to_list()
     for row, (a, b) in enumerate(zip(left, right, strict=True)):
         if a != b:
             raise DateMismatchError(frame_name, row, expected[row], actual[row])

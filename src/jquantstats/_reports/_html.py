@@ -14,7 +14,7 @@ from typing import Any
 
 import polars as pl
 
-from ._formatting import _are_midnights, _date_text, _fmt, _plotly_div, _table_html
+from ._formatting import are_midnights, date_text, format_value, plotly_div, table_html
 
 _logger = logging.getLogger(__name__)
 
@@ -172,7 +172,7 @@ _PCT_METRICS: frozenset[str] = frozenset(
 )
 
 
-def _metrics_table_html(df: pl.DataFrame) -> str:
+def metrics_table_html(df: pl.DataFrame) -> str:
     """Render a metrics DataFrame as a styled HTML table with section headers.
 
     Args:
@@ -203,7 +203,7 @@ def _metrics_table_html(df: pl.DataFrame) -> str:
     # Anything not matched by a section (e.g. string-valued rows like dates)
     parts.extend(_unmatched_rows_html(rows_by_label, rendered, assets))
 
-    return _table_html(header_cells, "".join(parts))
+    return table_html(header_cells, "".join(parts))
 
 
 def _section_rows_html(
@@ -232,7 +232,7 @@ def _section_rows_html(
         vals = rows_by_label[label]
         rendered.add(label)
         suffix = "%" if label in _PCT_METRICS else ""
-        cells = "".join(f'<td class="metric-value">{_fmt(vals.get(a), ".2f", suffix)}</td>' for a in assets)
+        cells = "".join(f'<td class="metric-value">{format_value(vals.get(a), ".2f", suffix)}</td>' for a in assets)
         section_rows.append(f'<tr><td class="metric-name">{label}</td>{cells}</tr>\n')
     return section_rows
 
@@ -261,12 +261,12 @@ def _unmatched_rows_html(
         if isinstance(raw, str):
             cells = "".join(f'<td class="metric-value">{vals.get(a, "")}</td>' for a in assets)
         else:
-            cells = "".join(f'<td class="metric-value">{_fmt(vals.get(a), ".4f")}</td>' for a in assets)
+            cells = "".join(f'<td class="metric-value">{format_value(vals.get(a), ".4f")}</td>' for a in assets)
         parts.append(f'<tr><td class="metric-name">{label}</td>{cells}</tr>\n')
     return parts
 
 
-def _drawdowns_section_html(data: Any, assets: list[str]) -> str:
+def drawdowns_section_html(data: Any, assets: list[str]) -> str:
     """Render worst-5 drawdown periods per asset as HTML tables.
 
     Args:
@@ -290,7 +290,7 @@ def _drawdowns_section_html(data: Any, assets: list[str]) -> str:
         return "<p>Drawdown details unavailable.</p>"
 
     all_df: pl.DataFrame | None = getattr(data, "all", None)
-    midnights = all_df is not None and _are_midnights(all_df.to_series(0))
+    midnights = all_df is not None and are_midnights(all_df.to_series(0))
 
     for asset in assets:
         df = dd_dict.get(asset)
@@ -301,10 +301,10 @@ def _drawdowns_section_html(data: Any, assets: list[str]) -> str:
         worst5 = df.sort("max_drawdown").head(5)
         rows = "".join(
             f"<tr>"
-            f"<td>{_date_text(row.get('start', ''), midnights)}</td>"
-            f"<td>{_date_text(row.get('valley', ''), midnights)}</td>"
-            f"<td>{_date_text(row.get('end') or '—', midnights)}</td>"
-            f"<td>{_fmt(row.get('max_drawdown'), '.2%')}</td>"
+            f"<td>{date_text(row.get('start', ''), midnights)}</td>"
+            f"<td>{date_text(row.get('valley', ''), midnights)}</td>"
+            f"<td>{date_text(row.get('end') or '—', midnights)}</td>"
+            f"<td>{format_value(row.get('max_drawdown'), '.2%')}</td>"
             f"<td>{row.get('duration', '') or '—'}</td>"
             f"</tr>"
             for row in worst5.iter_rows(named=True)
@@ -321,7 +321,7 @@ def _drawdowns_section_html(data: Any, assets: list[str]) -> str:
     return "\n".join(parts)
 
 
-def _try_plotly_div(fig: Any, include_cdn: bool = False) -> str:
+def try_plotly_div(fig: Any, include_cdn: bool = False) -> str:
     """Convert a Plotly figure to an HTML div string.
 
     Args:
@@ -334,7 +334,7 @@ def _try_plotly_div(fig: Any, include_cdn: bool = False) -> str:
 
     """
     try:
-        return _plotly_div(fig, include_plotlyjs="cdn" if include_cdn else False)
+        return plotly_div(fig, include_plotlyjs="cdn" if include_cdn else False)
     except Exception:
         _logger.exception("Could not convert %s to a chart; the report omits it", type(fig).__name__)
         return ""

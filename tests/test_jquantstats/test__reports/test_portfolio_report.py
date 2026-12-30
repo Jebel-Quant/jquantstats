@@ -14,7 +14,7 @@ import pytest
 from jquantstats import Portfolio
 from jquantstats._plots import PortfolioPlots
 from jquantstats._reports import Report
-from jquantstats._reports._portfolio import _fmt, _stats_table_html
+from jquantstats._reports._portfolio import format_value, stats_table_html
 from jquantstats.exceptions import MissingDateColumnError
 
 # 1 000 000 - standard retail-scale AUM; large enough to avoid integer-rounding
@@ -50,33 +50,33 @@ def multi_year_portfolio() -> Portfolio:
     return Portfolio.from_cash_position(prices=prices, cash_position=positions, aum=_AUM_STANDARD)
 
 
-# ── _fmt helper ───────────────────────────────────────────────────────────────
+# ── format_value helper ───────────────────────────────────────────────────────────────
 
 
 def test_fmt_none_returns_na():
-    """_fmt returns 'N/A' when passed None."""
-    assert _fmt(None) == "N/A"
+    """format_value returns 'N/A' when passed None."""
+    assert format_value(None) == "N/A"
 
 
 def test_fmt_nan_returns_na():
-    """_fmt returns 'N/A' for NaN floats."""
-    assert _fmt(float("nan")) == "N/A"
+    """format_value returns 'N/A' for NaN floats."""
+    assert format_value(float("nan")) == "N/A"
 
 
 def test_fmt_inf_returns_na():
-    """_fmt returns 'N/A' for infinite floats."""
-    assert _fmt(float("inf")) == "N/A"
+    """format_value returns 'N/A' for infinite floats."""
+    assert format_value(float("inf")) == "N/A"
 
 
 def test_fmt_valid_float():
-    """_fmt formats a valid float with the given format string and suffix."""
-    result = _fmt(0.12345, ".2f", " x")
+    """format_value formats a valid float with the given format string and suffix."""
+    result = format_value(0.12345, ".2f", " x")
     assert result == "0.12 x"
 
 
 def test_fmt_integer_value():
-    """_fmt formats an integer with the given format string."""
-    result = _fmt(42, ".0f", "")
+    """format_value formats an integer with the given format string."""
+    result = format_value(42, ".0f", "")
     assert result == "42"
 
 
@@ -259,43 +259,43 @@ def test_monthly_returns_heatmap_serializable(multi_year_portfolio):
     _ = fig.to_dict()  # must not raise
 
 
-# ── _stats_table_html ─────────────────────────────────────────────────────────
+# ── stats_table_html ─────────────────────────────────────────────────────────
 
 
 def test_stats_table_html_returns_table_tag(multi_year_portfolio):
-    """_stats_table_html returns an HTML string starting with a <table> tag."""
+    """stats_table_html returns an HTML string starting with a <table> tag."""
     summary = multi_year_portfolio.stats.summary()
-    html = _stats_table_html(summary)
+    html = stats_table_html(summary)
     assert html.strip().startswith("<table")
     assert "</table>" in html
 
 
 def test_stats_table_html_contains_metric_labels(multi_year_portfolio):
-    """_stats_table_html includes human-readable metric labels."""
+    """stats_table_html includes human-readable metric labels."""
     summary = multi_year_portfolio.stats.summary()
-    html = _stats_table_html(summary)
+    html = stats_table_html(summary)
     assert "Sharpe Ratio" in html
     assert "Max Drawdown" in html
     assert "Volatility" in html
 
 
 def test_stats_table_html_contains_asset_headers(multi_year_portfolio):
-    """_stats_table_html includes a header column per portfolio asset."""
+    """stats_table_html includes a header column per portfolio asset."""
     summary = multi_year_portfolio.stats.summary()
-    html = _stats_table_html(summary)
+    html = stats_table_html(summary)
     for asset in multi_year_portfolio.assets:
         assert asset in html
 
 
 def test_stats_table_html_skips_missing_metric():
-    """_stats_table_html skips metrics absent from the summary DataFrame (line 140).
+    """stats_table_html skips metrics absent from the summary DataFrame (line 140).
 
     When a metric listed in _CATEGORIES is not present in the summary rows,
     the ``continue`` branch is taken and no row is rendered for that metric.
     """
     # Only 'sharpe' is present; all Return-category metrics are absent.
     summary = pl.DataFrame({"metric": ["sharpe"], "A": [1.5], "B": [1.2]})
-    html = _stats_table_html(summary)
+    html = stats_table_html(summary)
     assert "<table" in html
     # The present metric must appear.
     assert "Sharpe Ratio" in html
@@ -311,7 +311,7 @@ def test_stats_table_html_return_metrics_formatted_as_pct():
     summary = pl.DataFrame(
         {"metric": ["avg_return", "best", "worst", "value_at_risk"], "A": [0.015, 0.03, -0.02, -0.01]}
     )
-    html = _stats_table_html(summary)
+    html = stats_table_html(summary)
     assert "1.50%" in html
     assert "3.00%" in html
     assert "-2.00%" in html

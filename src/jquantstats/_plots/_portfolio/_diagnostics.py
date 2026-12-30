@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from .._render import Figure
 
 
-class _DiagnosticPlotsMixin:
+class DiagnosticPlotsMixin:
     """Diagnostic charts for :class:`PortfolioPlots`."""
 
     __slots__ = ()

@@ -2,10 +2,10 @@
 
 import pytest
 
-from jquantstats._stats._reporting import _ReportingStatsMixin
+from jquantstats._stats._reporting import ReportingStatsMixin
 
 
-class _IsolatedReportingStatsMixin(_ReportingStatsMixin):
+class _IsolatedReportingStatsMixin(ReportingStatsMixin):
     """Concrete isolated reporting mixin used to exercise dependency errors."""
 
     def cagr(self, periods=None):
