@@ -24,17 +24,23 @@ on:
       - "pyproject.toml"
       - "uv.lock"
 
+# Cancel superseded runs for the same pull request or branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   benchmark-compare:
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
       - name: Checkout base commit
-        uses: actions/checkout@v6.1.0
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ github.event.pull_request.base.sha }}
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v7.6.0
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           enable-cache: true
 
@@ -47,7 +53,7 @@ jobs:
             --benchmark-save=base -p no:cacheprovider
 
       - name: Checkout PR head
-        uses: actions/checkout@v6.1.0
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ github.event.pull_request.head.sha }}
 
@@ -55,6 +61,8 @@ jobs:
         id: compare
         continue-on-error: true
         run: |
+          # Without this, tee hides the failure of --benchmark-compare-fail.
+          set -o pipefail
           uv sync --all-extras
           uv pip install pytest-benchmark==5.3.1
           uv run pytest tests/benchmarks --benchmark-only \
